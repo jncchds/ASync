@@ -122,10 +122,23 @@ internal sealed class FakeAgent : IAgentConnector, IAgentSession
             new FolderAddedDto(42, $"\"{request.Folder.Name}\" was created.", CreatedRecoveryKey));
     }
 
-    public Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, CancellationToken ct)
+    public Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct)
     {
         if (AddFails is { } e) { Calls.Add("join-folder"); return Task.FromException<FolderAddedDto>(e); }
+        LastJoinExcludes = excludes;
         return Answer($"join-folder {folderId} {path} {direction?.ToString() ?? "-"}", new FolderAddedDto(folderId, "joined"));
+    }
+
+    /// <summary>The excludes of the last <c>join-folder</c>.</summary>
+    public string[]? LastJoinExcludes { get; private set; }
+
+    /// <summary>The excludes of the last <c>set-excludes</c>.</summary>
+    public string[]? LastExcludes { get; private set; }
+
+    public Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct)
+    {
+        LastExcludes = excludes;
+        return Answer($"set-excludes {folderId} {excludes.Length}", "ignored");
     }
 
     public Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => Answer($"leave-folder {folderId}", "left");
@@ -286,7 +299,7 @@ internal sealed class FakeService : IAgentServiceManager
 internal sealed class FakePlatform : IPlatformServices
 {
     public string MachineName => "test-host";
-    public DevicePlatform Platform => DevicePlatform.Linux;
+    public DevicePlatform Platform { get; set; } = DevicePlatform.Linux;
     public string AppVersion => "1.2.3";
     public CallLog<string> Opened { get; } = new();
     public CallLog<(string Title, string Message)> Notifications { get; } = new();

@@ -87,6 +87,11 @@ public class FolderDevice
     public int FolderId { get; set; }
     public Guid DeviceId { get; set; }
     public string LocalPath { get; set; } = "";
+    /// <summary>
+    /// What this device ignores in the folder besides <see cref="Folder.Excludes"/> (task 27): the ignore tree's choices and a preset's
+    /// patterns, relative to <see cref="LocalPath"/>. Excluded paths are left alone on both sides for this device only.
+    /// </summary>
+    public string[] Excludes { get; set; } = [];
     public MirrorDirection? Direction { get; set; }
     public bool Paused { get; set; }
     public DateTime? LastSyncAt { get; set; }

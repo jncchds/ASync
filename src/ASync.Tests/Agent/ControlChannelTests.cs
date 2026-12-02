@@ -44,6 +44,18 @@ internal sealed class FakeControlHandler : IControlHandler
         return Task.FromResult($"\"Docs\" {(paused ? "paused" : "resumed")} on this device.");
     }
 
+    public Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct)
+    {
+        Calls.Add("set-excludes " + folderId + " " + string.Join(",", excludes));
+        return Task.FromResult("set");
+    }
+
+    public Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct)
+    {
+        Calls.Add("join-folder " + folderId + " " + path + " " + (excludes is null ? "-" : string.Join(",", excludes)));
+        return Task.FromResult(new FolderAddedDto(folderId, "joined"));
+    }
+
     public Task<string> SetPathAsync(int folderId, string path, CancellationToken ct)
     {
         Calls.Add($"set-path {folderId} {path}");
@@ -127,6 +139,16 @@ public class ControlChannelTests : IAsyncLifetime
         Assert.Contains("unlocked", await _client.UnlockAsync(7, "correct horse"));
         Assert.Equal(["sync 7 True", "pause 7", "resume 7", "set-path 7 /data/docs", "unlock 7"], _handler.Calls);
         Assert.Equal("correct horse", _handler.LastSecret);
+    }
+
+    [Fact]
+    public async Task Excludes_GoWithSetExcludes_AndJoinFolder()
+    {
+        Assert.Equal("set", await _client.SetExcludesAsync(7, ["/AppData/Local", "*.tmp"]));
+        await _client.JoinFolderAsync(8, "/home/alice/x", null, ["/Videos"]);
+        await _client.JoinFolderAsync(9, "/home/alice/y", null);
+        Assert.Equal(["set-excludes 7 /AppData/Local,*.tmp", "join-folder 8 /home/alice/x /Videos", "join-folder 9 /home/alice/y -"],
+            _handler.Calls.Where(c => c.StartsWith("set-excludes", StringComparison.Ordinal) || c.StartsWith("join-folder", StringComparison.Ordinal)));
     }
 
     [Fact]

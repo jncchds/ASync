@@ -103,6 +103,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Choosing a folder's place on a phone: the All files access explanation or the in-app picker.</summary>
     [ObservableProperty] public partial LocalFolderViewModel? FolderDialog { get; set; }
 
+    /// <summary>What this device ignores in a folder (task 27): the tree and the patterns.</summary>
+    [ObservableProperty] public partial IgnoreViewModel? IgnoreDialog { get; set; }
+
     /// <summary>A Photos folder's screen (task 19): the permission's explanation, then what to back up.</summary>
     [ObservableProperty] public partial PhotosViewModel? PhotosDialog { get; set; }
 
@@ -446,6 +449,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public bool GoBack()
     {
+        if (IgnoreDialog is not null)
+        {
+            IgnoreDialog = null;
+            return true;
+        }
         if (CollectionsDialog is { } collections)
         {
             collections.Close();

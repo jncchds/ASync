@@ -30,7 +30,7 @@ public sealed class PhoneBrowseScope(IStorageAccess storage) : IBrowseScope
     public IReadOnlyList<BrowsePlace> Places()
     {
         var volumes = storage.Volumes();
-        var places = volumes.Select(v => new BrowsePlace(v.Label, v.Path, BrowsePlaceKind.Storage)).ToList();
+        var places = volumes.Select(v => new BrowsePlace(v.Label, v.Path, BrowsePlaceKind.Storage, Removable: !v.Primary)).ToList();
         if (volumes.FirstOrDefault(v => v.Primary) is { } primary)
             foreach (var (name, kind) in Shortcuts)
             {

@@ -56,8 +56,11 @@ public interface IAgentSession : IAsyncDisposable
     Task<FolderAddedDto> CreateFolderAsync(DeviceCreateFolderRequest request, CancellationToken ct) => throw new ControlException(NoFolders);
 
     /// <summary>Attaches this device to one of the owner's folders.</summary>
-    Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, CancellationToken ct) =>
+    Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct) =>
         throw new ControlException(NoFolders);
+
+    /// <summary>What this device ignores in a folder (task 27): the whole list.</summary>
+    Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct) => throw new ControlException(NoFolders);
 
     Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => throw new ControlException(NoFolders);
 
@@ -120,8 +123,9 @@ public sealed class ControlAgentConnector(string configDirectory) : IAgentConnec
         public Task<string> InitEncryptionAsync(int folderId, string passphrase, CancellationToken ct) => client.InitEncryptionAsync(folderId, passphrase, ct);
         public Task<DeviceFolderOptionsDto> FolderOptionsAsync(CancellationToken ct) => client.FolderOptionsAsync(ct);
         public Task<FolderAddedDto> CreateFolderAsync(DeviceCreateFolderRequest request, CancellationToken ct) => client.CreateFolderAsync(request, ct);
-        public Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, CancellationToken ct) =>
-            client.JoinFolderAsync(folderId, path, direction, ct);
+        public Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct) =>
+            client.JoinFolderAsync(folderId, path, direction, excludes, ct);
+        public Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct) => client.SetExcludesAsync(folderId, excludes, ct);
         public Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => client.LeaveFolderAsync(folderId, ct);
         public Task<MediaLibraryDto> MediaLibraryAsync(CancellationToken ct) => client.MediaLibraryAsync(ct);
         public Task<string> SetMediaAsync(int folderId, MediaSelectionDto media, CancellationToken ct) => client.SetMediaAsync(folderId, media, ct);

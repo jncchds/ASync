@@ -139,11 +139,23 @@
       <StackPanel Spacing="8">
         <TextBlock Classes="label" Text="{Binding LocalTitle}" TextWrapping="Wrap" />
         <StackPanel Spacing="8" IsVisible="{Binding ForFiles}">
+          <StackPanel Spacing="4" IsVisible="{Binding ShowPresets}">
+            <ComboBox Name="Preset" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" PlaceholderText="Start from a preset (optional)"
+                      HorizontalAlignment="Stretch">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:PresetChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Classes="muted small" Name="PresetDescription" Text="{Binding PresetDescription}" TextWrapping="Wrap" IsVisible="{Binding HasPreset}" />
+          </StackPanel>
           <TextBox Name="LocalPath" Text="{Binding LocalPath}" Classes="mono" IsVisible="{Binding CanTypePath}"
                    PlaceholderText="A folder on this computer" />
           <TextBlock Name="LocalDisplay" Classes="mono" Text="{Binding LocalDisplay}" TextWrapping="Wrap" IsVisible="{Binding IsPhone}"
                      Classes.muted="{Binding !HasLocalPath}" />
           <Button Classes="secondary" Name="ChooseLocal" Content="Choose folder…" Command="{Binding ChooseLocalCommand}" HorizontalAlignment="Left" />
+          <TextBlock Classes="muted small" Name="IgnoreSummary" Text="{Binding IgnoreSummary}" TextWrapping="Wrap" />
+          <Button Classes="secondary small" Name="ChooseIgnored" Content="Choose what to ignore…" Command="{Binding ChooseIgnoredCommand}"
+                  HorizontalAlignment="Left" />
         </StackPanel>
         <StackPanel Spacing="8" IsVisible="{Binding ForPhotos}">
           <TextBlock Name="MediaText" Text="{Binding MediaText}" TextWrapping="Wrap" />

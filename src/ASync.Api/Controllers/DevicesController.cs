@@ -38,6 +38,14 @@ public class DevicesController : ControllerBase
 
     private DeviceDto Dto(ASync.Core.Models.Device d) => DeviceProvisioningService.ToDto(d, _push) with { Browse = _browse.Availability(d) };
 
+    /// <summary>
+    /// Folder presets (task 27) for a device's system: its own, or all of them for <c>Unknown</c> and <c>Cli</c> (the system is not
+    /// known) and without <paramref name="platform"/>. The web UI resolves the root on the device through its browse places.
+    /// </summary>
+    [HttpGet("presets")]
+    public ActionResult<IReadOnlyList<FolderPresetDto>> Presets([FromQuery] DevicePlatform? platform) =>
+        Ok(platform is { } p ? FolderPresets.For(p) : FolderPresets.All);
+
     // ── Browsing a device's folders (the folder form's picker) ────────────────
 
     /// <summary>

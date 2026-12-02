@@ -103,8 +103,10 @@ public sealed class InProcessAgentConnector(IControlHandler agent, ControlEventH
         public Task<DeviceFolderOptionsDto> FolderOptionsAsync(CancellationToken ct) => Call(() => agent.FolderOptionsAsync(ct), ct);
         public Task<FolderAddedDto> CreateFolderAsync(DeviceCreateFolderRequest request, CancellationToken ct) =>
             Call(() => agent.CreateFolderAsync(request ?? throw new ControlException("\"create-folder\" needs newFolder."), ct), ct);
-        public Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, CancellationToken ct) =>
-            Call(() => agent.JoinFolderAsync(folderId, Need(path, "join-folder", "path"), direction, ct), ct);
+        public Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct) =>
+            Call(() => agent.JoinFolderAsync(folderId, Need(path, "join-folder", "path"), direction, excludes, ct), ct);
+        public Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct) =>
+            Call(() => agent.SetExcludesAsync(folderId, excludes ?? throw new ControlException("\"set-excludes\" needs excludes."), ct), ct);
         public Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => Call(() => agent.LeaveFolderAsync(folderId, ct), ct);
         public Task<MediaLibraryDto> MediaLibraryAsync(CancellationToken ct) => Call(() => agent.MediaLibraryAsync(ct), ct);
         public Task<string> SetMediaAsync(int folderId, MediaSelectionDto media, CancellationToken ct) =>

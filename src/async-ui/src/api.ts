@@ -174,6 +174,8 @@ export interface BrowsePlace {
   label: string
   path: string
   kind: 'Home' | 'Desktop' | 'Documents' | 'Downloads' | 'Pictures' | 'Music' | 'Videos' | 'Drive' | 'Volume' | 'Storage' | 'Root'
+  /** A phone's SD card or USB drive (absent from older devices). */
+  removable?: boolean
 }
 
 export interface BrowseListing {
@@ -190,6 +192,26 @@ export interface BrowseListing {
 /** Lists a directory of an online device (its home without a path); the device answers within 10 seconds. */
 export const browseDevice = (id: string, path?: string, files = true) =>
   api.get<BrowseListing>(`/devices/${id}/browse`, { params: { path: path || undefined, files } }).then(r => r.data)
+
+// ── Folder presets (task 27) ──────────────────────────────────────────────────
+
+/** Where a preset's folder starts on the device. */
+export type PresetRoot = 'Home' | 'InternalStorage' | 'RemovableStorage'
+
+/** A ready-made device folder: where it starts (a root plus a "/"-separated subfolder) and what the device ignores there. */
+export interface FolderPreset {
+  id: string
+  name: string
+  description: string
+  platforms: DevicePlatform[]
+  root: PresetRoot
+  subPath: string
+  excludes: string[]
+}
+
+/** The presets for a device's system (all of them for Unknown and Cli: the system is not known). */
+export const getFolderPresets = (platform?: DevicePlatform) =>
+  api.get<FolderPreset[]>('/devices/presets', { params: { platform } }).then(r => r.data)
 
 /** Creates a folder on the device and lists it. */
 export const browseDeviceMkdir = (id: string, path: string, name: string) =>
@@ -403,6 +425,8 @@ export interface FolderDevice {
   collectionCounts?: CollectionCounts | null
   /** Local changes on the device wait for the folder's quiet period: when they will sync (live, while the device is online). */
   changesWaitingUntil?: string | null
+  /** What this device ignores besides the folder's excludes (null from an older server). */
+  excludes?: string[] | null
 }
 
 // ── Photos and videos (task 19) ───────────────────────────────────────────────
@@ -656,6 +680,8 @@ export interface AttachDevice {
   media?: MediaSelection
   /** Contacts and Calendars folders: the selection instead of a local path. */
   collections?: CollectionSelection
+  /** What this device ignores besides the folder's excludes; omitted = keep them. */
+  excludes?: string[]
 }
 
 export const getFolders = () => api.get<Folder[]>('/folders').then(r => r.data)

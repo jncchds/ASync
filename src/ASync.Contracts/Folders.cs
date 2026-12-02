@@ -77,7 +77,8 @@ public record FolderDeviceDto(
     Guid DeviceId, string DeviceName, DevicePlatform Platform, string LocalPath, MirrorDirection? Direction, bool Paused,
     DateTime? LastSyncAt, bool? LastSyncOk, string? LastSyncMessage, RunConditionsDto? Conditions = null,
     MediaSelectionDto? Media = null, MediaCountsDto? MediaCounts = null,
-    CollectionSelectionDto? Collections = null, CollectionCountsDto? CollectionCounts = null, DateTimeOffset? ChangesWaitingUntil = null);
+    CollectionSelectionDto? Collections = null, CollectionCountsDto? CollectionCounts = null, DateTimeOffset? ChangesWaitingUntil = null,
+    string[]? Excludes = null);
 
 /// <summary>
 /// When a device may run a folder by itself (its interval, file changes, wake-ups): only on unmetered networks, only
@@ -120,30 +121,37 @@ public record RecoveryKeyDto(string RecoveryKey, DateTime CreatedAt, string Stor
 
 /// <summary>Attach a device, or change its settings. <paramref name="Conditions"/>: null keeps them (none for a new device).
 /// <paramref name="Media"/>: Photos folders only, which photos and videos the device backs up (instead of a local path; null keeps it,
-/// everything for a new device). <paramref name="Collections"/>: the same for Contacts and Calendars folders (accounts, calendars).</summary>
+/// everything for a new device). <paramref name="Collections"/>: the same for Contacts and Calendars folders (accounts, calendars).
+/// <paramref name="Excludes"/>: what this device ignores in the folder besides the folder's own excludes (task 27; null keeps them).</summary>
 public record AttachDeviceRequest(Guid DeviceId, string LocalPath, MirrorDirection? Direction = null, bool Paused = false, long? ExpectedRevision = null,
-    RunConditionsDto? Conditions = null, MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null);
+    RunConditionsDto? Conditions = null, MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null, string[]? Excludes = null);
 
 // ── What devices see ──────────────────────────────────────────────────────────
 
-/// <summary>A folder as one device sees it: the folder's settings plus this device's own.</summary>
+/// <summary>A folder as one device sees it: the folder's settings plus this device's own. <paramref name="DeviceExcludes"/>: what this
+/// device ignores besides the folder's <paramref name="Excludes"/> (task 27; see <see cref="ExcludeRules.Combine"/>).</summary>
 public record DeviceFolderDto(
     int FolderId, string Name, SyncMode Mode, FolderEncryption Encryption, FolderKind Kind,
     int IntervalMinutes, string[] Excludes, RetentionDto Retention, int VersionsKeepDays, int TrashKeepDays,
     long Revision, bool RepositoryReady, string LocalPath, MirrorDirection? Direction, bool Paused, RunConditionsDto? Conditions = null,
     MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
-    int FullRescanHours = ChangeDelayDefaults.FullRescanHours);
+    int FullRescanHours = ChangeDelayDefaults.FullRescanHours, string[]? DeviceExcludes = null)
+{
+    /// <summary>Every pattern the device applies to this folder: the folder's, then its own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string[] AllExcludes => ExcludeRules.Combine(Excludes, DeviceExcludes);
+}
 
-/// <summary>A device changing its own settings for a folder (from the device's UI or CLI). Null = unchanged.</summary>
 /// <summary>
 /// An open problem the server sees with one of this device's folders (<c>GET /api/sync/folders/alerts</c>): this device
 /// is Overdue or Failing there, or the folder's last check or prune failed. Shown by the apps next to the folder.
 /// </summary>
 public record DeviceFolderAlertDto(int FolderId, AlertKind Kind, string Detail, DateTime OpenedAt);
 
+/// <summary>A device changing its own settings for a folder (from the device's UI or CLI). Null = unchanged.</summary>
 public record UpdateDeviceFolderRequest(string? LocalPath = null, MirrorDirection? Direction = null, bool? Paused = null, long? ExpectedRevision = null,
-    RunConditionsDto? Conditions = null, MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null);
+    RunConditionsDto? Conditions = null, MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null, string[]? Excludes = null);
 
 /// <summary>A run's result. <paramref name="Media"/>: a Photos folder's backup, what its snapshot holds; <paramref name="Collections"/>: a
 /// Contacts or Calendars folder's.</summary>
@@ -190,14 +198,14 @@ public record DeviceFolderOptionsDto(bool MayAddFolders, string? Refusal, List<D
 /// <paramref name="Media"/>: a Photos folder's selection (its local path is then empty).
 /// </summary>
 public record DeviceCreateFolderRequest(SaveFolderRequest Folder, string LocalPath, MirrorDirection? Direction = null, MediaSelectionDto? Media = null,
-    CollectionSelectionDto? Collections = null);
+    CollectionSelectionDto? Collections = null, string[]? Excludes = null);
 
 /// <summary>The folder a device created, as it sees it; <paramref name="RecoveryKey"/> (Transport Backup) is shown once.</summary>
 public record DeviceFolderCreatedDto(DeviceFolderDto Folder, string? RecoveryKey = null);
 
 /// <summary>A device joining one of its owner's folders (<c>POST /api/sync/folders/{id}/join</c>).</summary>
 public record DeviceJoinFolderRequest(string LocalPath, MirrorDirection? Direction = null, long? ExpectedRevision = null, MediaSelectionDto? Media = null,
-    CollectionSelectionDto? Collections = null);
+    CollectionSelectionDto? Collections = null, string[]? Excludes = null);
 
 // ── Change feed of plain folders (task 26; GET /api/sync/folders/{id}/changes?since=N) ──
 

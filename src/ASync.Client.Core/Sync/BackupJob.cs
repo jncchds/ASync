@@ -116,7 +116,7 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
             Source = Source,
             DeviceId = deviceId.ToString(),
             Hostname = deviceName,
-            Excludes = folder.Excludes,
+            Excludes = folder.AllExcludes,
             Parent = parent,
             SkipIfUnchanged = true,
             ChangedPaths = Changes is { Incremental: true } c && parent is not null && c.BaseSnapshot == parent.Id

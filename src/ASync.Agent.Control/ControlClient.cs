@@ -113,8 +113,11 @@ public sealed class ControlClient : IAsyncDisposable
     public async Task<FolderAddedDto> CreateFolderAsync(DeviceCreateFolderRequest request, CancellationToken ct = default) =>
         Added(await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.CreateFolder, NewFolder = request }, ct));
 
-    public async Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, CancellationToken ct = default) =>
-        Added(await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.JoinFolder, FolderId = folderId, Path = path, Direction = direction }, ct));
+    public async Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes = null, CancellationToken ct = default) =>
+        Added(await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.JoinFolder, FolderId = folderId, Path = path, Direction = direction, Excludes = excludes }, ct));
+
+    public async Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct = default) =>
+        (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.SetExcludes, FolderId = folderId, Excludes = excludes }, ct)).Message ?? "";
 
     public async Task<string> LeaveFolderAsync(int folderId, CancellationToken ct = default) =>
         (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.LeaveFolder, FolderId = folderId }, ct)).Message ?? "";

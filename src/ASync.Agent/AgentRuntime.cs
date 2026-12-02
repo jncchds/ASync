@@ -661,6 +661,8 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             Waiting = f.Paused ? null : s.Waiting,
             ChangesWaitingUntil = f.Paused ? null : s.ChangesWaitingUntil,
             ChangeDelaySeconds = f.ChangeDelaySeconds,
+            FolderExcludes = f.Excludes,
+            DeviceExcludes = f.DeviceExcludes ?? [],
         };
     }
 
@@ -760,6 +762,18 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return $"\"{folder.Name}\" is unlocked on this device; it will back up unattended.";
     }
 
+    public async Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct)
+    {
+        var (agent, api) = Running();
+        var folder = await FolderAsync(api, folderId, ct);
+        var updated = await AskServerAsync(() => api.UpdateOwnSettingsAsync(folder.FolderId,
+            new UpdateDeviceFolderRequest(Excludes: excludes, ExpectedRevision: folder.Revision), ct));
+        await agent.ReloadAsync(ct);
+        var count = updated.DeviceExcludes?.Length ?? 0;
+        return count == 0 ? $"\"{updated.Name}\" ignores nothing of its own on this device."
+            : $"\"{updated.Name}\" ignores {count} {(count == 1 ? "pattern" : "patterns")} on this device.";
+    }
+
     public async Task<string> SetConditionsAsync(int folderId, RunConditionsDto conditions, CancellationToken ct)
     {
         var (agent, api) = Running();
@@ -847,11 +861,11 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return new FolderAddedDto(folder.FolderId, message, created.RecoveryKey);
     }
 
-    public async Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, CancellationToken ct)
+    public async Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct)
     {
         if (_options.LocalTrees.Validate(path) is { } invalid) throw new ControlException(invalid);
         var (agent, api) = Running();
-        var joined = await AskServerAsync(() => api.JoinFolderAsync(folderId, new DeviceJoinFolderRequest(path, direction), ct));
+        var joined = await AskServerAsync(() => api.JoinFolderAsync(folderId, new DeviceJoinFolderRequest(path, direction, Excludes: excludes), ct));
         _logger.LogInformation("Joined the folder \"{Name}\" at {Path}.", joined.Name, joined.LocalPath);
         await agent.ReloadAsync(ct);
         var message = joined.Encryption == FolderEncryption.EndToEnd

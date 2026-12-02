@@ -1,0 +1,82 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ASync.App.ViewModels"
+             x:Class="ASync.App.Views.IgnoreView"
+             x:DataType="vm:IgnoreViewModel">
+  <!-- What this device ignores in a folder (task 27): ticked = synced; untick to ignore, with everything inside. -->
+  <Border Classes="card" Name="IgnoreDialog" BoxShadow="0 8 32 0 #40000000" Padding="14">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
+      <TextBlock Grid.Row="0" Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" />
+      <TextBlock Grid.Row="1" Classes="muted small mono" Text="{Binding Root}" TextWrapping="Wrap" Margin="0,2,0,6" />
+      <TextBlock Grid.Row="2" Classes="muted small" TextWrapping="Wrap" Margin="0,0,0,8"
+                 Text="Ticked files and folders sync. Untick one to ignore it here, with everything inside it. Other devices are not affected." />
+
+      <Border Grid.Row="3" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" MinHeight="160">
+        <Panel>
+          <TreeView Name="IgnoreTree" ItemsSource="{Binding Nodes}">
+            <TreeView.Styles>
+              <Style Selector="TreeViewItem" x:DataType="vm:IgnoreNode">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+              </Style>
+            </TreeView.Styles>
+            <TreeView.ItemTemplate>
+              <TreeDataTemplate DataType="vm:IgnoreNode" ItemsSource="{Binding Children}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <CheckBox IsChecked="{Binding IsSynced}" IsEnabled="{Binding CanToggle}" IsVisible="{Binding HasCheckBox}"
+                            MinWidth="0" Padding="0" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Icon}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                             Classes.muted="{Binding !IsSynced}" />
+                  <TextBlock Classes="muted small" Text="{Binding Note}" IsVisible="{Binding HasNote}" VerticalAlignment="Center" />
+                </StackPanel>
+              </TreeDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+          <TextBlock Classes="muted small" Name="TreeNote" Text="{Binding TreeNote}" TextWrapping="Wrap" Margin="12"
+                     IsVisible="{Binding TreeNote, Converter={x:Static ObjectConverters.IsNotNull}}" VerticalAlignment="Bottom" />
+        </Panel>
+      </Border>
+
+      <!-- The patterns themselves: the ticks above, a preset's, typed ones. -->
+      <StackPanel Grid.Row="4" Spacing="6" Margin="0,10,0,0">
+        <TextBlock Classes="small" FontWeight="SemiBold" Name="IgnoreSummary" Text="{Binding Summary}" />
+        <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasPatterns}">
+          <ItemsControl Name="IgnorePatterns" ItemsSource="{Binding Patterns}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:IgnorePattern">
+                <Border Classes="pill" Padding="8,2,2,2">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock Classes="mono small" Text="{Binding Pattern}" VerticalAlignment="Center" />
+                    <Button Classes="link small" Content="✕" Command="{Binding RemoveCommand}" Padding="4,0" ToolTip.Tip="Stop ignoring" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBox Name="NewPattern" Text="{Binding NewPattern}" Classes="mono" PlaceholderText="Add a pattern: *.tmp, node_modules, /Videos/raw" />
+          <Button Grid.Column="1" Classes="small secondary" Content="Add" Command="{Binding AddPatternCommand}" Margin="6,0,0,0" />
+        </Grid>
+        <TextBlock Classes="muted small" TextWrapping="Wrap"
+                   Text="No slash: that name anywhere (*.tmp). Starting with /: from the folder's top. * stays in one folder, ** spans folders. Case is ignored." />
+      </StackPanel>
+
+      <TextBlock Grid.Row="5" Classes="muted small" Text="{Binding FolderExcludesText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                 IsVisible="{Binding HasFolderExcludes}" />
+
+      <Border Grid.Row="6" Classes="notice danger" IsVisible="{Binding HasError}" Margin="0,8,0,0">
+        <TextBlock Name="IgnoreError" Text="{Binding Error}" TextWrapping="Wrap" />
+      </Border>
+
+      <WrapPanel Grid.Row="7" ItemSpacing="8" LineSpacing="8" Margin="0,10,0,0">
+        <Button Name="SaveIgnore" Content="Save" Command="{Binding SaveCommand}" />
+        <Button Classes="secondary" Content="Cancel" Command="{Binding CancelCommand}" />
+        <ProgressBar IsIndeterminate="True" Width="60" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
+      </WrapPanel>
+    </Grid>
+  </Border>
+</UserControl>

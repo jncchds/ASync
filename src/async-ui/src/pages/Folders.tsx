@@ -288,6 +288,8 @@ export default function Folders() {
                                   {d.conditions?.unmeteredOnly && <> <span className="pill" title="Runs by itself only on Wi-Fi (unmetered networks)">Wi-Fi only</span></>}
                                   {d.conditions?.chargingOnly && <> <span className="pill" title="Runs by itself only while charging">Charging</span></>}
                                   {d.conditions?.batteryNotLow && <> <span className="pill" title="Does not run by itself on a low battery">Battery not low</span></>}
+                                  {(d.excludes?.length ?? 0) > 0 && <> <span className="pill" title={'Ignored on this device: ' + d.excludes!.join('  ')}>
+                                    Ignores {d.excludes!.length}</span></>}
                                   {(() => {
                                     const alert = deviceAlerts.get(`${f.id}:${d.deviceId}`)
                                     return alert && <> <span className={`pill ${alert.kind === 'Overdue' ? 'pill-warning' : 'pill-danger'}`} title={alert.detail}>⚠ {ALERT_KIND_LABELS[alert.kind]}</span></>

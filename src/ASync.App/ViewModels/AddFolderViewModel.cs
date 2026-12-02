@@ -14,6 +14,13 @@ public sealed record StorageChoice(int Id, string Name, StorageBackendType Type,
     public string Label => $"{Name} ({Format.StorageType(Type)}{(Shared ? ", shared" : "")})";
 }
 
+/// <summary>A folder preset as it lands on this device (task 27): its path here, and which SD card when there are several.</summary>
+public sealed record PresetChoice(ResolvedPreset Resolved, bool ShowPlace)
+{
+    public string Label => ShowPlace ? $"{Resolved.Preset.Name} ({Resolved.Label})" : Resolved.Preset.Name;
+    public string Description => Resolved.Preset.Description;
+}
+
 /// <summary>A sync interval the form offers.</summary>
 public sealed record IntervalChoice(int Minutes, string Label);
 
@@ -62,6 +69,76 @@ public sealed partial class AddFolderViewModel : ObservableObject
         IsJoining = join;
         SelectedInterval = Intervals[2];
         SelectedChangeDelay = ChangeDelays[0];
+        Presets = ResolvePresets(shell.Platform);
+    }
+
+    // ── Presets and what this device ignores (task 27) ────────────────────────
+
+    /// <summary>
+    /// The presets of this device's system that resolve here: the home folder on computers; on phones internal storage and each SD
+    /// card (with All files access; without it the explanation comes first, see <see cref="OnSelectedPresetChanged"/>).
+    /// </summary>
+    public static IReadOnlyList<PresetChoice> ResolvePresets(IPlatformServices platform)
+    {
+        List<BrowsePlace> places;
+        if (platform.Storage is { } storage)
+            places = [.. storage.Volumes().Select(v => new BrowsePlace(v.Label, v.Path, BrowsePlaceKind.Storage, Removable: !v.Primary))];
+        else
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (string.IsNullOrEmpty(home)) home = Environment.GetEnvironmentVariable("HOME") ?? "";
+            places = home.Length > 0 ? [new BrowsePlace("Home", home, BrowsePlaceKind.Home)] : [];
+        }
+        var separator = OperatingSystem.IsWindows() ? "\\" : "/";
+        var cards = places.Count(FolderPresets.IsRemovable);
+        return [.. FolderPresets.For(platform.Platform)
+            .SelectMany(p => FolderPresets.Resolve(p, places, separator))
+            .Select(r => new PresetChoice(r, r.Preset.Root == PresetRoot.RemovableStorage && cards > 1))];
+    }
+
+    public IReadOnlyList<PresetChoice> Presets { get; }
+
+    public bool ShowPresets => Presets.Count > 0 && ForFiles;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PresetDescription), nameof(HasPreset))]
+    public partial PresetChoice? SelectedPreset { get; set; }
+
+    public bool HasPreset => SelectedPreset is not null;
+    public string? PresetDescription => SelectedPreset?.Description;
+
+    /// <summary>A preset fills the local path and what this device ignores; on a phone without All files access, the explanation first.</summary>
+    partial void OnSelectedPresetChanged(PresetChoice? value)
+    {
+        if (value is null) return;
+        LocalPath = value.Resolved.Path;
+        DeviceExcludes = value.Resolved.Preset.Excludes;
+        if (_shell.Platform.Storage is { HasAllFilesAccess: false }) ChooseLocalCommand.Execute(null);
+    }
+
+    /// <summary>What this device will ignore in the folder: a preset's patterns and the ignore tree's choices.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IgnoreSummary))]
+    public partial string[] DeviceExcludes { get; set; } = [];
+
+    public string IgnoreSummary => DeviceExcludes.Length switch
+    {
+        0 => $"Nothing is ignored on this {DeviceNoun}.",
+        1 => $"Ignored on this {DeviceNoun}: {DeviceExcludes[0]}",
+        var n => $"{n} patterns ignored on this {DeviceNoun}: {string.Join("  ", DeviceExcludes.Take(4))}{(n > 4 ? " …" : "")}",
+    };
+
+    /// <summary>The ignore tree over the chosen folder; its patterns go with the new folder or the join.</summary>
+    [RelayCommand(CanExecute = nameof(HasLocalPath))]
+    private void ChooseIgnored()
+    {
+        string[] folderExcludes = []; // a folder to join does not tell its excludes before joining, a new one has none
+        _shell.IgnoreDialog = new IgnoreViewModel($"What {Quote(FolderLabel)} ignores on this {DeviceNoun}", LocalPath.Trim(), folderExcludes,
+            DeviceExcludes, excludes =>
+            {
+                DeviceExcludes = excludes;
+                return Task.FromResult(true);
+            }, () => _shell.IgnoreDialog = null);
     }
 
     /// <summary>The presets of the wait after local changes ("Immediately" is the default 5 seconds).</summary>
@@ -100,7 +177,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCreating), nameof(Title), nameof(ShowDirection), nameof(ShowJoinForm), nameof(ShowNewForm), nameof(LocalTitle), nameof(ShowLocal), nameof(SubmitText),
-        nameof(ForPhotos), nameof(ForFiles), nameof(ForCollections), nameof(CollectionsText), nameof(ChooseCollectionsText))]
+        nameof(ForPhotos), nameof(ForFiles), nameof(ShowPresets), nameof(ForCollections), nameof(CollectionsText), nameof(ChooseCollectionsText))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial bool IsJoining { get; set; }
 
@@ -266,7 +343,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
 
     /// <summary>A new Photos folder: a Backup of the phone's photo library instead of a directory.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBackup), nameof(IsMirror), nameof(IsTwoWay), nameof(IsPhotosMode), nameof(ModeHint), nameof(ForPhotos), nameof(ForFiles), nameof(LocalTitle),
+    [NotifyPropertyChangedFor(nameof(IsBackup), nameof(IsMirror), nameof(IsTwoWay), nameof(IsPhotosMode), nameof(ModeHint), nameof(ForPhotos), nameof(ForFiles), nameof(ShowPresets), nameof(LocalTitle),
         nameof(ForCollections),
         nameof(ShowDirection), nameof(ShowChangeDelay))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
@@ -294,7 +371,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
     /// <summary>A new Contacts or Calendars folder (null: neither).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBackup), nameof(IsMirror), nameof(IsTwoWay), nameof(IsPhotosMode), nameof(IsContactsMode), nameof(IsCalendarsMode), nameof(ModeHint),
-        nameof(ForPhotos), nameof(ForFiles), nameof(ForCollections), nameof(LocalTitle), nameof(ShowDirection), nameof(CollectionsText), nameof(ChooseCollectionsText), nameof(ShowChangeDelay))]
+        nameof(ForPhotos), nameof(ForFiles), nameof(ShowPresets), nameof(ForCollections), nameof(LocalTitle), nameof(ShowDirection), nameof(CollectionsText), nameof(ChooseCollectionsText), nameof(ShowChangeDelay))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial FolderKind? CollectionKind { get; set; }
 
@@ -400,7 +477,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
     // ── Joining ───────────────────────────────────────────────────────────────
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowDirection), nameof(LocalTitle), nameof(ForPhotos), nameof(ForFiles), nameof(ForCollections), nameof(CollectionsText),
+    [NotifyPropertyChangedFor(nameof(ShowDirection), nameof(LocalTitle), nameof(ForPhotos), nameof(ForFiles), nameof(ShowPresets), nameof(ForCollections), nameof(CollectionsText),
         nameof(ChooseCollectionsText))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial JoinableFolder? SelectedFolder { get; set; }
@@ -409,7 +486,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LocalDisplay), nameof(HasLocalPath))]
-    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand), nameof(ChooseIgnoredCommand))]
     public partial string LocalPath { get; set; } = "";
 
     public bool HasLocalPath => LocalPath.Trim().Length > 0;
@@ -497,7 +574,8 @@ public sealed partial class AddFolderViewModel : ObservableObject
                 RootPath.Trim(), SelectedInterval.Minutes,
                 ChangeDelaySeconds: ShowChangeDelay ? SelectedChangeDelay.Seconds : ChangeDelayDefaults.QuietSeconds,
                 ChangeMaxDelaySeconds: ShowChangeDelay ? SelectedChangeDelay.CapSeconds : ChangeDelayDefaults.MaxSeconds),
-            noPath ? "" : LocalPath.Trim(), !noPath && Mode == SyncMode.Mirror ? Direction : null, photos ? Media : null, pim is not null ? Collections : null);
+            noPath ? "" : LocalPath.Trim(), !noPath && Mode == SyncMode.Mirror ? Direction : null, photos ? Media : null, pim is not null ? Collections : null,
+            noPath || DeviceExcludes.Length == 0 ? null : DeviceExcludes);
         var added = await session.CreateFolderAsync(request, CancellationToken.None);
         if (added.RecoveryKey is { } key)
         {
@@ -519,7 +597,8 @@ public sealed partial class AddFolderViewModel : ObservableObject
             ? await session.JoinPhotosAsync(folder.FolderId, Media, CancellationToken.None)
             : folder.Kind is FolderKind.Contacts or FolderKind.Calendars
             ? await session.JoinCollectionsAsync(folder.FolderId, Collections, CancellationToken.None)
-            : await session.JoinFolderAsync(folder.FolderId, LocalPath.Trim(), folder.Mode == SyncMode.Mirror ? Direction : null, CancellationToken.None);
+            : await session.JoinFolderAsync(folder.FolderId, LocalPath.Trim(), folder.Mode == SyncMode.Mirror ? Direction : null,
+                DeviceExcludes.Length == 0 ? null : DeviceExcludes, CancellationToken.None);
         Close();
         _shell.ShowMessage(added.Message);
         if (folder.Encryption == FolderEncryption.EndToEnd)

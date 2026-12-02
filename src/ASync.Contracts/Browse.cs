@@ -42,8 +42,9 @@ public sealed record BrowseEntry(string Name, BrowseEntryKind Kind, string? Path
 
 public enum BrowsePlaceKind { Home, Desktop, Documents, Downloads, Pictures, Music, Videos, Drive, Volume, Storage, Root }
 
-/// <summary>A starting point: home, Documents…, a drive (Windows), a mounted volume, a phone's storage.</summary>
-public sealed record BrowsePlace(string Label, string Path, BrowsePlaceKind Kind);
+/// <summary>A starting point: home, Documents…, a drive (Windows), a mounted volume, a phone's storage.
+/// <paramref name="Removable"/>: a phone's SD card or USB drive (task 27, for presets; older devices leave it false).</summary>
+public sealed record BrowsePlace(string Label, string Path, BrowsePlaceKind Kind, bool Removable = false);
 
 /// <summary>One step of the breadcrumbs, from the top (a drive, "/", a phone's volume) down to the directory itself.</summary>
 public sealed record BrowseCrumb(string Label, string Path);

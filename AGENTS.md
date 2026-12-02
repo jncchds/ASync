@@ -209,6 +209,11 @@ Implemented (task 18, adding folders from the apps; migration `DevicesAddFolders
   device) and **CreatedByDeviceName** (up to 100 characters, the name then): where a folder made by a device came from;
   null for folders made in the web UI. `FolderDto.AddedFromDevice` carries the name.
 
+Implemented (task 27, presets and per-device ignore rules; migration `DeviceExcludes`; see "Folder presets and ignore rules"):
+
+- **FolderDevice.Excludes** (text[], default empty): what this device ignores in the folder besides `Folder.Excludes`, patterns
+  relative to its LocalPath. Always empty on Photos, Contacts and Calendars folders.
+
 Implemented (task 19, photos and videos; migration `PhotosMediaSelection`; see "Extra data sources"):
 
 - **FolderDevice** of a Photos folder: MediaSelectionJson (jsonb, a `MediaSelectionDto`: all, or albums by stable id with their names
@@ -1372,6 +1377,55 @@ refusal kept, a document tree released, the Photos wording, the view at 360 px).
 403; the Docker agent (reusable code) has it off and offers `/data` but not `/config`. `scripts/smoke-android.sh`: New
 folder at a real path through the in-app picker, synced both ways with async-cli; Add to a folder made in the web UI;
 the flag off → the app's refusal.
+
+## Folder presets and ignore rules (task 27)
+
+**Per-device excludes.** Every device in a folder ignores the folder's own `Excludes` (edited in the web UI's folder form) plus its
+membership's `FolderDevice.Excludes`: what *this* device leaves out (the ignore tree's choices, a preset's patterns). Devices apply
+`DeviceFolderDto.AllExcludes` (`ExcludeRules.Combine(Excludes, DeviceExcludes)`) everywhere they used the folder's: the syncer's
+`Glob`, the backup's, the local watcher. An excluded path is left alone on both sides for that device only (TwoWay: neither uploaded
+nor downloaded nor deleted there; other devices still sync it), which is why it is per membership and not per folder. A change of
+the combined list makes the next run list the storage in full, as a change of the folder's excludes did (`RemoteExcludes`).
+
+- Set by the web UI (`AttachDeviceRequest.Excludes`), by the device for itself (`UpdateDeviceFolderRequest.Excludes`, and with
+  `DeviceCreateFolderRequest` / `DeviceJoinFolderRequest`); null keeps them, `[]` clears them. Cleaned like the folder's
+  (`ExcludeRules.Clean`: trimmed, no empty lines, no duplicates); at most 200 patterns of at most 1000 characters.
+- Shown in `FolderDeviceDto.Excludes` (the web UI's *Ignores N* pill), `DeviceFolderDto.DeviceExcludes`, and to the apps in
+  `FolderStatusDto.FolderExcludes` / `DeviceExcludes` (null from an older agent: the app then hides *Ignored here…*).
+- Control channel: `set-excludes` (folderId, excludes: the whole list), and `join-folder` / `create-folder` carry them.
+
+**Pattern rules** are the engine's `Glob`, repeated in `ASync.Contracts.ExcludeRules` (the apps and server do not reference the
+engine) and in the web UI's `utils/excludes.ts`; `PresetTests` checks the C# copy matches `Glob` case by case. The ignore tree writes
+one anchored pattern per entry (`ExcludeRules.ForPath`: `/Videos/raw`; `*` in a name becomes `?`, as `Glob` has no escapes).
+Unticking a folder replaces the patterns of entries inside it; ticking it again removes only its own. Entries another pattern
+matches (a wildcard, the folder's excludes, an ignored folder above) are shown unticked and locked, with the pattern that does it.
+
+**The ignore tree.** Web UI: `IgnoreTree` in the device-folder form, below the path (*Choose what to ignore…*); it lists through the
+device browse endpoint (task 17), so it needs the device online and browsable; offline, patterns can still be typed. Apps:
+`IgnoreViewModel` / `IgnoreView`, a dialog over the shell (`ShellViewModel.IgnoreDialog`), opened from *New folder* / *Add to a
+folder* (*Choose what to ignore…*) and from each Files folder card (*Ignored here…*, saved with `set-excludes`). It reads the folder
+with `System.IO` (hidden entries too, links not followed, 1000 entries per directory); a folder chosen with Android's picker (a
+`content://` tree) has no tree, only patterns.
+
+**Presets** (`ASync.Contracts.FolderPresets`): ready-made device folders, each a root (`Home`, `InternalStorage`,
+`RemovableStorage`), a subfolder and the device's patterns. `FolderPresets.For(platform)` gives a device's own system's; `Unknown`
+and `Cli` (the system is not known: the CLI agent runs anywhere) get all of them, iOS none (apps only reach their own documents).
+`GET /api/devices/presets?platform=` serves them to the web UI (people only). Today: Windows (user folder with roaming settings;
+personal files only), macOS (home with Library; personal files only), Linux (home with dot-files; personal files only), Android
+(internal storage without the Android folder; internal storage with Android/media; SD card without the Android folder; SD card's
+DCIM). The roots resolve on the device's browse places (`FolderPresets.Resolve`): Home is the Home place; a phone's volumes are
+`Storage` places, and `BrowsePlace.Removable` (new, sent by the Android app) marks SD cards and USB drives; for older devices any
+storage outside `/storage/emulated` counts as removable. One choice per SD card. The web UI asks the device (a browse of its home)
+when a preset is chosen; offline, it fills the patterns and asks for the path to be typed. The apps resolve locally (the user
+profile on computers, the volumes on phones); a phone without All files access gets the explanation first (`LocalFolderViewModel`).
+
+Tests: `PresetTests` (presets per platform, every system has several, Android/media kept or not, the desktop presets' main
+patterns, roots and SD cards, `ExcludeRules` against `Glob`, `ForPath`), `ApiDeviceExcludesTests` (attach, kept when not sent,
+the device's own view, set/cleared by the device, 200 limit, create and join with excludes, presets by platform and people-only),
+`ControlChannelTests` (`set-excludes`, `join-folder` with and without), `ASync.App.Tests` `IgnoreTests` (ticks, folder replacing
+inner patterns, locked entries and notes, typed patterns, save/failure, document tree and unreadable folder, presets on a Linux
+computer and a phone with an SD card, the explanation without All files access, join and create sending the patterns, the card's
+*Ignored here…* through `set-excludes`, an older agent, the dialog at 360 px and Back).
 
 ## Web UI: files, versions and trash of plain folders
 

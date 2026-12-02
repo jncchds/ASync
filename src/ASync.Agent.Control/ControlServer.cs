@@ -49,8 +49,11 @@ public interface IControlHandler
     Task<FolderAddedDto> CreateFolderAsync(DeviceCreateFolderRequest request, CancellationToken ct) => throw new ControlException(NoFolders);
 
     /// <summary>Attaches this device to one of the owner's folders.</summary>
-    Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, CancellationToken ct) =>
+    Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct) =>
         throw new ControlException(NoFolders);
+
+    /// <summary>Sets what this device ignores in a folder (task 27; stored on the server).</summary>
+    Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct) => throw new ControlException(NoFolders);
 
     /// <summary>Detaches this device from a folder.</summary>
     Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => throw new ControlException(NoFolders);
@@ -276,7 +279,12 @@ public sealed class ControlServer : IAsyncDisposable
                 ControlProtocol.Ops.RestoreCollections => new ControlResponse
                     { Id = r.Id, Ok = true, Message = await _handler.RestoreCollectionsAsync(Folder(), r.Snapshot, r.Target, ct) },
                 ControlProtocol.Ops.JoinFolder => Added(r.Id,
-                    await _handler.JoinFolderAsync(Folder(), Need(r.Path, "path"), r.Direction, ct)),
+                    await _handler.JoinFolderAsync(Folder(), Need(r.Path, "path"), r.Direction, r.Excludes, ct)),
+                ControlProtocol.Ops.SetExcludes => new ControlResponse
+                {
+                    Id = r.Id, Ok = true,
+                    Message = await _handler.SetExcludesAsync(Folder(), r.Excludes ?? throw new ControlException("\"set-excludes\" needs excludes."), ct),
+                },
                 ControlProtocol.Ops.MediaLibrary => new ControlResponse { Id = r.Id, Ok = true, MediaLibrary = await _handler.MediaLibraryAsync(ct) },
                 ControlProtocol.Ops.SetMedia => new ControlResponse
                 {

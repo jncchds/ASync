@@ -547,6 +547,10 @@ namespace ASync.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.PrimitiveCollection<string[]>("Excludes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<DateTime?>("FailingSince")
                         .HasColumnType("timestamp with time zone");
 

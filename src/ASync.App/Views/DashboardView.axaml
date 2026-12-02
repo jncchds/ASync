@@ -117,6 +117,8 @@
               <TextBlock Classes="muted small" Text="{Binding NextRunText}" />
               <TextBlock Classes="muted small" Text="{Binding ConditionsText}" TextWrapping="Wrap"
                          IsVisible="{Binding ConditionsText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <TextBlock Classes="muted small mono" Name="IgnoreText" Text="{Binding IgnoreText}" TextWrapping="Wrap"
+                         IsVisible="{Binding IgnoreText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
               <Border Classes="notice" IsVisible="{Binding EditingConditions}">
                 <StackPanel Spacing="6">
@@ -166,6 +168,8 @@
                         IsVisible="{Binding IsCollection}" />
                 <Button Classes="small secondary" Name="RestorePhotos" Content="{Binding RestoreButtonText}" Command="{Binding RestorePhotosCommand}"
                         IsVisible="{Binding CanImport}" />
+                <Button Classes="small secondary" Name="EditIgnored" Content="Ignored here…" Command="{Binding EditIgnoredCommand}"
+                        IsVisible="{Binding CanIgnore}" />
                 <Button Classes="small secondary" Name="EditConditions" Content="Conditions…" Command="{Binding EditConditionsCommand}"
                         IsVisible="{Binding !EditingConditions}" />
                 <Button Classes="small secondary" Name="AskLeave" Content="Stop syncing here…" Command="{Binding AskLeaveCommand}"

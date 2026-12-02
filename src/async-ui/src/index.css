@@ -437,6 +437,33 @@ pre.command {
 .picker .inline-form { max-width: none; flex-wrap: wrap; }
 .picker .inline-form input { flex: 1 1 160px; }
 
+/* ── What a device ignores (task 27): presets and the ignore tree ── */
+.preset-field select { width: 100%; }
+.preset-cards { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.ignore-section { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.ignore-tree {
+  display: flex; flex-direction: column; gap: 0.6rem; min-width: 0;
+  border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; background: var(--surface-2);
+}
+.ignore-list { list-style: none; min-width: 0; }
+.ignore-root { max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 0.2rem 0; }
+.ignore-row { display: flex; align-items: center; gap: 0.3rem; padding-top: 0.15rem; padding-bottom: 0.15rem; min-width: 0; }
+.ignore-row:hover { background: var(--accent-faint); }
+.ignore-row.ignored .picker-name { color: var(--text-muted); text-decoration: line-through; }
+.ignore-twisty {
+  flex: 0 0 1.4rem; width: 1.4rem; height: 1.4rem; padding: 0; border: none; background: transparent; color: var(--text-muted);
+  font-size: 0.8rem; line-height: 1;
+}
+button.ignore-twisty:hover { background: var(--accent-faint); color: var(--text); }
+.ignore-label { display: flex; align-items: center; gap: 0.4rem; min-width: 0; font-weight: 400; cursor: pointer; }
+.ignore-label input { margin: 0; }
+.ignore-why, .ignore-size { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; padding-right: 0.5rem; }
+.ignore-note { padding: 0.3rem 0.6rem; font-size: 0.85rem; color: var(--text-muted); }
+.ignore-patterns { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.pattern-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.pattern-chips .pill { font-size: 0.78rem; }
+.pattern-chips button.link { padding: 0 0.15rem; font-size: 0.78rem; }
+
 /* ── Files of Mirror/TwoWay folders ── */
 .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin-bottom: 0.9rem; flex-wrap: wrap; }
 .tab {

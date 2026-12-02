@@ -481,7 +481,7 @@ public sealed class SyncAgent : IAsyncDisposable
                     {
                         result = await new FolderSyncer(backend, LocalTrees.Open(folder.LocalPath), _store.StateDirectory(folder.FolderId), new SyncOptions
                         {
-                            Mode = folder.Mode, Direction = folder.Direction, Excludes = folder.Excludes, DeviceName = identity.DeviceName,
+                            Mode = folder.Mode, Direction = folder.Direction, Excludes = folder.AllExcludes, DeviceName = identity.DeviceName,
                             VersionsKeepDays = folder.VersionsKeepDays, TrashKeepDays = folder.TrashKeepDays,
                             AllowMassDeletion = allowMassDeletion ?? AllowMassDeletion,
                             SettleTime = settle?.SettleTime ?? SettleTime,
@@ -1071,7 +1071,7 @@ public sealed class SyncAgent : IAsyncDisposable
             // folders also run when files change.
             if (!folder.Paused && folder.Kind == FolderKind.Files && WatchablePath(agent, folder.LocalPath) is { } watched)
             {
-                _watcher = new LocalWatcher(watched, folder.Excludes);
+                _watcher = new LocalWatcher(watched, folder.AllExcludes);
                 if (folder.Mode == SyncMode.TwoWay || folder.Mode == SyncMode.Mirror && folder.Direction == MirrorDirection.Upload)
                     _watcher.Changed += FileChanged;
                 _watcher.Failed += why => _logger.LogWarning("\"{Name}\": {Why}. It is scanned in full on every run.", folder.Name, why);

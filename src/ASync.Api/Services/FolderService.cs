@@ -54,7 +54,7 @@ public class FolderService(
         [.. f.Devices.OrderBy(d => d.Device?.Name).Select(d => new FolderDeviceDto(
             d.DeviceId, d.Device?.Name ?? "", d.Device?.Platform ?? DevicePlatform.Unknown, d.LocalPath, d.Direction, d.Paused,
             d.LastSyncAt, d.LastSyncOk, d.LastSyncMessage, Conditions(d), Media(f.Kind, d), MediaCounts(f.Kind, d),
-            Collections(f.Kind, d), CollectionCounts(f.Kind, d)))],
+            Collections(f.Kind, d), CollectionCounts(f.Kind, d), Excludes: d.Excludes))],
         f.CreatedAt, f.PruneIntervalDays, f.CheckIntervalDays, f.CheckReadDataPercent,
         f.LastPruneAt is { } pruned ? new MaintenanceStatusDto(pruned, f.LastPruneOk == true, f.LastPruneMessage, f.LastPruneBy) : null,
         f.LastCheckAt is { } checkedAt ? new MaintenanceStatusDto(checkedAt, f.LastCheckOk == true, f.LastCheckMessage, f.LastCheckBy) : null,
@@ -64,7 +64,7 @@ public class FolderService(
     public static DeviceFolderDto ToDeviceDto(Folder f, FolderDevice m) => new(
         f.Id, f.Name, f.Mode, f.Encryption, f.Kind, f.IntervalMinutes, f.Excludes, Retention(f), f.VersionsKeepDays, f.TrashKeepDays,
         f.Revision, f.RepositoryReady, m.LocalPath, m.Direction, m.Paused, Conditions(m), Media(f.Kind, m), Collections(f.Kind, m),
-        f.ChangeDelaySeconds, f.ChangeMaxDelaySeconds, f.FullRescanHours);
+        f.ChangeDelaySeconds, f.ChangeMaxDelaySeconds, f.FullRescanHours, m.Excludes);
 
     public static RunConditionsDto Conditions(FolderDevice m) => new(m.UnmeteredOnly, m.ChargingOnly, m.BatteryNotLow);
 
@@ -138,6 +138,28 @@ public class FolderService(
         return null;
     }
 
+    /// <summary>A device's own ignore patterns (task 27); null keeps them. Photos, Contacts and Calendars folders have none.</summary>
+    private static string? ApplyExcludes(Folder folder, FolderDevice m, string[]? excludes)
+    {
+        if (folder.Kind is FolderKind.Photos or FolderKind.Contacts or FolderKind.Calendars)
+        {
+            m.Excludes = [];
+            return null;
+        }
+        if (excludes is null) return null;
+        if (ValidateExcludes(excludes) is { } invalid) return invalid;
+        m.Excludes = ExcludeRules.Clean(excludes);
+        return null;
+    }
+
+    private static string? ValidateExcludes(string[]? excludes)
+    {
+        var clean = ExcludeRules.Clean(excludes);
+        if (clean.Length > ExcludeRules.MaxPatterns) return "At most 200 patterns ignored on a device.";
+        if (clean.Any(e => e.Length > 1000)) return "An ignore pattern may have at most 1000 characters.";
+        return null;
+    }
+
     private static void Apply(FolderDevice m, RunConditionsDto? conditions)
     {
         if (conditions is null) return;
@@ -154,7 +176,7 @@ public class FolderService(
     /// save as the folder, and named as where the folder came from.
     /// </summary>
     public record FirstDevice(Device Device, string LocalPath, MirrorDirection? Direction, MediaSelectionDto? Media = null,
-        CollectionSelectionDto? Collections = null);
+        CollectionSelectionDto? Collections = null, string[]? Excludes = null);
 
     /// <summary>
     /// Creates a folder of <paramref name="userId"/>: the web UI's, or a device's (<paramref name="firstDevice"/>, which must
@@ -174,6 +196,7 @@ public class FolderService(
             if (req.Kind is FolderKind.Contacts or FolderKind.Calendars
                 && (!HasPhotoLibrary(firstDevice.Device.Platform) ? NoPhoneData(req.Kind) : (firstDevice.Collections ?? CollectionSelectionDto.Everything).Problem(req.Kind)) is { } badCollections)
                 return ServiceResult<CreatedFolder>.Fail(badCollections);
+            if (ValidateExcludes(firstDevice.Excludes) is { } badExcludes) return ServiceResult<CreatedFolder>.Fail(badExcludes);
         }
         var backend = await backends.GetAsync(req.StorageBackendId);
         if (backend is null || !StorageBackendService.CanUse(backend, userId))
@@ -230,6 +253,7 @@ public class FolderService(
                 Direction = folder.Mode == SyncMode.Mirror ? first.Direction : null, AttachedAt = Now,
             };
             ApplyPlace(folder, membership, first.Device, first.LocalPath, first.Media, first.Collections); // validated above
+            ApplyExcludes(folder, membership, first.Excludes);
             folder.Devices.Add(membership);
         }
 
@@ -409,7 +433,7 @@ public class FolderService(
         if (string.IsNullOrEmpty(name) || name.Length > 100) return "A name of 1–100 characters is required.";
         if (req.IntervalMinutes is < 1 or > 60 * 24 * 31) return "The sync interval must be between 1 minute and 31 days.";
         if (req.VersionsKeepDays is < 0 or > 3650 || req.TrashKeepDays is < 0 or > 3650) return "Keep versions and trash for 0–3650 days.";
-        if (req.Excludes is { Length: > 200 }) return "At most 200 exclude patterns.";
+        if (req.Excludes is { Length: > ExcludeRules.MaxPatterns }) return "At most 200 exclude patterns.";
         if (req.PruneIntervalDays is < 0 or > 3650 || req.CheckIntervalDays is < 0 or > 3650)
             return "Free space and verify every 0–3650 days (0 = never).";
         if (req.CheckReadDataPercent is < 0 or > 100) return "A check reads back 0–100% of the data.";
@@ -425,7 +449,7 @@ public class FolderService(
     private static void Apply(Folder folder, SaveFolderRequest req)
     {
         folder.IntervalMinutes = req.IntervalMinutes;
-        folder.Excludes = [.. (req.Excludes ?? []).Select(e => e.Trim()).Where(e => e.Length > 0).Distinct()];
+        folder.Excludes = ExcludeRules.Clean(req.Excludes);
         folder.RetentionJson = JsonSerializer.Serialize(req.Retention ?? new RetentionDto(), JsonSerializerOptions.Web);
         folder.VersionsKeepDays = req.VersionsKeepDays;
         folder.TrashKeepDays = req.TrashKeepDays;
@@ -454,6 +478,7 @@ public class FolderService(
         var isNew = membership is null;
         membership ??= new FolderDevice { FolderId = folder.Id, DeviceId = device.Id, Device = device, AttachedAt = Now };
         if (ApplyPlace(folder, membership, device, req.LocalPath, req.Media, req.Collections) is { } badPlace) return ServiceResult<Folder>.Fail(badPlace);
+        if (ApplyExcludes(folder, membership, req.Excludes) is { } badExcludes) return ServiceResult<Folder>.Fail(badExcludes);
         if (isNew) folder.Devices.Add(membership);
         membership.Direction = folder.Mode == SyncMode.Mirror ? req.Direction : null;
         if (membership.Paused && !req.Paused) membership.AttachedAt = Now; // resumed: overdue detection starts afresh
@@ -484,6 +509,7 @@ public class FolderService(
         var device = membership.Device ?? await devices.GetAsync(membership.DeviceId);
         if (device is null) return ServiceResult<Folder>.Fail("This device was removed from the account.");
         if (ApplyPlace(folder, membership, device, path, req.Media, req.Collections) is { } badPlace) return ServiceResult<Folder>.Fail(badPlace);
+        if (ApplyExcludes(folder, membership, req.Excludes) is { } badExcludes) return ServiceResult<Folder>.Fail(badExcludes);
         membership.Direction = folder.Mode == SyncMode.Mirror ? direction : null;
         if (req.Paused is bool paused)
         {
@@ -526,7 +552,7 @@ public class FolderService(
         if (folder.UserId != device.UserId) return Task.FromResult(ServiceResult<Folder>.Fail("Choose one of your folders."));
         if (folder.Devices.Any(d => d.DeviceId == device.Id)) return Task.FromResult(ServiceResult<Folder>.Fail(AlreadyMember));
         return AttachDeviceAsync(folder, new AttachDeviceRequest(device.Id, req.LocalPath ?? "", req.Direction, ExpectedRevision: req.ExpectedRevision,
-            Media: req.Media, Collections: req.Collections));
+            Media: req.Media, Collections: req.Collections, Excludes: req.Excludes));
     }
 
     /// <summary>The owner's folders a device may join (it is not part of them yet), and the back-ends it may create folders on.</summary>

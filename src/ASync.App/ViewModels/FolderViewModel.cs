@@ -335,6 +335,9 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
         LastResultOk = f.LastResult is { Ok: true } or { Skipped: true };
         LastResultText = f.LastResult is { } r ? (r.Ok || r.Skipped ? r.Message : $"Failed: {r.Message}") : "Not run on this device yet";
         ConditionsText = Describe(f.Conditions);
+        CanIgnore = !IsPhotos && !IsCollection && HasLocalPath && f.DeviceExcludes is not null;
+        IgnoreText = !CanIgnore || f.DeviceExcludes is not { Length: > 0 } ignored ? null
+            : $"Ignored on this {shell.Platform.DeviceNoun}: {string.Join("  ", ignored.Take(6))}{(ignored.Length > 6 ? $"  … {ignored.Length - 6} more" : "")}";
         WaitingText = f.Waiting;
         AlertText = f.Alerts is { Count: > 0 } alerts
             ? string.Join("\n", alerts.Select(a => $"{Format.Alert(a.Kind)} (server): {a.Detail}"))
@@ -421,6 +424,29 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     }
 
     private bool CanChange() => !Working;
+
+    // ── What this device ignores (task 27) ────────────────────────────────────
+
+    /// <summary>A Files folder with a local path, on an agent that reports its ignore patterns.</summary>
+    [ObservableProperty] public partial bool CanIgnore { get; private set; }
+
+    /// <summary>This device's own patterns, short; null when there are none.</summary>
+    [ObservableProperty] public partial string? IgnoreText { get; private set; }
+
+    /// <summary>The ignore tree over this folder; Save sends the patterns to the agent (<c>set-excludes</c>).</summary>
+    [RelayCommand(CanExecute = nameof(CanChange))]
+    private void EditIgnored()
+    {
+        shell.IgnoreDialog = new IgnoreViewModel($"What \"{Name}\" ignores on this {shell.Platform.DeviceNoun}", _folder.LocalPath,
+            _folder.FolderExcludes ?? [], _folder.DeviceExcludes ?? [],
+            async excludes =>
+            {
+                Working = true;
+                try { return await shell.RunAsync((s, ct) => s.SetExcludesAsync(Id, excludes, ct)!); }
+                finally { Working = false; }
+            },
+            () => shell.IgnoreDialog = null);
+    }
 
     [RelayCommand(CanExecute = nameof(CanChange))]
     private async Task TogglePause()

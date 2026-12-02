@@ -1,5 +1,17 @@
 # Release notes
 
+## v0.1.7 — 2026-12-02
+
+- feat: **presets, and what each device ignores.** Attaching a device to a folder in the web UI, and *New folder* / *Add to a
+  folder* in the desktop and Android apps, can start from a preset for the device's system. The presets are: Windows user folder
+  or personal files only; macOS home or personal files only; Linux home or personal files only; Android internal storage without
+  the Android folder or with Android/media; SD card without the Android folder; SD card camera photos. A preset fills in the
+  folder and what the device leaves out, such as caches, locked system files, cloud drives and the Android folder. A device
+  whose system is not known (the CLI agent) is offered all of them. A new tree view, *Choose what to ignore…* in the web UI and
+  the apps and *Ignored here…* on each app folder card, shows the folder's files and folders with ticks: untick one to leave it
+  out on that device. You can also type patterns such as `*.tmp`. What a device ignores is its own: other devices keep syncing
+  it, and nothing is deleted. The server keeps it with the device's membership (database migration `DeviceExcludes`).
+
 ## v0.1.6 — 2026-11-27
 
 - feat(apps): **stop syncing a folder from the device.** Each folder card in the Android, desktop and iOS apps has *Stop

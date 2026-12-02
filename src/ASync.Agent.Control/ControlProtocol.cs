@@ -118,6 +118,11 @@ public static class ControlProtocol
         /// import into, absent = each into its own). <see cref="AgentStatusDto.CollectionRestore"/> follows it.
         /// </summary>
         public const string RestoreCollections = "restore-collections";
+
+        // Added for presets and the ignore tree (task 27, still protocol 1). join-folder and create-folder also carry excludes.
+
+        /// <summary>Set what this device ignores in a folder (<c>folderId</c>, <c>excludes</c>: the whole list); the server keeps it.</summary>
+        public const string SetExcludes = "set-excludes";
     }
 }
 
@@ -158,6 +163,8 @@ public sealed record ControlRequest
     public FolderKind? Kind { get; init; }
     /// <summary><c>restore-collections</c>: the account or calendar to import into (null: each into its own).</summary>
     public string? Target { get; init; }
+    /// <summary><c>set-excludes</c>, <c>join-folder</c>: what this device ignores in the folder (task 27).</summary>
+    public string[]? Excludes { get; init; }
 }
 
 public sealed record ControlResponse
@@ -348,6 +355,10 @@ public sealed record FolderStatusDto
     public DateTimeOffset? ChangesWaitingUntil { get; init; }
     /// <summary>The folder's wait after local changes, in seconds (task 26; 0 from an older agent).</summary>
     public int ChangeDelaySeconds { get; init; }
+    /// <summary>What every device ignores in the folder (the folder's excludes; task 27, null from an older agent).</summary>
+    public string[]? FolderExcludes { get; init; }
+    /// <summary>What this device ignores besides <see cref="FolderExcludes"/> (task 27, null from an older agent).</summary>
+    public string[]? DeviceExcludes { get; init; }
 }
 
 /// <summary>

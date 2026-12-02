@@ -197,8 +197,9 @@ You don't need a computer to start syncing a new folder from your phone. The And
   devices), then where it lives here. An end-to-end folder then asks for its passphrase to unlock it.
 
 The folder follows the same rules as in the web UI (no folder inside another on the same storage, only storage you may
-use) and appears there at once, marked *added from <device>*; retention, excludes and the other settings, and deleting
-it, are done in the web UI as usual.
+use) and appears there at once, marked *added from <device>*. Both forms also offer
+[presets and what to ignore on this device](#presets-and-what-each-device-ignores). Retention, the folder's excludes for every
+device, the other settings, and deleting it are done in the web UI as usual.
 
 **Stopping a folder on one device** works from either side. In the app, each folder card has *Stop syncing here…*: after
 you confirm, this device leaves the folder. Nothing is deleted: the files stay on the device and on the server, and the
@@ -216,6 +217,33 @@ computers you added with a one-time code or approved in the browser, and off for
 (scripted agents) and for devices added before this version. When it is off, the app says *Allowed in the web UI under
 Devices*. A device can only ever add *itself* to your folders, never another device, and it never sees your storage's
 settings or passwords, other people's folders, or your account.
+
+### Presets and what each device ignores
+
+When you attach a device to a folder in the web UI, or add a folder in the desktop or Android app, you can **start from a
+preset**. A preset fills in the folder on the device and what that device should leave out. You see only the presets for the
+device's system; for a device whose system ASync does not know (the CLI agent, which may run anywhere), you see all of them.
+
+- **Windows:** *user folder* (your files and roaming app settings; without AppData\Local, the locked registry files, cloud
+  drives such as OneDrive, and package caches), or *personal files only* (no AppData, no dot-folders).
+- **macOS:** *home folder* (with Library; without caches, logs, the Trash, iCloud Drive, cloud storage and Xcode's build data),
+  or *personal files only* (no Library, no Applications, no dot-folders).
+- **Linux:** *home folder* (with your settings; without caches, the Trash, thumbnails, Flatpak and Steam installs and package
+  caches), or *personal files only* (no dot-files or dot-folders, no snap data).
+- **Android:** *internal storage without the Android folder*, *internal storage with Android/media* (where WhatsApp and other
+  apps keep received photos and voice notes), *SD card without the Android folder*, or *SD card camera photos*. With two SD
+  cards or USB drives you pick which one. These need [All files access](#folders-anywhere-on-the-phone).
+
+**Choosing what to ignore** works the same way on every device. *Choose what to ignore…* (in the web UI's device form, and in
+the apps' *New folder* / *Add to a folder*) and *Ignored here…* (on each folder card in the apps) show the folder as a tree.
+Everything ticked syncs. Untick a file or folder to leave it out on that device, together with everything inside it. You can
+also type patterns: `*.tmp` matches that name anywhere, `/Videos/raw` matches from the folder's top, and `**` spans folders.
+Entries that another pattern already leaves out are shown unticked, with the pattern responsible.
+
+What a device ignores is its own. Other devices in the folder still sync those files, and nothing is deleted anywhere because it
+is ignored. Patterns that should apply to *every* device stay in the folder's own *Excludes*, in the folder form. The web UI
+lists folders over the device's live connection, like *Browse…* does, so the device must be online; otherwise you can still type
+patterns. The *Folders* page shows *Ignores N* next to a device that has patterns of its own.
 
 ### Backing up photos and videos
 

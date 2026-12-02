@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  ALL_COLLECTIONS, attachFolderDevice, BROWSE_HINTS, errorMessage, EVERYTHING, isConflict, type CollectionSelection, type Device, type Folder,
-  type FolderDevice, type MediaSelection, type MirrorDirection,
+  ALL_COLLECTIONS, attachFolderDevice, BROWSE_HINTS, browseDevice, errorMessage, EVERYTHING, getFolderPresets, isConflict, type CollectionSelection,
+  type Device, type Folder, type FolderDevice, type FolderPreset, type MediaSelection, type MirrorDirection,
 } from '../api'
 import CollectionSelectionFields from './CollectionSelectionFields'
 import DeviceFolderPicker from './DeviceFolderPicker'
+import IgnoreTree from './IgnoreTree'
 import MediaSelectionFields from './MediaSelectionFields'
 import { hasPhotoLibrary } from '../utils/folders'
+import { resolvePreset, type ResolvedPreset } from '../utils/presets'
 
 interface Props {
   folder: Folder
@@ -39,12 +41,57 @@ export default function FolderDeviceForm({ folder, devices, existing, onSaved, o
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [browsing, setBrowsing] = useState(false)
+  const [excludes, setExcludes] = useState<string[]>(existing?.excludes ?? [])
+  const [ignoring, setIgnoring] = useState(false)
+  const [presetList, setPresetList] = useState<{ platform: string; presets: FolderPreset[] } | null>(null)
+  const [presetId, setPresetId] = useState('')
+  const [presetCards, setPresetCards] = useState<ResolvedPreset[]>([])
+  const [presetNote, setPresetNote] = useState('')
+  const [presetBusy, setPresetBusy] = useState(false)
   const device = devices.find(d => d.id === deviceId)
   const deviceName = existing?.deviceName ?? device?.name ?? 'the device'
   // Older servers send no availability: let the device's answer say why it cannot be browsed.
   const browse = device?.browse ?? (device ? 'Available' : null)
   const placeholder = device?.platform === 'Windows' ? 'C:\\Users\\me\\Documents'
     : device?.platform === 'Android' ? '/storage/emulated/0/DCIM' : '/home/me/Documents'
+  // An existing membership's device: its platform comes with the membership.
+  const platform = existing?.platform ?? device?.platform
+
+  // The presets for the device's system (all of them when it is not known).
+  useEffect(() => {
+    if (phonesOnly || !platform) return
+    let cancelled = false
+    getFolderPresets(platform)
+      .then(p => { if (!cancelled) setPresetList({ platform, presets: p }) })
+      .catch(() => { if (!cancelled) setPresetList({ platform, presets: [] }) })
+    return () => { cancelled = true }
+  }, [platform, phonesOnly])
+  const presets = !phonesOnly && presetList && presetList.platform === platform ? presetList.presets : []
+
+  /** A preset fills the device's ignore patterns at once, and its path once the device says where its home or storage is. */
+  const applyPreset = async (id: string) => {
+    setPresetId(id)
+    setPresetCards([])
+    setPresetNote('')
+    const preset = presets.find(p => p.id === id)
+    if (!preset) return
+    setExcludes(preset.excludes)
+    setPresetBusy(true)
+    try {
+      const listing = await browseDevice(deviceId)
+      const found = resolvePreset(preset, listing.places, listing.separator)
+      if (found.length === 0)
+        setPresetNote(preset.root === 'RemovableStorage' ? `${deviceName} shows no SD card or USB drive. Type the path instead.`
+          : `${deviceName} did not say where its ${preset.root === 'Home' ? 'home folder' : 'internal storage'} is. Type the path instead.`)
+      else if (found.length === 1) setLocalPath(found[0].path)
+      else setPresetCards(found)
+    } catch (err) {
+      const where = preset.root === 'Home' ? 'home folder' : preset.root === 'InternalStorage' ? 'internal storage' : 'SD card'
+      setPresetNote(`The ignore patterns are filled in, but ${deviceName} could not be asked where its ${where} is (${errorMessage(err, 'no answer')}). Type the path.`)
+    } finally {
+      setPresetBusy(false)
+    }
+  }
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -62,6 +109,7 @@ export default function FolderDeviceForm({ folder, devices, existing, onSaved, o
         expectedRevision: startRevision, conditions: { unmeteredOnly, chargingOnly, batteryNotLow },
         ...(photos ? { media: { ...media, albums: media.all ? [] : media.albums } } : {}),
         ...(pim ? { collections: { ...collections, collections: collections.all ? [] : collections.collections, pastDays: pim === 'Calendars' ? collections.pastDays : null } } : {}),
+        ...(phonesOnly ? {} : { excludes }),
       })
       onSaved()
     } catch (err) {
@@ -89,12 +137,35 @@ export default function FolderDeviceForm({ folder, devices, existing, onSaved, o
       <div className="form-row">
         <label>
           Device
-          <select value={deviceId} disabled={existing !== undefined} onChange={e => { setDeviceId(e.target.value); setBrowsing(false) }} required>
+          <select value={deviceId} disabled={existing !== undefined}
+            onChange={e => { setDeviceId(e.target.value); setBrowsing(false); setIgnoring(false); setPresetId(''); setPresetCards([]); setPresetNote('') }} required>
             {existing
               ? <option value={existing.deviceId}>{existing.deviceName}</option>
               : available.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         </label>
+        {!phonesOnly && presets.length > 0 && (
+          <label className="preset-field">
+            Preset
+            <select value={presetId} onChange={e => void applyPreset(e.target.value)} disabled={!deviceId || presetBusy}>
+              <option value="">None: choose the folder yourself</option>
+              {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            {presetId && <span className="hint">{presets.find(p => p.id === presetId)?.description}</span>}
+            {presetBusy && <span className="hint">Asking {deviceName} where that is{browse === 'Wakeable' ? ' (waking it first)' : ''}…</span>}
+            {presetCards.length > 0 && (
+              <span className="preset-cards">
+                <span className="hint">Which one?</span>
+                {presetCards.map(c => (
+                  <button key={c.path} type="button" className={`secondary small${localPath === c.path ? ' active' : ''}`} onClick={() => setLocalPath(c.path)}>
+                    {c.label}
+                  </button>
+                ))}
+              </span>
+            )}
+            {presetNote && <span className="hint">{presetNote}</span>}
+          </label>
+        )}
         {!phonesOnly && <label className="path-field">
           Folder on the device
           <span className="input-with-button">
@@ -119,6 +190,24 @@ export default function FolderDeviceForm({ folder, devices, existing, onSaved, o
           </label>
         )}
       </div>
+      {!phonesOnly && deviceId && (
+        <div className="ignore-section">
+          <span className="input-with-button">
+            <span className="hint" style={{ flex: '1 1 auto', alignSelf: 'center' }}>
+              {excludes.length === 0 ? `Nothing is ignored on ${deviceName} besides the folder's excludes.`
+                : `Ignored on ${deviceName}: ${excludes.slice(0, 5).join('  ')}${excludes.length > 5 ? `  … ${excludes.length - 5} more` : ''}`}
+            </span>
+            <button type="button" className="secondary small" onClick={() => setIgnoring(i => !i)} aria-expanded={ignoring}>
+              {ignoring ? 'Hide' : 'Choose what to ignore…'}
+            </button>
+          </span>
+          {ignoring && (
+            <IgnoreTree key={deviceId} deviceId={deviceId} deviceName={deviceName} root={browse === 'Available' || browse === 'Wakeable' ? localPath : ''}
+              folderExcludes={folder.excludes} value={excludes} onChange={setExcludes} waking={browse === 'Wakeable'} />
+          )}
+          {ignoring && browse && browse !== 'Available' && browse !== 'Wakeable' && <span className="hint">{BROWSE_HINTS[browse]} Type patterns instead.</span>}
+        </div>
+      )}
       {photos && deviceId && (
         <MediaSelectionFields key={deviceId} deviceId={deviceId} deviceName={deviceName} value={media} onChange={setMedia}
           waking={browse === 'Wakeable'} />

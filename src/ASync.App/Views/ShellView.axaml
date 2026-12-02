@@ -96,6 +96,13 @@
                       MaxWidth="560" Margin="12,24" />
     </Border>
 
+    <!-- What this device ignores in a folder: the tree and the patterns (tall like the folder picker). -->
+    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
+            IsVisible="{Binding IgnoreDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ContentControl Name="IgnoreDialogHost" Content="{Binding IgnoreDialog}" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
+                      MaxWidth="640" Margin="12,24" />
+    </Border>
+
     <!-- A Photos folder: the permission, then what to back up (tall like the folder picker). -->
     <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
             IsVisible="{Binding PhotosDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
