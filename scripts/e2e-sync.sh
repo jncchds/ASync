@@ -5,6 +5,7 @@
 #   scripts/e2e-sync.sh
 #   KEEP=1 scripts/e2e-sync.sh              # leave the stack and artifacts/e2e for a look afterwards
 #   NO_DOCKER_AGENT=1 scripts/e2e-sync.sh   # skip the agent in a container
+#   ASYNC_E2E_PREBUILT=1 scripts/e2e-sync.sh  # use the images async-e2e-async-server and async-cli:e2e as they are (CI)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,14 +38,18 @@ echo "Building async-cli…"
 dotnet publish src/ASync.Cli/ASync.Cli.csproj -c Release -o "$work/cli" --nologo -v quiet
 docker_args=()
 if [[ "${NO_DOCKER_AGENT:-}" != 1 ]]; then
-  echo "Building the async-cli image…"
-  docker build -q -f Dockerfile.cli -t async-cli:e2e . >/dev/null
+  if [[ "${ASYNC_E2E_PREBUILT:-}" != 1 ]]; then
+    echo "Building the async-cli image…"
+    docker build -q -f Dockerfile.cli -t async-cli:e2e . >/dev/null
+  fi
   docker_args=(--docker-image async-cli:e2e --docker-network "${project}_default")
 fi
 
 echo "Starting the server stack on port $port…"
 compose down -v --remove-orphans >/dev/null 2>&1 || true
-compose up -d --build --wait async-server postgres >"$work/compose-up.log" 2>&1 || { cat "$work/compose-up.log"; exit 1; }
+build_flag=--build
+[[ "${ASYNC_E2E_PREBUILT:-}" == 1 ]] && build_flag=--no-build
+compose up -d "$build_flag" --wait async-server postgres >"$work/compose-up.log" 2>&1 || { cat "$work/compose-up.log"; exit 1; }
 for _ in $(seq 1 60); do
   curl -fsS "http://localhost:$port/api/auth/setup" >/dev/null 2>&1 && break
   sleep 2

@@ -6,8 +6,8 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG TARGETARCH
 WORKDIR /src
 
-# Copy solution and project files first (layer caching)
-COPY Directory.Build.props Directory.Packages.props VERSION ./
+# Copy project files first (layer caching). VERSION comes later: it changes with every release and would redo the restore.
+COPY Directory.Build.props Directory.Packages.props ./
 COPY src/ASync.Contracts/ASync.Contracts.csproj src/ASync.Contracts/
 COPY src/ASync.Engine/ASync.Engine.csproj src/ASync.Engine/
 COPY src/ASync.Storage/ASync.Storage.csproj src/ASync.Storage/
@@ -17,6 +17,7 @@ COPY src/ASync.Agent/ASync.Agent.csproj src/ASync.Agent/
 COPY src/ASync.Cli/ASync.Cli.csproj src/ASync.Cli/
 RUN dotnet restore src/ASync.Cli/ASync.Cli.csproj -a $TARGETARCH
 
+COPY VERSION ./
 COPY src/ASync.Contracts/ src/ASync.Contracts/
 COPY src/ASync.Engine/ src/ASync.Engine/
 COPY src/ASync.Storage/ src/ASync.Storage/
@@ -24,7 +25,7 @@ COPY src/ASync.Client.Core/ src/ASync.Client.Core/
 COPY src/ASync.Agent.Control/ src/ASync.Agent.Control/
 COPY src/ASync.Agent/ src/ASync.Agent/
 COPY src/ASync.Cli/ src/ASync.Cli/
-RUN dotnet publish src/ASync.Cli/ASync.Cli.csproj -c Release -a $TARGETARCH --self-contained false -o /app/publish --no-restore
+RUN dotnet publish src/ASync.Cli/ASync.Cli.csproj -c Release -a $TARGETARCH --self-contained false -o /app/publish
 
 # ── Stage 2: Runtime ──────────────────────────────────────────────────────────
 FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime

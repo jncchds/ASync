@@ -1,5 +1,8 @@
+# Both build stages run on the builder's own platform: their output (static files, a portable .NET publish) is the same
+# for every target, so a multi-platform build compiles once and never under emulation.
+
 # ── Stage 1: Build React UI ───────────────────────────────────────────────────
-FROM node:22-alpine AS ui-build
+FROM --platform=$BUILDPLATFORM node:22-alpine AS ui-build
 WORKDIR /ui
 COPY src/async-ui/package*.json ./
 RUN npm ci
@@ -9,11 +12,11 @@ COPY VERSION /VERSION
 RUN npx vite build --outDir ./dist --emptyOutDir
 
 # ── Stage 2: Build .NET API ───────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api-build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS api-build
 WORKDIR /src
 
-# Copy solution and project files first (layer caching)
-COPY ASync.slnx Directory.Build.props Directory.Packages.props VERSION ./
+# Copy project files first (layer caching). VERSION comes later: it changes with every release and would redo the restore.
+COPY Directory.Build.props Directory.Packages.props ./
 COPY src/ASync.Contracts/ASync.Contracts.csproj src/ASync.Contracts/
 COPY src/ASync.Core/ASync.Core.csproj src/ASync.Core/
 COPY src/ASync.Engine/ASync.Engine.csproj src/ASync.Engine/
@@ -22,9 +25,16 @@ COPY src/ASync.Infrastructure/ASync.Infrastructure.csproj src/ASync.Infrastructu
 COPY src/ASync.Api/ASync.Api.csproj src/ASync.Api/
 RUN dotnet restore src/ASync.Api/ASync.Api.csproj
 
-# Copy source and build
-COPY src/ src/
-RUN dotnet publish src/ASync.Api/ASync.Api.csproj -c Release -o /app/publish --no-restore
+# Copy source and build (publish restores again: quick, the packages are in the layer above, and it picks up VERSION).
+# No apphost: it would be the builder's architecture, and the entry point is `dotnet ASync.Api.dll`.
+COPY VERSION ./
+COPY src/ASync.Contracts/ src/ASync.Contracts/
+COPY src/ASync.Core/ src/ASync.Core/
+COPY src/ASync.Engine/ src/ASync.Engine/
+COPY src/ASync.Storage/ src/ASync.Storage/
+COPY src/ASync.Infrastructure/ src/ASync.Infrastructure/
+COPY src/ASync.Api/ src/ASync.Api/
+RUN dotnet publish src/ASync.Api/ASync.Api.csproj -c Release -o /app/publish -p:UseAppHost=false
 
 # ── Stage 3: Runtime ──────────────────────────────────────────────────────────
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime

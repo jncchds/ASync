@@ -4,12 +4,26 @@ name: Build, test and release
 # with the desktop installers, the async-cli archives and packages, the Android APK and the Velopack update feed, once
 # every test job has passed: installed apps see it at once. Pull requests run the tests and build every package (nothing is published); a manual run
 # (workflow_dispatch) builds and publishes the images of the chosen ref, and builds the packages without a release.
+# Pushes to main build and test everything too and publish nothing: they fill the caches (NuGet, npm, Docker layers)
+# that tag and pull request runs start from. A run reads only the caches of its own ref and of main, so without this
+# every tag built from nothing.
 on:
   push:
+    branches:
+      - main
+    # Not evaluated for tags.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
     tags:
       - 'v*'
   pull_request:
   workflow_dispatch:
+
+# A newer push to a branch or pull request cancels the run before it; tag runs are never cancelled.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 # Runners are pinned to an Ubuntu release (ubuntu-latest moves to a new one on GitHub's schedule): move them on purpose.
 jobs:
@@ -23,6 +37,13 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
+
+      - name: NuGet cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-test-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-test-
 
       - name: Build (warnings are errors)
         run: dotnet build ASync.slnx --configuration Release -warnaserror
@@ -102,6 +123,13 @@ jobs:
         with:
           dotnet-version: '10.x'
 
+      - name: NuGet cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-desktop-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-desktop-${{ runner.os }}-
+
       - name: Build agent, CLI, desktop app and tests (warnings are errors)
         run: |
           dotnet build src/ASync.Cli/ASync.Cli.csproj --configuration Release -warnaserror
@@ -160,6 +188,13 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
+
+      - name: NuGet cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-package-${{ matrix.rid }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-package-${{ matrix.rid }}-
 
       - name: Check the tag against VERSION
         run: |
@@ -267,6 +302,13 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
+
+      - name: NuGet cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-android-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-android-
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -398,12 +440,45 @@ jobs:
         with:
           dotnet-version: '10.x'
 
+      - name: NuGet cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-e2e-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-e2e-
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Both images from the layers the last build-and-push on main left (read only: writing these scopes from here would
+      # drop their arm64 layers). The script then uses these images instead of building its own.
+      - name: Build the server image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: async-e2e-async-server
+          cache-from: type=gha,scope=async-server
+
+      - name: Build the async-cli image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.cli
+          load: true
+          tags: async-cli:e2e
+          cache-from: type=gha,scope=async-cli
+
       - name: End-to-end sync test
+        env:
+          ASYNC_E2E_PREBUILT: '1'
         run: scripts/e2e-sync.sh
 
   build-and-push:
     needs: [test, e2e, agent-desktop]
-    # Pull requests only run the tests; images are published from version tags (and manual runs).
+    # Images are published from version tags (and manual runs); a push to main only builds them, to fill the layer cache.
+    # Pull requests skip this job.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
@@ -432,6 +507,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to Docker Hub
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -466,11 +542,12 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
-          push: true
+          push: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          # No export from a tag: no other run could read it.
+          cache-to: ${{ github.ref_type != 'tag' && format('type=gha,mode=max,scope={0}', matrix.image) || '' }}
 
       # Docker Hub's description is the README adapted for Docker Hub: the introduction and the sections about this image,
       # links pointing to GitHub, a link to the repository (.github/scripts/dockerhub-readme.mjs). Releases only.

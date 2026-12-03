@@ -3624,6 +3624,17 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     sections fails the step until the matrix names it again.
   - Pushes to branches publish nothing. Pull requests run the tests and the end-to-end test, and a manual run
     (`workflow_dispatch`) builds the chosen ref.
+  - **Caches and reuse.** A run reads only the caches of its own ref and of `main`, so pushes to `main` (not docs-only
+    ones) run the whole workflow without publishing, to leave caches for tag and pull request runs; a newer push cancels
+    the run before it (`concurrency`; tag runs are never cancelled).
+    - NuGet: `actions/cache` of `~/.nuget/packages`, one key per job (and package target), hashed over
+      `Directory.Packages.props`, the project files and the tool manifest; npm: `setup-node`'s cache.
+    - Docker layers: `type=gha`, one scope per image, written by `build-and-push` on `main` (and manual runs), not on
+      tags, whose caches nothing else could read. `e2e` builds both images from those scopes (read only: it builds amd64
+      alone and would drop the arm64 layers) and runs `scripts/e2e-sync.sh` with `ASYNC_E2E_PREBUILT=1`.
+    - Both Dockerfiles compile on `$BUILDPLATFORM` (a portable publish without apphost for the server, `-a $TARGETARCH`
+      for the CLI), so arm64 never compiles under QEMU; only the server's runtime `apt-get` is emulated. `VERSION` is
+      copied after the restore, so a version bump keeps the restore layer.
   - **Job order:** `test`, `e2e` and `agent-desktop` (Windows, macOS) run first. `package`, `android` and
     `build-and-push` need all three, so a failing commit builds no packages, APK or images; `release` needs everything.
     Tests of Android-only logic that use real Unix paths (`/storage/emulated/0`) return early on Windows.

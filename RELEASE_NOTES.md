@@ -1,7 +1,10 @@
 # Release notes
 
-## v0.1.7 — 2026-12-02
+## v0.1.7 — 2026-12-03
 
+- ci: **faster builds.** The Docker images are compiled on the build machine's own platform instead of emulating arm64,
+  pushes to `main` fill the NuGet, npm and Docker layer caches that release builds start from, and the end-to-end test
+  builds its images from the same layers.
 - feat: **presets, and what each device ignores.** Attaching a device to a folder in the web UI, and *New folder* / *Add to a
   folder* in the desktop and Android apps, can start from a preset for the device's system. The presets are: Windows user folder
   or personal files only; macOS home or personal files only; Linux home or personal files only; Android internal storage without
