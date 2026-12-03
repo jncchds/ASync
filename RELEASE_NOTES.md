@@ -2,6 +2,8 @@
 
 ## v0.1.7 — 2026-12-03
 
+- fix(app): a folder preset joins its path with the separator of the device's system, not of the machine running the code
+  (it only showed in the app's tests on Windows).
 - ci: **faster builds.** The Docker images are compiled on the build machine's own platform instead of emulating arm64,
   pushes to `main` fill the NuGet, npm and Docker layer caches that release builds start from, and the end-to-end test
   builds its images from the same layers.

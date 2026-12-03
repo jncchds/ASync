@@ -89,7 +89,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
             if (string.IsNullOrEmpty(home)) home = Environment.GetEnvironmentVariable("HOME") ?? "";
             places = home.Length > 0 ? [new BrowsePlace("Home", home, BrowsePlaceKind.Home)] : [];
         }
-        var separator = OperatingSystem.IsWindows() ? "\\" : "/";
+        var separator = platform.Platform == DevicePlatform.Windows ? "\\" : "/";
         var cards = places.Count(FolderPresets.IsRemovable);
         return [.. FolderPresets.For(platform.Platform)
             .SelectMany(p => FolderPresets.Resolve(p, places, separator))
