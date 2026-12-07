@@ -906,8 +906,8 @@ async Task<int> RunAsync()
     Check(stopped && runB.Process.ExitCode == 1 && runB.Log.Contains("was removed"),
         "B's running agent is disconnected and stops with an explanation", runB.Log.ToString());
     Check(!File.Exists(b.Path("two", "after-revoke.txt")), "B never received the change made after the revocation");
-    var serverLog = await Docker(["logs", serverContainer]);
-    Check(serverLog.Output.Contains($"live connection(s) of revoked device {b.Id}"), "the server closed B's live-updates connection");
+    var revokeLog = await Docker(["logs", serverContainer]);
+    Check(revokeLog.Output.Contains($"live connection(s) of revoked device {b.Id}"), "the server closed B's live-updates connection");
     var stillA = await Cli(a, ["status"]);
     Check(stillA.Exit == 0, "A is unaffected", stillA.Output);
 
