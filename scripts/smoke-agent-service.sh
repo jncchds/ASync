@@ -118,7 +118,7 @@ out=$(cli status 2>&1)
 [[ "$out" == *"pid $second_pid"* ]] && pass "the CLI reaches the restarted service" || fail "status after restart" "$out"
 echo "fourth file" > "$work/docs/after-restart.txt"
 out=$(cli sync 2>&1) || true
-wait_for 30 server_has after-restart.txt && pass "syncs after the restart" || fail "sync after restart" "$out"
+wait_for 30 server_has "$folder" after-restart.txt && pass "syncs after the restart" || fail "sync after restart" "$out"
 cli service status | sed 's/^/      /' || true
 
 section "uninstall"
