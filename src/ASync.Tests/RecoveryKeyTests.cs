@@ -47,6 +47,7 @@ public class RecoveryKeyTests : IDisposable
         public readonly FakeUserRepository Users = new();
         public readonly RecordingNotifier Notifier = new();
         public FolderService Service = null!;
+        public BackupRepositoryService Repositories = null!;
         public StorageBackend Backend = null!;
         private ServiceProvider _services = null!;
         private FolderBackendCache _cache = null!;
@@ -70,8 +71,10 @@ public class RecoveryKeyTests : IDisposable
             server.Backend = (await server._services.GetRequiredService<StorageBackendService>()
                 .CreateAsync(Alice, isAdmin: true, new SaveStorageBackendRequest("disk", new LocalStorageSettings(storePath)))).Value!;
             server._cache = new FolderBackendCache(server._services.GetRequiredService<IServiceScopeFactory>(), clock);
-            server.Service = new FolderService(server.Folders, backends, new FakeDeviceRepository(server.Users), server._cache, dataProtection,
-                server.Notifier, clock, new MaintenanceClaims(clock), NullLogger<FolderService>.Instance);
+            server.Repositories = new BackupRepositoryService(server.Folders, server._cache, dataProtection, server.Notifier, clock,
+                NullLogger<BackupRepositoryService>.Instance);
+            server.Service = new FolderService(server.Folders, backends, server._cache, server.Repositories, server.Notifier, clock,
+                NullLogger<FolderService>.Instance);
             return server;
         }
 
@@ -109,11 +112,11 @@ public class RecoveryKeyTests : IDisposable
 
         Assert.NotNull(recoveryKey);
         Assert.Equal(_clock.Now.UtcDateTime, folder.RecoveryKeyCreatedAt);
-        Assert.Equal(_clock.Now.UtcDateTime, FolderService.ToDto(folder).RecoveryKeyCreatedAt);
-        Assert.Null(FolderService.ToDto(folder).RecoveryKey); // shown once, by the controller, never in a listing
+        Assert.Equal(_clock.Now.UtcDateTime, FolderMapper.ToDto(folder).RecoveryKeyCreatedAt);
+        Assert.Null(FolderMapper.ToDto(folder).RecoveryKey); // shown once, by the controller, never in a listing
         Assert.Equal([KeyKind.Recovery, KeyKind.Server], await KeyKindsAsync(Storage("docs")));
 
-        var snapshot = await BackUpAsync(await Repo.OpenAsync(Storage("docs"), server.Service.ServerKey(folder)), "a.bin", 1);
+        var snapshot = await BackUpAsync(await Repo.OpenAsync(Storage("docs"), server.Repositories.ServerKey(folder)), "a.bin", 1);
         var offline = await Repo.OpenWithSecretAsync(Storage("docs"), recoveryKey!.ToLowerInvariant().Replace("-", " "));
         Assert.Equal(snapshot.Id, Assert.Single(await offline.ListSnapshotsAsync()).Id);
     }
@@ -127,10 +130,10 @@ public class RecoveryKeyTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_store.Path, "e2e")));
 
         var e2e = server.Folders.Folders[0];
-        var refused = await server.Service.IssueRecoveryKeyAsync(e2e, default);
+        var refused = await server.Repositories.IssueRecoveryKeyAsync(e2e, default);
         Assert.False(refused.Success);
         Assert.Contains("init-encryption", refused.Error);
-        Assert.False((await server.Service.IssueRecoveryKeyAsync(server.Folders.Folders[1], default)).Success);
+        Assert.False((await server.Repositories.IssueRecoveryKeyAsync(server.Folders.Folders[1], default)).Success);
     }
 
     [Fact]
@@ -140,7 +143,7 @@ public class RecoveryKeyTests : IDisposable
         var (folder, first) = (await server.CreateAsync("docs")).Value!;
         _clock.Now = _clock.Now.AddDays(3);
 
-        var issued = await server.Service.IssueRecoveryKeyAsync(folder, default);
+        var issued = await server.Repositories.IssueRecoveryKeyAsync(folder, default);
         Assert.True(issued.Success, issued.Error);
         var second = issued.Value!;
         Assert.NotEqual(first, second.RecoveryKey);
@@ -152,7 +155,7 @@ public class RecoveryKeyTests : IDisposable
         await Repo.OpenWithSecretAsync(Storage("docs"), second.RecoveryKey);
         await Assert.ThrowsAsync<WrongKeyException>(() => Repo.OpenWithSecretAsync(Storage("docs"), first!));
         Assert.Equal([KeyKind.Recovery, KeyKind.Server], await KeyKindsAsync(Storage("docs")));
-        await Repo.OpenAsync(Storage("docs"), server.Service.ServerKey(folder)); // the server's own key is untouched
+        await Repo.OpenAsync(Storage("docs"), server.Repositories.ServerKey(folder)); // the server's own key is untouched
     }
 
     [Fact]
@@ -161,13 +164,13 @@ public class RecoveryKeyTests : IDisposable
         await using var server = await Server.StartAsync(_store.Path, _clock);
         var (folder, _) = (await server.CreateAsync("docs")).Value!;
         // As such folders were made: one server key file, no recovery key.
-        var repo = await Repo.OpenAsync(Storage("docs"), server.Service.ServerKey(folder));
+        var repo = await Repo.OpenAsync(Storage("docs"), server.Repositories.ServerKey(folder));
         foreach (var (id, file) in await Repo.ListKeyFilesAsync(Storage("docs")))
             if (file.Kind == KeyKind.Recovery) await repo.RemoveKeyFileAsync(id);
         folder.RecoveryKeyCreatedAt = null;
         var snapshot = await BackUpAsync(repo, "old.bin", 2);
 
-        var issued = await server.Service.IssueRecoveryKeyAsync(folder, default);
+        var issued = await server.Repositories.IssueRecoveryKeyAsync(folder, default);
         Assert.True(issued.Success, issued.Error);
         Assert.NotNull(folder.RecoveryKeyCreatedAt);
         var offline = await Repo.OpenWithSecretAsync(Storage("docs"), issued.Value!.RecoveryKey);
@@ -186,7 +189,7 @@ public class RecoveryKeyTests : IDisposable
         {
             var (folder, key) = (await old.CreateAsync("docs")).Value!;
             recoveryKey = key!;
-            oldServerKey = old.Service.ServerKey(folder);
+            oldServerKey = old.Repositories.ServerKey(folder);
             snapshot = await BackUpAsync(await Repo.OpenAsync(Storage("docs"), oldServerKey), "a.bin", 3);
         }
 
@@ -207,7 +210,7 @@ public class RecoveryKeyTests : IDisposable
         Assert.True(newFolder.RepositoryReady);
         Assert.NotNull(newFolder.RecoveryKeyCreatedAt);
 
-        var repo = await Repo.OpenAsync(Storage("docs"), fresh.Service.ServerKey(newFolder));
+        var repo = await Repo.OpenAsync(Storage("docs"), fresh.Repositories.ServerKey(newFolder));
         Assert.Equal(snapshot.Id, Assert.Single(await repo.ListSnapshotsAsync()).Id);
         await BackUpAsync(repo, "b.bin", 4);
         Assert.Equal(2, (await repo.ListSnapshotsAsync()).Count);
@@ -295,7 +298,7 @@ public class RecoveryKeyTests : IDisposable
 
     private static FoldersController Controller(Server server, int userId)
     {
-        var controller = new FoldersController(server.Folders, server.Service, server.Users, new PasswordHasher<AppUser>());
+        var controller = new FoldersController(server.Folders, server.Service, null!, server.Repositories, server.Users, new PasswordHasher<AppUser>());
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -318,7 +321,7 @@ public class RecoveryKeyTests : IDisposable
         var bob = server.Users.Add("bob");
         var (folder, _) = (await server.CreateAsync("docs")).Value!;
 
-        Assert.IsType<NotFoundResult>((await Controller(server, bob.Id).IssueRecoveryKey(folder.Id, new IssueRecoveryKeyRequest(Confirm: true), default)).Result);
+        Assert.Equal(404, Assert.IsType<ObjectResult>((await Controller(server, bob.Id).IssueRecoveryKey(folder.Id, new IssueRecoveryKeyRequest(Confirm: true), default)).Result).StatusCode);
         var noPassword = await Controller(server, Alice).IssueRecoveryKey(folder.Id, new IssueRecoveryKeyRequest(Confirm: true), default);
         Assert.Contains("password", Message(noPassword.Result));
         var wrong = await Controller(server, Alice).IssueRecoveryKey(folder.Id, new IssueRecoveryKeyRequest("nope"), default);

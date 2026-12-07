@@ -1,3 +1,6 @@
+using Amazon.Runtime;
+using Amazon.S3;
+using Amazon.S3.Model;
 using ASync.Contracts;
 using ASync.Engine.Storage;
 using ASync.Storage;
@@ -22,11 +25,17 @@ public sealed class S3BackendTests : BackendConformanceTests
     private static async Task<IStorageBackend?> CreateS3Async(Func<S3StorageSettings, S3Backend> create)
     {
         if (TestServers.Env("ASYNC_TEST_S3") is not { } endpoint) return null;
-        var settings = new S3StorageSettings(endpoint, "us-east-1", "async-test", null, "asynctest", "asynctest-secret");
-        var s3 = create(settings);
-        await s3.EnsureBucketAsync();
-        return new PrefixedBackend(s3, TestServers.RunPrefix());
+        var settings = Settings(endpoint);
+        try { await Client(settings).PutBucketAsync(new PutBucketRequest { BucketName = settings.Bucket }); }
+        catch (AmazonS3Exception e) when (e.ErrorCode is "BucketAlreadyOwnedByYou" or "BucketAlreadyExists") { }
+        return new PrefixedBackend(create(settings), TestServers.RunPrefix());
     }
+
+    private static S3StorageSettings Settings(string endpoint) => new(endpoint, "us-east-1", "async-test", null, "asynctest", "asynctest-secret");
+
+    /// <summary>A plain SDK client on the test server, for what the backend does not expose (buckets, raw metadata).</summary>
+    private static AmazonS3Client Client(S3StorageSettings s) =>
+        new(new BasicAWSCredentials(s.AccessKeyId, s.SecretAccessKey), new AmazonS3Config { ServiceURL = s.Endpoint, AuthenticationRegion = s.Region, ForcePathStyle = true });
 
     /// <summary>Moves past CopyObject's 5 GB limit take the multipart copy; here with a threshold small enough for CI.</summary>
     [SkippableFact]
@@ -42,9 +51,8 @@ public sealed class S3BackendTests : BackendConformanceTests
         Assert.Equal(size, (await backend.StatAsync("c/dst.bin"))!.Size);
         await using (var read = await backend.OpenReadAsync("c/dst.bin"))
             Assert.Equal(GeneratedStream.Hash(size, 11), await GeneratedStream.HashAsync(read));
-        var inner = (S3Backend)((PrefixedBackend)backend).Inner;
-        Assert.Equal(mtime.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture),
-            await inner.GetMetadataAsync(((PrefixedBackend)backend).Prefix + "/c/dst.bin", "x-amz-meta-mtime"));
+        var meta = await Client(Settings(TestServers.Env("ASYNC_TEST_S3")!)).GetObjectMetadataAsync("async-test", ((PrefixedBackend)backend).Prefix + "/c/dst.bin");
+        Assert.Equal(mtime.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture), meta.Metadata["x-amz-meta-mtime"]);
         await backend.DeleteAsync("c/dst.bin");
     }
 

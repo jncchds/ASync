@@ -114,15 +114,22 @@ var docs = await Send(HttpMethod.Get, $"/api/folders/{backupId}/snapshots/{sid}/
 var docNames = docs.Body?["nodes"]?.AsArray().Select(n => n!["path"]!.GetValue<string>()).ToList() ?? [];
 Check(docNames.SequenceEqual(["docs/deep", "docs/notes – ünïcode.md"]), $"docs/ lists {string.Join(", ", docNames)}");
 
-var file = await Send(HttpMethod.Get, $"/api/folders/{backupId}/snapshots/{sid}/file?path={Uri.EscapeDataString("docs/deep/big.bin")}", token: admin);
+// Downloads go through a short-lived link, as in the web UI.
+async Task<(HttpStatusCode Status, JsonNode? Body, byte[] Raw, HttpContentHeaders? Headers)> Download(string path, bool zip = false)
+{
+    var link = await Send(HttpMethod.Post, $"/api/folders/{backupId}/snapshots/{sid}/download-link", new { path, zip }, admin);
+    return link.Status != HttpStatusCode.OK ? link : await Send(HttpMethod.Get, link.Body!["url"]!.GetValue<string>());
+}
+
+var file = await Download("docs/deep/big.bin");
 Check(file.Status == HttpStatusCode.OK && file.Raw.AsSpan().SequenceEqual(big), $"download a 3 MB file → {file.Status}, {file.Raw.Length} bytes, identical");
 Check(file.Headers?.ContentDisposition?.DispositionType == "attachment" && file.Headers.ContentDisposition.FileNameStar == "big.bin",
     $"file comes as an attachment: {file.Headers?.ContentDisposition}");
 
-var unicode = await Send(HttpMethod.Get, $"/api/folders/{backupId}/snapshots/{sid}/file?path={Uri.EscapeDataString("docs/notes – ünïcode.md")}", token: admin);
+var unicode = await Download("docs/notes – ünïcode.md");
 Check(unicode.Headers?.ContentDisposition?.FileNameStar == "notes – ünïcode.md", $"non-ASCII file name kept: {unicode.Headers?.ContentDisposition?.FileNameStar}");
 
-var zip = await Send(HttpMethod.Get, $"/api/folders/{backupId}/snapshots/{sid}/zip?path=docs", token: admin);
+var zip = await Download("docs", zip: true);
 var entries = new List<string>();
 byte[]? zippedBig = null;
 if (zip.Status == HttpStatusCode.OK)
@@ -136,7 +143,7 @@ if (zip.Status == HttpStatusCode.OK)
 Check(entries.SequenceEqual(["deep/big.bin", "notes – ünïcode.md"]) && zippedBig.AsSpan().SequenceEqual(big),
     $"download docs/ as ZIP → {zip.Status}: {string.Join(", ", entries)}");
 
-var whole = await Send(HttpMethod.Get, $"/api/folders/{backupId}/snapshots/{sid}/zip", token: admin);
+var whole = await Download("", zip: true);
 using (var archive = new ZipArchive(new MemoryStream(whole.Raw), ZipArchiveMode.Read))
     Check(archive.Entries.Any(e => e.FullName == "empty/"), $"whole snapshot as ZIP keeps the empty directory ({archive.Entries.Count} entries)");
 
@@ -155,7 +162,7 @@ var escape = await Send(HttpMethod.Get, $"/api/folders/{backupId}/snapshots/{sid
 Check(escape.Status == HttpStatusCode.BadRequest, $"'..' in a path → {escape.Status}");
 var bogus = await Send(HttpMethod.Get, $"/api/folders/{backupId}/snapshots/{new string('0', 32)}/tree", token: admin);
 Check(bogus.Status == HttpStatusCode.NotFound, $"unknown snapshot → {bogus.Status} {bogus.Body?["message"]}");
-var fileAsDir = await Send(HttpMethod.Get, $"/api/folders/{backupId}/snapshots/{sid}/zip?path=readme.txt", token: admin);
+var fileAsDir = await Download("readme.txt", zip: true);
 Check(fileAsDir.Status == HttpStatusCode.BadRequest, $"ZIP of a file → {fileAsDir.Status}");
 var e2e = await Send(HttpMethod.Get, $"/api/folders/{e2eId}/snapshots", token: admin);
 Check(e2e.Status == HttpStatusCode.Conflict && e2e.Body?["message"]?.GetValue<string>().Contains("async-cli restore") == true,

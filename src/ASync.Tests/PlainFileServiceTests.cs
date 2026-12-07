@@ -290,7 +290,7 @@ public class PlainFileServiceTests : IAsyncLifetime
         var storage = _services.GetRequiredService<StorageBackendService>();
         var backend = (await storage.CreateAsync(1, isAdmin: true, new SaveStorageBackendRequest("disk", new LocalStorageSettings(_storage.Path)))).Value!;
         _cache = new FolderBackendCache(_services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
-        _service = new PlainFileService(_cache, _leases, _notifier, _dataProtection, TimeProvider.System);
+        _service = new PlainFileService(_cache, _leases, _notifier, TimeProvider.System);
         _folder = new Folder
         {
             Id = 3, UserId = 1, Name = "Documents", Mode = SyncMode.Mirror, Encryption = FolderEncryption.Transport,
@@ -367,14 +367,5 @@ public class PlainFileServiceTests : IAsyncLifetime
         Assert.Null(PlainFileService.CannotBrowse(_folder));
         Assert.Equal(400, PlainFileService.CannotBrowse(new Folder { Mode = SyncMode.Backup })!.Status);
         Assert.Equal(409, PlainFileService.CannotBrowse(new Folder { Mode = SyncMode.TwoWay, Encryption = FolderEncryption.EndToEnd })!.Status);
-    }
-
-    [Fact]
-    public void DownloadTickets_RoundTrip_AndForgeriesAreRejected()
-    {
-        var (ticket, _) = _service.IssueTicket(new PlainDownloadTicket(1, 3, PlainSource.Version, "a.txt", "20261114T120300000Z-3fa2", false));
-        Assert.Equal(new PlainDownloadTicket(1, 3, PlainSource.Version, "a.txt", "20261114T120300000Z-3fa2", false), _service.ReadTicket(ticket));
-        Assert.Null(_service.ReadTicket(ticket[..^4] + "AAAA"));
-        Assert.Null(_service.ReadTicket("nonsense"));
     }
 }

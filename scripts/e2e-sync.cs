@@ -988,7 +988,7 @@ async Task<int> RunAsync()
         JsonNode? job = null;
         await WaitForAsync(async () =>
         {
-            job = (await Send(HttpMethod.Get, $"/api/purges/{id}", token: token)).Body;
+            job = (await Send(HttpMethod.Get, "/api/purges", token: token)).Body?.AsArray().FirstOrDefault(j => j?["id"]?.GetValue<string>() == id);
             return job?["status"]?.GetValue<string>() is "Done" or "Failed";
         }, seconds, 1);
         return job;

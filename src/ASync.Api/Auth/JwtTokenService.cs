@@ -1,3 +1,4 @@
+using ASync.Api.Options;
 using System.Security.Claims;
 using ASync.Core.Interfaces;
 using ASync.Core.Models;
@@ -16,7 +17,7 @@ namespace ASync.Api.Auth;
 /// challenge instead (see <see cref="Services.DeviceProvisioningService"/>).
 /// </summary>
 public class JwtTokenService(
-    JwtKeyService keys, IRefreshTokenRepository refreshTokens, IConfiguration configuration, ILogger<JwtTokenService> logger)
+    JwtKeyService keys, IRefreshTokenRepository refreshTokens, JwtOptions options, ILogger<JwtTokenService> logger)
 {
     public const string Issuer = "async";
     public const string Audience = "async";
@@ -26,14 +27,9 @@ public class JwtTokenService(
     /// <summary>Several tabs may refresh with the same cookie at once; the losers of that race are not thieves.</summary>
     private static readonly TimeSpan RotationGrace = TimeSpan.FromSeconds(30);
 
-    private TimeSpan AccessTokenLifetime => Minutes("Jwt:AccessTokenMinutes", 15);
-    private TimeSpan DeviceAccessTokenLifetime => Minutes("Jwt:DeviceAccessTokenMinutes", 15);
-
-    private TimeSpan RefreshTokenLifetime =>
-        TimeSpan.FromDays(configuration.GetValue<int?>("Jwt:RefreshTokenDays") is int d and > 0 ? d : 30);
-
-    private TimeSpan Minutes(string key, int fallback) =>
-        TimeSpan.FromMinutes(configuration.GetValue<int?>(key) is int m and > 0 ? m : fallback);
+    private TimeSpan AccessTokenLifetime => options.AccessTokenLifetime;
+    private TimeSpan DeviceAccessTokenLifetime => options.DeviceAccessTokenLifetime;
+    private TimeSpan RefreshTokenLifetime => options.RefreshTokenLifetime;
 
     public static TokenValidationParameters ValidationParameters() => new()
     {

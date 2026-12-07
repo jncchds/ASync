@@ -166,11 +166,11 @@ public class ApiCollectionsTests(ApiWorld world) : IClassFixture<ApiWorld>
         Assert.Equal("Family", liveCal.Collections.Single().Name);
         Assert.Equal([FolderKind.Contacts, FolderKind.Calendars], asked);
 
-        // An older app (no contacts state): not asked.
+        // No contacts to read (Unsupported): not asked.
         await hub.InvokeAsync("ReportBrowse", new DeviceBrowseState(allowed, Media: MediaAccess.Full));
-        var older = await Read<DeviceCollectionsDto>(await world.SendAsync(HttpMethod.Get, contactsUrl, world.AliceToken));
-        Assert.False(older.Live);
-        Assert.Contains("older ASync", older.Message);
+        var unreadable = await Read<DeviceCollectionsDto>(await world.SendAsync(HttpMethod.Get, contactsUrl, world.AliceToken));
+        Assert.False(unreadable.Live);
+        Assert.Contains("has no contacts ASync can read", unreadable.Message);
 
         // Browsing turned off: the last list (the live one just stored).
         allowed = false;

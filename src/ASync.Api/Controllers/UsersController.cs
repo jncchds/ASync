@@ -13,22 +13,13 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/users")]
 [Authorize(Roles = Roles.Admin)]
-public class UsersController : ControllerBase
+public class UsersController(IUserRepository users, IPasswordHasher<AppUser> hasher) : ControllerBase
 {
-    private readonly IUserRepository _users;
-    private readonly IPasswordHasher<AppUser> _hasher;
-
-    public UsersController(IUserRepository users, IPasswordHasher<AppUser> hasher)
-    {
-        _users = users;
-        _hasher = hasher;
-    }
-
     [HttpGet]
     public async Task<ActionResult<List<AdminUserDto>>> GetAll([FromServices] UsageService usage)
     {
         var used = await usage.UsedByUserAsync();
-        return (await _users.GetAllAsync()).Select(u => ToDto(u) with { UsedBytes = used.GetValueOrDefault(u.Id) }).ToList();
+        return (await users.GetAllAsync()).Select(u => ToDto(u) with { UsedBytes = used.GetValueOrDefault(u.Id) }).ToList();
     }
 
     /// <summary>The most the user may store over all their folders (null = no limit). Takes effect on their next upload.</summary>
@@ -36,10 +27,10 @@ public class UsersController : ControllerBase
     public async Task<ActionResult<AdminUserDto>> SetQuota(int id, [FromBody] SetQuotaRequest req)
     {
         if (req.QuotaBytes is < 0) return BadRequest(new { message = "A quota cannot be negative." });
-        var user = await _users.GetByIdAsync(id);
+        var user = await users.GetByIdAsync(id);
         if (user is null) return NotFound();
         user.QuotaBytes = req.QuotaBytes;
-        await _users.UpdateAsync(user);
+        await users.UpdateAsync(user);
         return ToDto(user);
     }
 
@@ -47,12 +38,12 @@ public class UsersController : ControllerBase
     public async Task<ActionResult<AdminUserDto>> Create([FromBody] CreateUserRequest req)
     {
         if (ValidateCredentials(req.Username, req.Password) is { } invalid) return BadRequest(new { message = invalid });
-        if (await _users.GetByUsernameAsync(req.Username.Trim()) is not null)
+        if (await users.GetByUsernameAsync(req.Username.Trim()) is not null)
             return Conflict(new { message = "Username already taken." });
 
         var user = new AppUser { Username = req.Username.Trim(), IsAdmin = req.IsAdmin };
-        user.PasswordHash = _hasher.HashPassword(user, req.Password);
-        return ToDto(await _users.AddAsync(user));
+        user.PasswordHash = hasher.HashPassword(user, req.Password);
+        return ToDto(await users.AddAsync(user));
     }
 
     [HttpPut("{id:int}/password")]
@@ -60,10 +51,10 @@ public class UsersController : ControllerBase
         int id, [FromBody] ChangePasswordRequest req, [FromServices] IRefreshTokenRepository refreshTokens)
     {
         if (ValidatePassword(req.NewPassword) is { } invalid) return BadRequest(new { message = invalid });
-        var user = await _users.GetByIdAsync(id);
+        var user = await users.GetByIdAsync(id);
         if (user is null) return NotFound();
-        user.PasswordHash = _hasher.HashPassword(user, req.NewPassword);
-        await _users.UpdateAsync(user);
+        user.PasswordHash = hasher.HashPassword(user, req.NewPassword);
+        await users.UpdateAsync(user);
         // A new password signs the user out of every browser (open tabs keep working until their access token
         // expires). Devices are unaffected: they hold their own keys.
         await refreshTokens.RevokeAllForUserAsync(id);
@@ -75,10 +66,10 @@ public class UsersController : ControllerBase
     {
         if (id == User.UserId() && !req.IsAdmin)
             return BadRequest(new { message = "You cannot remove your own admin role." });
-        var user = await _users.GetByIdAsync(id);
+        var user = await users.GetByIdAsync(id);
         if (user is null) return NotFound();
         user.IsAdmin = req.IsAdmin;
-        await _users.UpdateAsync(user);
+        await users.UpdateAsync(user);
         return ToDto(user);
     }
 
@@ -97,8 +88,7 @@ public class UsersController : ControllerBase
         [FromServices] AccountDeletionService deletion)
     {
         var result = await deletion.DeleteAsync(User.UserId(), id, purge, confirm);
-        if (result.Success) return result.Value!;
-        return result.Error == AccountDeletionService.NotFound ? NotFound() : BadRequest(new { message = result.Error });
+        return result.ToActionResult();
     }
 
     internal static string? ValidateCredentials(string? username, string? password)

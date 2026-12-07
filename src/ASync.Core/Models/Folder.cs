@@ -6,7 +6,7 @@ namespace ASync.Core.Models;
 /// A synced folder. Its data lives at <see cref="RootPath"/> on <see cref="StorageBackend"/> (in the owner's area
 /// when the back-end is shared): the plain layout for Mirror/TwoWay, the repository layout for Backup.
 /// </summary>
-public class Folder
+public class Folder : IUserOwned
 {
     public int Id { get; set; }
     public int UserId { get; set; }
@@ -40,14 +40,14 @@ public class Folder
     /// <summary>The share of packs (0–100) a scheduled check downloads and verifies.</summary>
     public int CheckReadDataPercent { get; set; } = MaintenanceDefaults.CheckReadDataPercent;
     /// <summary>
-    /// Wait after local changes (task 26, TwoWay and Mirror Upload): a run starts once no file changed for this many seconds
+    /// Wait after local changes (TwoWay and Mirror Upload): a run starts once no file changed for this many seconds
     /// (each change restarts the wait)…
     /// </summary>
     public int ChangeDelaySeconds { get; set; } = ChangeDelayDefaults.QuietSeconds;
     /// <summary>…but no later than this many seconds after the first change that is not synced yet (≥ the quiet period).</summary>
     public int ChangeMaxDelaySeconds { get; set; } = ChangeDelayDefaults.MaxSeconds;
     /// <summary>
-    /// Hours between full rescans (task 26): devices that follow recorded changes still walk the whole folder (and, with the change
+    /// Hours between full rescans: devices that follow recorded changes still walk the whole folder (and, with the change
     /// feed, list the whole storage) this often, with a random spread, to catch what change tracking cannot see.
     /// </summary>
     public int FullRescanHours { get; set; } = ChangeDelayDefaults.FullRescanHours;
@@ -69,7 +69,7 @@ public class Folder
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     /// <summary>
-    /// Set when a device created the folder (task 18, "added from &lt;device&gt;" in the web UI): its id and its name then
+    /// Set when a device created the folder ("added from &lt;device&gt;" in the web UI): its id and its name then
     /// (kept as it was: the device may be renamed or removed later). Null = made in the web UI.
     /// </summary>
     public Guid? CreatedByDeviceId { get; set; }
@@ -88,7 +88,7 @@ public class FolderDevice
     public Guid DeviceId { get; set; }
     public string LocalPath { get; set; } = "";
     /// <summary>
-    /// What this device ignores in the folder besides <see cref="Folder.Excludes"/> (task 27): the ignore tree's choices and a preset's
+    /// What this device ignores in the folder besides <see cref="Folder.Excludes"/>: the ignore tree's choices and a preset's
     /// patterns, relative to <see cref="LocalPath"/>. Excluded paths are left alone on both sides for this device only.
     /// </summary>
     public string[] Excludes { get; set; } = [];
@@ -106,7 +106,7 @@ public class FolderDevice
     /// <summary>The first failed run of the current streak; null after a success.</summary>
     public DateTime? FailingSince { get; set; }
 
-    // Run conditions (M4-2): automatic runs on this device wait until they hold. "Sync now" ignores them.
+    // Run conditions: automatic runs on this device wait until they hold. "Sync now" ignores them.
     /// <summary>Only on unmetered networks (Wi-Fi, Ethernet): not on mobile data or a metered hotspot.</summary>
     public bool UnmeteredOnly { get; set; }
     /// <summary>Only while the device is charging.</summary>
@@ -114,7 +114,7 @@ public class FolderDevice
     /// <summary>Not while the battery is low (Android's "battery low": about 15 %).</summary>
     public bool BatteryNotLow { get; set; }
 
-    // Photos folders (task 19): what the device backs up instead of a local path (which is then empty).
+    // Photos folders: what the device backs up instead of a local path (which is then empty).
     /// <summary>JSON of a <see cref="MediaSelectionDto"/>; null on other kinds.</summary>
     public string? MediaSelectionJson { get; set; }
     /// <summary>What the device's last successful Photos backup holds (its snapshot): photos, videos and their bytes. Null = no report yet.</summary>

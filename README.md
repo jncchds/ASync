@@ -455,7 +455,8 @@ docker compose up -d --build
 ```
 
 Open http://localhost:5100 and create the admin account. Settings are environment variables on the
-`async-server` service, documented inline in [docker-compose.yml](docker-compose.yml):
+`async-server` service, documented inline in [docker-compose.yml](docker-compose.yml);
+[appsettings.Local.example.json](src/ASync.Api/appsettings.Local.example.json) lists every one with its default:
 
 | Variable | Purpose |
 |---|---|
@@ -463,8 +464,9 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 | `TrustForwardedHeaders` | `true` behind a reverse proxy, so client IPs and `https` are seen correctly. |
 | `Jwt__SigningKey` | Key that signs sign-in tokens (32+ random characters). Unset = generated and stored in the database, with a warning. |
 | `Oidc__Authority`, `Oidc__ClientId`, `Oidc__ClientSecret` | Turn on single sign-on. Redirect URI: `{PublicUrl}/api/auth/oidc/callback`. |
+| `Jwt__AccessTokenMinutes`, `Jwt__DeviceAccessTokenMinutes`, `Jwt__RefreshTokenDays` | How long a sign-in token lasts for people (default 15 minutes) and devices (15), and how long the web UI stays signed in without use (30 days). |
 | `Oidc__DisplayName` | Text on the sign-in button. |
-| `Oidc__AutoCreateUsers` | `true` (default): a new SSO user gets an account on first sign-in. |
+| `Oidc__AutoCreateUsers` | `true` (default): a new SSO user gets an account on first sign-in. `Oidc__RequireHttpsMetadata=false` allows an identity provider on plain http (testing only). |
 | `Storage__LocalRoots` | Where admins may create back-ends on the server's own disk (default `/data`, the `async_data` volume). Comma-separated. |
 | `Maintenance__PollSeconds` | How often the server looks for Backup folders due for pruning or verifying (default 900). |
 | `Maintenance__Enabled` | `false` stops the server from pruning and verifying on its own. |
@@ -476,7 +478,7 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 | `Alerts__FailureThreshold`, `Alerts__ReminderHours` | Failed runs in a row before a device counts as failing (default 3); how often open problems are repeated (default 24, 0 = never). Also per person. |
 | `Alerts__PollSeconds`, `Alerts__Enabled` | How often the server looks for problems (default 300); `false` turns alerts off. `Alerts__RetryMinutes` (15): wait after a message no channel took. |
 | `Smtp__Host`, `Smtp__Port`, `Smtp__Username`, `Smtp__Password`, `Smtp__From`, `Smtp__Security` | The mail account for e-mail alerts. Without `Smtp__Host` and `Smtp__From`, e-mail is not offered. Port 465 uses TLS on connect, others STARTTLS; `Smtp__Security=None` for a local relay. |
-| `Usage__ScanIntervalHours`, `Quotas__WarnPercent`, `Health__IntervalMinutes`, `Health__RetryMinutes`, `Health__FailuresBeforeAlert` | Usage counting, the quota warning and storage health checks (defaults 6, 90, 60, 5, 2): see [Quotas and storage health](#quotas-and-storage-health). |
+| `Usage__ScanIntervalHours`, `Quotas__WarnPercent`, `Health__IntervalMinutes`, `Health__RetryMinutes`, `Health__FailuresBeforeAlert` | Usage counting, the quota warning and storage health checks (defaults 6, 90, 60, 5, 2): see [Quotas and storage health](#quotas-and-storage-health). `Usage__FirstScanSeconds` (120): the first count after start; `Health__TimeoutSeconds` (60): how long one test may take. |
 | `Push__Mode` | How the server wakes phones: `UnifiedPush` (the default) posts a tiny "wake" (no data) to the address a phone registered from its UnifiedPush distributor, when another device changes a folder it downloads and it is not connected, and while it is overdue; phones without a distributor are never contacted. `Direct`: the same, and the server also sends **Apple push** to iPhones itself, with the `Push__Apns__*` key below (for an iOS app you build and sign with your own Apple developer account; Apple accepts pushes only from the key of whoever signs the app). `None`: no wake-ups. `Relay` (our hosted relay for the published apps) does not exist yet and acts as `UnifiedPush`; Google push (FCM) is not built. Alerts and every device's own schedule work without push. |
 | `Push__Apns__KeyFile` (or `Push__Apns__Key`), `Push__Apns__KeyId`, `Push__Apns__TeamId`, `Push__Apns__BundleId` | `Push__Mode=Direct` only: the APNs authentication key (the `.p8` file from *Certificates, Identifiers & Profiles → Keys* with *Apple Push Notifications service* enabled, or its text), its Key ID, your Team ID, and the app's bundle id (default `ua.pp.chds.async`). Pushes go over HTTP/2 to `api.push.apple.com`, or to Apple's sandbox for development builds (the app says which). A change, test or browse wake is a silent push (Apple delivers few of them); an overdue device gets a visible "a folder is overdue" notice whose text is in the app. A token Apple no longer knows (the app was removed) is dropped. Without these settings the server logs a warning and sends UnifiedPush only. |
 | `Push__ChangedSeconds`, `Push__OverdueHours`, `Push__TimeoutSeconds` | At most one "changed" wake per phone in this many seconds (default 60), one "overdue" wake in this many hours (6); how long one wake may take (10 s). |

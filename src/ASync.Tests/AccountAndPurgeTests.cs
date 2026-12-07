@@ -225,8 +225,9 @@ public class PurgeTests : IAsyncLifetime
         _backend = await AddBackendAsync(_store.Path);
         _cache = new FolderBackendCache(_services.GetRequiredService<IServiceScopeFactory>(), _clock);
         _leases = new FolderLeaseService(_clock);
-        _folderService = new FolderService(_folders, _backends, new FakeDeviceRepository(_users), _cache, _dataProtection, _notifier, _clock,
-            new MaintenanceClaims(_clock), NullLogger<FolderService>.Instance, _jobs);
+        _folderService = new FolderService(_folders, _backends, _cache,
+            new BackupRepositoryService(_folders, _cache, _dataProtection, _notifier, _clock, NullLogger<BackupRepositoryService>.Instance),
+            _notifier, _clock, NullLogger<FolderService>.Instance, _jobs);
         _purges = new PurgeService(_jobs, _folders, Storage, _leases, _notifier, _clock, NullLogger<PurgeService>.Instance);
     }
 
@@ -472,7 +473,7 @@ public class RefreshTokenReuseTests
         var keys = new JwtKeyService();
         keys.InitializeAsync(config, null!, NullLogger.Instance).GetAwaiter().GetResult();
         var rows = new Tokens();
-        return (new JwtTokenService(keys, rows, config, NullLogger<JwtTokenService>.Instance), rows);
+        return (new JwtTokenService(keys, rows, new JwtOptions(config), NullLogger<JwtTokenService>.Instance), rows);
     }
 
     /// <summary>A browser signing in: the refresh cookie the server sets.</summary>

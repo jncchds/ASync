@@ -47,13 +47,6 @@ public sealed class S3Backend : IStorageBackend, IPartUploadBackend
         _https = string.IsNullOrWhiteSpace(settings.Endpoint) || settings.Endpoint.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>For tests and setup: create the bucket when it does not exist.</summary>
-    public async Task EnsureBucketAsync(CancellationToken ct = default)
-    {
-        try { await _client.PutBucketAsync(new PutBucketRequest { BucketName = _bucket }, ct); }
-        catch (AmazonS3Exception e) when (e.ErrorCode is "BucketAlreadyOwnedByYou" or "BucketAlreadyExists") { }
-    }
-
     /// <summary>Null when it cannot tell (no permission to ask).</summary>
     public async Task<bool?> BucketExistsAsync(CancellationToken ct = default)
     {
@@ -68,13 +61,6 @@ public sealed class S3Backend : IStorageBackend, IPartUploadBackend
     }
 
     public string Bucket => _bucket;
-
-    /// <summary>One user-metadata value of an object (null when unset), for tests and diagnostics.</summary>
-    public async Task<string?> GetMetadataAsync(string path, string name, CancellationToken ct = default)
-    {
-        var meta = await _client.GetObjectMetadataAsync(_bucket, Key(path), ct);
-        return meta.Metadata.Keys.Contains(name) ? meta.Metadata[name] : null;
-    }
 
     private static string Key(string path) => StoragePath.Normalize(path);
 
@@ -228,7 +214,7 @@ public sealed class S3Backend : IStorageBackend, IPartUploadBackend
         }
     }
 
-    // ── Part uploads: S3 multipart uploads; the object appears only when completed ──
+    // ── Part uploads: S3 multipart uploads; the object appears only when completed ───
 
     public async Task<string> BeginPartsAsync(string path, DateTimeOffset? lastModified, CancellationToken ct = default)
     {

@@ -1,3 +1,4 @@
+using ASync.Api.Options;
 using System.Globalization;
 using System.Net.Http.Headers;
 using ASync.Api.Auth;
@@ -20,30 +21,11 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/sync/folders/{folderId:int}/storage")]
 [Authorize(Roles = Roles.Device)]
-public class FolderStorageController : ControllerBase
+public class FolderStorageController(
+    IFolderRepository folders, FolderBackendCache backends, SnapshotService snapshots, UploadService uploads, UploadLimits limits, UsageService usage, FolderChangeLog changes) : ControllerBase
 {
     /// <summary>Uploads up to this size are buffered in memory; larger ones in a temporary file (back-ends like S3 need the length up front).</summary>
     private const long MemoryBufferLimit = 32 * 1024 * 1024;
-
-    private readonly IFolderRepository _folders;
-    private readonly FolderBackendCache _backends;
-    private readonly SnapshotService _snapshots;
-    private readonly UploadService _uploads;
-    private readonly UploadLimits _limits;
-    private readonly UsageService _usage;
-    private readonly FolderChangeLog _changes;
-
-    public FolderStorageController(IFolderRepository folders, FolderBackendCache backends, SnapshotService snapshots, UploadService uploads,
-        UploadLimits limits, UsageService usage, FolderChangeLog changes)
-    {
-        _changes = changes;
-        _usage = usage;
-        _folders = folders;
-        _backends = backends;
-        _snapshots = snapshots;
-        _uploads = uploads;
-        _limits = limits;
-    }
 
     private async Task<IStorageBackend?> BackendAsync(int folderId, CancellationToken ct) =>
         await MemberAsync(folderId, ct) is { } member ? member.Backend : null;
@@ -51,8 +33,8 @@ public class FolderStorageController : ControllerBase
     private async Task<(Folder Folder, Guid DeviceId, IStorageBackend Backend)?> MemberAsync(int folderId, CancellationToken ct)
     {
         if (User.DeviceId() is not Guid deviceId) return null;
-        var membership = await _folders.GetMembershipAsync(folderId, deviceId);
-        return membership is null ? null : (membership.Folder!, deviceId, await _backends.GetAsync(membership.Folder!, ct));
+        var membership = await folders.GetMembershipAsync(folderId, deviceId);
+        return membership is null ? null : (membership.Folder!, deviceId, await backends.GetAsync(membership.Folder!, ct));
     }
 
     // ── Resumable uploads (UploadService; protocol in ASync.Contracts next to StartUploadRequest) ──
@@ -61,7 +43,7 @@ public class FolderStorageController : ControllerBase
     public async Task<IActionResult> StartUpload(int folderId, [FromBody] StartUploadRequest req, CancellationToken ct)
     {
         if (await MemberAsync(folderId, ct) is not var (folder, deviceId, backend)) return NotFound();
-        return await Guard(async () => Ok(UploadService.Dto(await _uploads.StartAsync(folder, deviceId, backend, req, ct))));
+        return await Guard(async () => Ok(UploadService.Dto(await uploads.StartAsync(folder, deviceId, backend, req, ct))));
     }
 
     [HttpPut("uploads/{uploadId:guid}/parts/{number:int}")]
@@ -69,12 +51,12 @@ public class FolderStorageController : ControllerBase
     public async Task<IActionResult> WritePart(int folderId, Guid uploadId, int number, CancellationToken ct)
     {
         if (await MemberAsync(folderId, ct) is not var (folder, deviceId, backend)) return NotFound();
-        if (Request.ContentLength is long length && length > _limits.PartSize)
-            return StatusCode(StatusCodes.Status413PayloadTooLarge, new { message = $"A part is at most {_limits.PartSize} bytes." });
+        if (Request.ContentLength is long length && length > limits.PartSize)
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, new { message = $"A part is at most {limits.PartSize} bytes." });
         var sha256 = Request.Headers["X-Content-SHA256"].FirstOrDefault();
         return await Guard(async () =>
         {
-            await _uploads.WritePartAsync(folder, deviceId, backend, uploadId, number, Request.Body, sha256, ct);
+            await uploads.WritePartAsync(folder, deviceId, backend, uploadId, number, Request.Body, sha256, ct);
             return NoContent();
         });
     }
@@ -85,8 +67,8 @@ public class FolderStorageController : ControllerBase
         if (await MemberAsync(folderId, ct) is not var (folder, deviceId, backend)) return NotFound();
         return await Guard(async () =>
         {
-            var path = await _uploads.CompleteAsync(folder, deviceId, backend, uploadId, ct);
-            await _changes.RecordAsync(folder, deviceId, path);
+            var path = await uploads.CompleteAsync(folder, deviceId, backend, uploadId, ct);
+            await changes.RecordAsync(folder, deviceId, path);
             return NoContent();
         });
     }
@@ -97,7 +79,7 @@ public class FolderStorageController : ControllerBase
         if (await MemberAsync(folderId, ct) is not var (folder, deviceId, backend)) return NotFound();
         return await Guard(async () =>
         {
-            await _uploads.AbortAsync(folder, deviceId, backend, uploadId);
+            await uploads.AbortAsync(folder, deviceId, backend, uploadId);
             return NoContent();
         });
     }
@@ -150,14 +132,14 @@ public class FolderStorageController : ControllerBase
     public async Task<IActionResult> Write(int folderId, [FromQuery] string path, [FromQuery] long? mtime, CancellationToken ct)
     {
         if (await MemberAsync(folderId, ct) is not var (folder, deviceId, backend)) return NotFound();
-        if (Request.ContentLength is not long size || size > _limits.MaxSinglePut)
+        if (Request.ContentLength is not long size || size > limits.MaxSinglePut)
             return StatusCode(StatusCodes.Status413PayloadTooLarge, new
             {
-                message = $"A single upload is limited to {_limits.MaxSinglePut / 1024 / 1024} MB and needs a Content-Length; send larger files in parts (POST uploads).",
+                message = $"A single upload is limited to {limits.MaxSinglePut / 1024 / 1024} MB and needs a Content-Length; send larger files in parts (POST uploads).",
             });
         return await Guard(async () =>
         {
-            if (await _usage.CheckUploadAsync(folder, deviceId, StoragePath.Normalize(path), size) is { } refusal)
+            if (await usage.CheckUploadAsync(folder, deviceId, StoragePath.Normalize(path), size) is { } refusal)
                 throw new QuotaExceededException(refusal);
             await using var buffer = Request.ContentLength is long len and <= MemoryBufferLimit
                 ? (Stream)new MemoryStream((int)len)
@@ -167,8 +149,8 @@ public class FolderStorageController : ControllerBase
                 return BadRequest(new { message = "The upload was cut short." });
             buffer.Position = 0;
             await backend.WriteAsync(path, buffer, mtime is long ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null, ct);
-            await _usage.RecordAcceptedAsync(folderId, size);
-            await _changes.RecordAsync(folder, deviceId, path);
+            await usage.RecordAcceptedAsync(folderId, size);
+            await changes.RecordAsync(folder, deviceId, path);
             return NoContent();
         });
     }
@@ -180,12 +162,12 @@ public class FolderStorageController : ControllerBase
         return await Guard(async () =>
         {
             await backend.DeleteAsync(path, ct);
-            await _changes.RecordAsync(folder, deviceId, path);
+            await changes.RecordAsync(folder, deviceId, path);
             // Only a prune deletes index files and packs: the snapshot browser's cached index is now out of date.
             // (Packs go last, after the new index is complete, so a reload after this point is right.)
             var normalized = StoragePath.Normalize(path);
             if (normalized.StartsWith("index/", StringComparison.Ordinal) || normalized.StartsWith("data/", StringComparison.Ordinal))
-                _snapshots.Invalidate(folderId);
+                snapshots.Invalidate(folderId);
             return NoContent();
         });
     }
@@ -197,7 +179,7 @@ public class FolderStorageController : ControllerBase
         return await Guard(async () =>
         {
             await backend.MoveAsync(req.From, req.To, ct);
-            await _changes.RecordAsync(folder, deviceId, req.From, req.To);
+            await changes.RecordAsync(folder, deviceId, req.From, req.To);
             return NoContent();
         });
     }

@@ -45,7 +45,7 @@ public class SnapshotServiceTests : IAsyncLifetime
         var storage = _services.GetRequiredService<StorageBackendService>();
         var backend = (await storage.CreateAsync(1, isAdmin: true, new SaveStorageBackendRequest("disk", new LocalStorageSettings(_store.Path)))).Value!;
         _cache = new FolderBackendCache(_services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
-        _service = new SnapshotService(_cache, _dataProtection, TimeProvider.System);
+        _service = new SnapshotService(_cache, TimeProvider.System);
         _folder = new Folder
         {
             Id = 7, UserId = 1, Name = "Laptop", Mode = SyncMode.Backup, Encryption = FolderEncryption.Transport,
@@ -166,13 +166,15 @@ public class SnapshotServiceTests : IAsyncLifetime
     public void DownloadTickets_RoundTrip_AndRejectTampering()
     {
         var grant = new SnapshotDownloadTicket(1, 7, new string('a', 32), "docs/a.txt", Zip: false);
-        var (ticket, expires) = _service.IssueTicket(grant);
+        var tickets = new DownloadTickets<SnapshotDownloadTicket>(_dataProtection, TimeProvider.System);
+        var (ticket, expires) = tickets.Issue(grant);
         Assert.True(expires > DateTimeOffset.UtcNow);
-        Assert.Equal(grant, _service.ReadTicket(ticket));
-        Assert.Null(_service.ReadTicket(ticket[..^4] + "AAAA"));
-        Assert.Null(_service.ReadTicket("not a ticket"));
-        // Another server (another key ring) cannot read it.
-        Assert.Null(new SnapshotService(_cache, new EphemeralDataProtectionProvider(), TimeProvider.System).ReadTicket(ticket));
+        Assert.Equal(grant, tickets.Read(ticket));
+        Assert.Null(tickets.Read(ticket[..^4] + "AAAA"));
+        Assert.Null(tickets.Read("not a ticket"));
+        // Another server (another key ring) cannot read it, nor a ticket for another kind of download.
+        Assert.Null(new DownloadTickets<SnapshotDownloadTicket>(new EphemeralDataProtectionProvider(), TimeProvider.System).Read(ticket));
+        Assert.Null(new DownloadTickets<PlainDownloadTicket>(_dataProtection, TimeProvider.System).Read(ticket));
     }
 
     /// <summary>A response body: write-only, no seeking, no length.</summary>

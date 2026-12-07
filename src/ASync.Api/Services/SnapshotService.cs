@@ -1,13 +1,11 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using ASync.Contracts;
 using ASync.Core.Models;
 using ASync.Engine;
 using ASync.Engine.Repository;
 using ASync.Engine.Storage;
-using Microsoft.AspNetCore.DataProtection;
 using Repo = ASync.Engine.Repository.Repository;
 
 namespace ASync.Api.Services;
@@ -118,7 +116,7 @@ public sealed class SnapshotBrowser(Repo repository)
 }
 
 /// <summary>
-/// A Contacts or Calendars snapshot's account or calendar directory as one file (task 20): its vCards one after the other (a .vcf may
+/// A Contacts or Calendars snapshot's account or calendar directory as one file: its vCards one after the other (a .vcf may
 /// hold many), or its events in one VCALENDAR (each zone's VTIMEZONE once, then every VEVENT, named after calendar.json). What an
 /// address book or calendar app imports in one go. The files are written as they are stored; nothing is re-encoded.
 /// </summary>
@@ -197,16 +195,13 @@ public static class CollectionMerge
     }
 }
 
-/// <summary>Why a folder's snapshots cannot be browsed on the server, with the HTTP status to answer.</summary>
-public sealed record BrowseRefusal(int Status, string Message);
-
 /// <summary>What a download link grants: one file or directory of one snapshot, to the folder's owner.
 /// <paramref name="Merge"/>: a Contacts or Calendars directory as one .vcf or .ics (<see cref="CollectionMerge"/>).</summary>
 public sealed record SnapshotDownloadTicket(int UserId, int FolderId, string SnapshotId, string Path, bool Zip, bool Merge = false);
 
 /// <summary>
 /// Snapshot browsing for Transport-encrypted Backup folders, which the server can open with its own key
-/// (<see cref="FolderService.ServerKey"/>). End-to-end folders are refused: only a device holds their keys.
+/// (<see cref="BackupRepositoryService.ServerKey"/>). End-to-end folders are refused: only a device holds their keys.
 /// <para>
 /// Opened repositories are kept per folder for a few idle minutes, so walking directories does not reload the index
 /// each time. The index is reloaded when a snapshot appears that was written after it was loaded (snapshots are
@@ -214,10 +209,9 @@ public sealed record SnapshotDownloadTicket(int UserId, int FolderId, string Sna
 /// once more when a read fails because a prune moved data meanwhile.
 /// </para>
 /// </summary>
-public sealed class SnapshotService(FolderBackendCache backends, IDataProtectionProvider dataProtection, TimeProvider clock)
+public sealed class SnapshotService(FolderBackendCache backends, TimeProvider clock)
 {
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(10);
-    public static readonly TimeSpan DownloadLinkLifetime = TimeSpan.FromMinutes(5);
 
     private sealed class Entry(IStorageBackend backend, SnapshotBrowser browser)
     {
@@ -305,27 +299,5 @@ public sealed class SnapshotService(FolderBackendCache backends, IDataProtection
         foreach (var (id, entry) in _entries)
             if (entry.LastUsed < cutoff && entry.LastUsed != default)
                 _entries.TryRemove(new KeyValuePair<int, Entry>(id, entry));
-    }
-
-    // ── Download links ────────────────────────────────────────────────────────
-
-    private ITimeLimitedDataProtector Tickets => dataProtection.CreateProtector("ASync.SnapshotDownload.v1").ToTimeLimitedDataProtector();
-
-    public (string Ticket, DateTimeOffset ExpiresAt) IssueTicket(SnapshotDownloadTicket ticket)
-    {
-        var expires = clock.GetUtcNow() + DownloadLinkLifetime;
-        return (Tickets.Protect(JsonSerializer.Serialize(ticket, JsonSerializerOptions.Web), expires), expires);
-    }
-
-    /// <summary>The ticket's grant, or null when it is forged or expired.</summary>
-    public SnapshotDownloadTicket? ReadTicket(string ticket)
-    {
-        try
-        {
-            var json = Tickets.Unprotect(ticket, out var expires);
-            return expires < clock.GetUtcNow() ? null : JsonSerializer.Deserialize<SnapshotDownloadTicket>(json, JsonSerializerOptions.Web);
-        }
-        catch (CryptographicException) { return null; }
-        catch (FormatException) { return null; }
     }
 }

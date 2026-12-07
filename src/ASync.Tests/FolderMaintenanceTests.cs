@@ -32,6 +32,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
     private SnapshotService _snapshots = null!;
     private MaintenanceClaims _claims = null!;
     private FolderService _folderService = null!;
+    private BackupRepositoryService _repositories = null!;
     private FolderMaintenanceService _maintenance = null!;
     private StorageBackend _backend = null!;
 
@@ -53,11 +54,12 @@ public class FolderMaintenanceTests : IAsyncLifetime
         _backend = (await _services.GetRequiredService<StorageBackendService>()
             .CreateAsync(Alice, isAdmin: true, new SaveStorageBackendRequest("disk", new LocalStorageSettings(_store.Path)))).Value!;
         _cache = new FolderBackendCache(_services.GetRequiredService<IServiceScopeFactory>(), _clock);
-        _snapshots = new SnapshotService(_cache, _dataProtection, _clock);
+        _snapshots = new SnapshotService(_cache, _clock);
         _claims = new MaintenanceClaims(_clock);
-        _folderService = new FolderService(_folders, backends, new FakeDeviceRepository(users), _cache, _dataProtection, _notifier, _clock, _claims,
-            NullLogger<FolderService>.Instance);
-        _maintenance = new FolderMaintenanceService(_folders, _folderService, _cache, _snapshots, _clock, NullLogger<FolderMaintenanceService>.Instance);
+        _repositories = new BackupRepositoryService(_folders, _cache, _dataProtection, _notifier, _clock, NullLogger<BackupRepositoryService>.Instance);
+        _folderService = new FolderService(_folders, backends, _cache, _repositories, _notifier, _clock, NullLogger<FolderService>.Instance);
+        _maintenance = new FolderMaintenanceService(_folders, _repositories, _cache, _snapshots, _claims, _notifier, _clock,
+            NullLogger<FolderMaintenanceService>.Instance);
     }
 
     public async Task DisposeAsync()
@@ -80,7 +82,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
     private string RepositoryPath(Folder folder) => Path.Combine(_store.Path, folder.RootPath);
 
     /// <summary>The repository as a device opens it (in production through the gateway; here straight from the disk).</summary>
-    private Task<Repo> DeviceRepositoryAsync(Folder folder) => Repo.OpenAsync(new LocalBackend(RepositoryPath(folder)), _folderService.ServerKey(folder));
+    private Task<Repo> DeviceRepositoryAsync(Folder folder) => Repo.OpenAsync(new LocalBackend(RepositoryPath(folder)), _repositories.ServerKey(folder));
 
     private long DataSize(Folder folder) =>
         Directory.EnumerateFiles(Path.Combine(RepositoryPath(folder), "data"), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
@@ -117,7 +119,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
     public async Task FolderSettings_AreValidated_AndShownWithTheLastResults()
     {
         var folder = await NewFolderAsync("laptop", pruneDays: 0, checkDays: 14, readPercent: 25);
-        var dto = FolderService.ToDto(folder);
+        var dto = FolderMapper.ToDto(folder);
         Assert.Equal((0, 14, 25), (dto.PruneIntervalDays, dto.CheckIntervalDays, dto.CheckReadDataPercent));
         Assert.Null(dto.LastPrune);
         Assert.Null(dto.LastCheck);
@@ -129,8 +131,8 @@ public class FolderMaintenanceTests : IAsyncLifetime
             _backend.Id, "laptop", PruneIntervalDays: -1));
         Assert.False(bad.Success);
 
-        await _folderService.RecordMaintenanceAsync(folder, MaintenanceKind.Check, false, "2 problems: Pack ab12 is damaged", "nas");
-        dto = FolderService.ToDto(folder);
+        await _maintenance.RecordMaintenanceAsync(folder, MaintenanceKind.Check, false, "2 problems: Pack ab12 is damaged", "nas");
+        dto = FolderMapper.ToDto(folder);
         Assert.Equal(new MaintenanceStatusDto(_clock.Now.UtcDateTime, false, "2 problems: Pack ab12 is damaged", "nas"), dto.LastCheck);
         Assert.Contains(_notifier.ToUsers, e => e.Name == SyncEvents.FolderStatus && Equals(e.Args[0], folder.Id));
     }
@@ -150,7 +152,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         Assert.True(DataSize(folder) < before - 2_500_000, $"{before} → {DataSize(folder)}");
         Assert.True(folder.LastPruneOk);
         Assert.Equal(_clock.Now.UtcDateTime, folder.LastPruneAt);
-        Assert.Equal(FolderService.ServerActor, folder.LastPruneBy);
+        Assert.Equal(FolderMaintenanceService.ServerActor, folder.LastPruneBy);
         Assert.Contains("freed", folder.LastPruneMessage);
         Assert.True(folder.LastCheckOk, folder.LastCheckMessage);
         Assert.Contains("1 snapshot", folder.LastCheckMessage);
@@ -222,7 +224,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         await _maintenance.RunDueAsync();
         Assert.False(folder.LastCheckOk);
         Assert.Contains("damaged", folder.LastCheckMessage);
-        Assert.False(FolderService.ToDto(folder).LastCheck!.Ok);
+        Assert.False(FolderMapper.ToDto(folder).LastCheck!.Ok);
 
         _clock.Advance(TimeSpan.FromHours(12));
         Assert.Equal(0, await _maintenance.RunDueAsync());
@@ -266,7 +268,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var kept = await BackUpTwiceAndForgetTheFirstAsync(folder);
         var expected = await File.ReadAllBytesAsync(Path.Combine(_source.Path, "keep.bin"));
 
-        async Task<byte[]> ReadKeepAsync() => await _snapshots.ReadAsync(folder, () => _folderService.ServerKey(folder), kept.Id, async browser =>
+        async Task<byte[]> ReadKeepAsync() => await _snapshots.ReadAsync(folder, () => _repositories.ServerKey(folder), kept.Id, async browser =>
         {
             var node = await browser.FindAsync(await browser.LoadSnapshotAsync(kept.Id), "keep.bin");
             using var buffer = new MemoryStream();
@@ -276,12 +278,12 @@ public class FolderMaintenanceTests : IAsyncLifetime
 
         // The browser caches the repository with the index as it is before the prune.
         Assert.Equal(expected, await ReadKeepAsync());
-        var cached = await _snapshots.OpenAsync(folder, () => _folderService.ServerKey(folder), kept.Id);
+        var cached = await _snapshots.OpenAsync(folder, () => _repositories.ServerKey(folder), kept.Id);
 
         // The server prunes: keep.bin's chunks move to a new pack and the old pack is deleted.
         var outcome = await _maintenance.RunAsync(folder, MaintenanceKind.Prune);
         Assert.True(outcome.Ok && outcome.Prune!.PacksRepacked > 0, outcome.Message);
-        Assert.NotSame(cached, await _snapshots.OpenAsync(folder, () => _folderService.ServerKey(folder), kept.Id)); // cache dropped
+        Assert.NotSame(cached, await _snapshots.OpenAsync(folder, () => _repositories.ServerKey(folder), kept.Id)); // cache dropped
         Assert.Equal(expected, await ReadKeepAsync());
 
         // A device prunes without the server noticing (no invalidation): a failed read reloads the index once.
@@ -296,7 +298,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var devicePrune = await new RepositoryMaintenance(device).PruneAsync();
         Assert.True(devicePrune.PacksRepacked + devicePrune.PacksDeleted > 0, devicePrune.ToString());
 
-        var afterDevicePrune = await _snapshots.ReadAsync(folder, () => _folderService.ServerKey(folder), fourth.Id, async browser =>
+        var afterDevicePrune = await _snapshots.ReadAsync(folder, () => _repositories.ServerKey(folder), fourth.Id, async browser =>
         {
             var node = await browser.FindAsync(await browser.LoadSnapshotAsync(fourth.Id), "keep.bin");
             using var buffer = new MemoryStream();
@@ -324,33 +326,33 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var nas = Attach(folder, "nas");
 
         // Not set up yet: there is nothing to maintain.
-        Assert.Equal(new MaintenanceClaimDto(false, false, 15), _folderService.ClaimMaintenance(laptop));
+        Assert.Equal(new MaintenanceClaimDto(false, false, 15), _maintenance.ClaimMaintenance(laptop));
         folder.RepositoryReady = true;
 
-        Assert.Equal(new MaintenanceClaimDto(true, true, 15), _folderService.ClaimMaintenance(laptop));
-        Assert.Equal(new MaintenanceClaimDto(false, false, 15), _folderService.ClaimMaintenance(nas));
-        Assert.Equal(new MaintenanceClaimDto(true, true, 15), _folderService.ClaimMaintenance(laptop)); // asking again keeps it
+        Assert.Equal(new MaintenanceClaimDto(true, true, 15), _maintenance.ClaimMaintenance(laptop));
+        Assert.Equal(new MaintenanceClaimDto(false, false, 15), _maintenance.ClaimMaintenance(nas));
+        Assert.Equal(new MaintenanceClaimDto(true, true, 15), _maintenance.ClaimMaintenance(laptop)); // asking again keeps it
 
         // The laptop found the repository busy: nothing is recorded and the prune is free again.
-        await _folderService.ReportMaintenanceAsync(laptop, new MaintenanceReportRequest(MaintenanceKind.Prune, false, null, Skipped: true), "laptop");
+        await _maintenance.ReportMaintenanceAsync(laptop, new MaintenanceReportRequest(MaintenanceKind.Prune, false, null, Skipped: true), "laptop");
         Assert.Null(folder.LastPruneAt);
-        Assert.Equal(new MaintenanceClaimDto(true, false, 15), _folderService.ClaimMaintenance(nas));
+        Assert.Equal(new MaintenanceClaimDto(true, false, 15), _maintenance.ClaimMaintenance(nas));
 
-        await _folderService.ReportMaintenanceAsync(nas, new MaintenanceReportRequest(MaintenanceKind.Prune, true, "2 packs removed, 0 repacked, 3 MB freed"), "nas");
+        await _maintenance.ReportMaintenanceAsync(nas, new MaintenanceReportRequest(MaintenanceKind.Prune, true, "2 packs removed, 0 repacked, 3 MB freed"), "nas");
         Assert.True(folder.LastPruneOk);
         Assert.Equal("nas", folder.LastPruneBy);
-        await _folderService.ReportMaintenanceAsync(laptop, new MaintenanceReportRequest(MaintenanceKind.Check, false, "1 problem: Pack ab12cd34 is damaged"), "laptop");
+        await _maintenance.ReportMaintenanceAsync(laptop, new MaintenanceReportRequest(MaintenanceKind.Check, false, "1 problem: Pack ab12cd34 is damaged"), "laptop");
         Assert.False(folder.LastCheckOk);
         Assert.Equal("laptop", folder.LastCheckBy);
 
         // Done: nobody is asked again until the schedule says so (a failed check: the next day).
-        Assert.Equal(new MaintenanceClaimDto(false, false, 15), _folderService.ClaimMaintenance(nas));
+        Assert.Equal(new MaintenanceClaimDto(false, false, 15), _maintenance.ClaimMaintenance(nas));
         _clock.Advance(TimeSpan.FromDays(1));
-        Assert.Equal(new MaintenanceClaimDto(false, true, 15), _folderService.ClaimMaintenance(nas));
-        await _folderService.ReportMaintenanceAsync(nas, new MaintenanceReportRequest(MaintenanceKind.Check, true, "4 snapshots, 9 packs, 2 read back"), "nas");
+        Assert.Equal(new MaintenanceClaimDto(false, true, 15), _maintenance.ClaimMaintenance(nas));
+        await _maintenance.ReportMaintenanceAsync(nas, new MaintenanceReportRequest(MaintenanceKind.Check, true, "4 snapshots, 9 packs, 2 read back"), "nas");
         Assert.True(folder.LastCheckOk);
         _clock.Advance(TimeSpan.FromDays(6));
-        Assert.Equal(new MaintenanceClaimDto(true, false, 15), _folderService.ClaimMaintenance(laptop));
+        Assert.Equal(new MaintenanceClaimDto(true, false, 15), _maintenance.ClaimMaintenance(laptop));
     }
 
     [Fact]
@@ -361,11 +363,11 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var laptop = Attach(folder, "laptop");
         var nas = Attach(folder, "nas");
 
-        Assert.True(_folderService.ClaimMaintenance(laptop).Prune);
+        Assert.True(_maintenance.ClaimMaintenance(laptop).Prune);
         _clock.Advance(MaintenanceClaims.Lifetime - TimeSpan.FromMinutes(1));
-        Assert.False(_folderService.ClaimMaintenance(nas).Prune);
+        Assert.False(_maintenance.ClaimMaintenance(nas).Prune);
         _clock.Advance(TimeSpan.FromMinutes(2));
-        Assert.Equal(new MaintenanceClaimDto(true, true, 100), _folderService.ClaimMaintenance(nas));
+        Assert.Equal(new MaintenanceClaimDto(true, true, 100), _maintenance.ClaimMaintenance(nas));
     }
 
     [Fact]
@@ -373,22 +375,22 @@ public class FolderMaintenanceTests : IAsyncLifetime
     {
         var transport = await NewFolderAsync("laptop");
         var device = Attach(transport, "laptop");
-        Assert.Equal(new MaintenanceClaimDto(false, false, 100), _folderService.ClaimMaintenance(device)); // the server does these
+        Assert.Equal(new MaintenanceClaimDto(false, false, 100), _maintenance.ClaimMaintenance(device)); // the server does these
 
         // `async-cli check` on a Transport folder still shows up on the Folders page.
-        Assert.True((await _folderService.ReportMaintenanceAsync(device, new MaintenanceReportRequest(MaintenanceKind.Check, true, "3 snapshots, 4 packs"), "laptop")).Success);
+        Assert.True((await _maintenance.ReportMaintenanceAsync(device, new MaintenanceReportRequest(MaintenanceKind.Check, true, "3 snapshots, 4 packs"), "laptop")).Success);
         Assert.Equal("laptop", transport.LastCheckBy);
         Assert.True(transport.LastCheckOk);
 
         var e2e = await NewFolderAsync("secret", FolderEncryption.EndToEnd, pruneDays: 0);
         e2e.RepositoryReady = true;
-        Assert.False(_folderService.ClaimMaintenance(Attach(e2e, "paused", paused: true)).Check);
-        Assert.Equal(new MaintenanceClaimDto(false, true, 100), _folderService.ClaimMaintenance(Attach(e2e, "nas"))); // prune is off
+        Assert.False(_maintenance.ClaimMaintenance(Attach(e2e, "paused", paused: true)).Check);
+        Assert.Equal(new MaintenanceClaimDto(false, true, 100), _maintenance.ClaimMaintenance(Attach(e2e, "nas"))); // prune is off
 
         var mirror = (await _folderService.CreateAsync(Alice, new SaveFolderRequest("docs", SyncMode.Mirror, FolderEncryption.Transport, FolderKind.Files, _backend.Id, "docs"), default)).Value!.Folder;
         var mirrored = Attach(mirror, "laptop");
-        Assert.Equal(new MaintenanceClaimDto(false, false, 10), _folderService.ClaimMaintenance(mirrored));
-        Assert.False((await _folderService.ReportMaintenanceAsync(mirrored, new MaintenanceReportRequest(MaintenanceKind.Prune, true, "x"), "laptop")).Success);
+        Assert.Equal(new MaintenanceClaimDto(false, false, 10), _maintenance.ClaimMaintenance(mirrored));
+        Assert.False((await _maintenance.ReportMaintenanceAsync(mirrored, new MaintenanceReportRequest(MaintenanceKind.Prune, true, "x"), "laptop")).Success);
         Assert.Null(mirror.LastPruneAt);
     }
 
@@ -407,13 +409,13 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var defaults = (await _folderService.CreateAsync(Alice, new SaveFolderRequest("plain", SyncMode.TwoWay, FolderEncryption.Transport,
             FolderKind.Files, _backend.Id, "plain"), default)).Value!.Folder;
         Assert.Equal((5, 600, 12), (defaults.ChangeDelaySeconds, defaults.ChangeMaxDelaySeconds, defaults.FullRescanHours));
-        Assert.Equal(12, FolderService.ToDeviceDto(defaults, Attach(defaults, "nas")).FullRescanHours);
+        Assert.Equal(12, FolderMapper.ToDeviceDto(defaults, Attach(defaults, "nas")).FullRescanHours);
 
         var created = await _folderService.CreateAsync(Alice, Request(1800, 7200), default);
         Assert.True(created.Success, created.Error);
         var folder = created.Value!.Folder;
-        Assert.Equal((1800, 7200), (FolderService.ToDto(folder).ChangeDelaySeconds, FolderService.ToDto(folder).ChangeMaxDelaySeconds));
-        var device = FolderService.ToDeviceDto(folder, Attach(folder, "laptop"));
+        Assert.Equal((1800, 7200), (FolderMapper.ToDto(folder).ChangeDelaySeconds, FolderMapper.ToDto(folder).ChangeMaxDelaySeconds));
+        var device = FolderMapper.ToDeviceDto(folder, Attach(folder, "laptop"));
         Assert.Equal((1800, 7200), (device.ChangeDelaySeconds, device.ChangeMaxDelaySeconds));
     }
 }

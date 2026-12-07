@@ -16,11 +16,11 @@ public record DeviceDto(
 /// </summary>
 public record ReclaimDeviceRequest(Guid DeviceId);
 
-// ── Push (wake-ups, M4-2) ─────────────────────────────────────────────────────
+// ── Push (wake-ups) ──────────────────────────────────────────────────────────
 
 /// <summary>
 /// How the server can wake a device: UnifiedPush (an endpoint the device's distributor made) or APNs (the iOS app's device
-/// token, sent by the server itself with <c>Push__Mode=Direct</c>; task 22). FCM and the relay later. Stored by name.
+/// token, sent by the server itself with <c>Push__Mode=Direct</c>). Stored by name.
 /// </summary>
 public enum PushTargetType { UnifiedPush, Apns }
 
@@ -45,7 +45,7 @@ public static class PushWake
     public const string Changed = "changed";
     public const string Overdue = "overdue";
     public const string Test = "test";
-    /// <summary>Someone is browsing the device's folders in the web UI: connect to the hub now and stay a few minutes (task 17).</summary>
+    /// <summary>Someone is browsing the device's folders in the web UI: connect to the hub now and stay a few minutes.</summary>
     public const string Browse = "browse";
 }
 
@@ -55,7 +55,7 @@ public static class PushWake
 /// </summary>
 public record UpdateDeviceRequest(string? Name = null, bool? MayAddFolders = null);
 
-// ── Enrollment codes (QR / typed code), made by a signed-in user ──────────────
+// ── Enrollment codes (QR / typed code), made by a signed-in user ─────────────
 public record CreateEnrollmentRequest(bool Reusable = false, int? ValidMinutes = null, string? Label = null);
 
 /// <summary>
@@ -71,7 +71,7 @@ public record EnrollRequest(string Code, string Name, DevicePlatform Platform, s
 
 public record EnrolledDto(Guid DeviceId, int UserId, string Username);
 
-// ── Device-code flow (headless devices, RFC 8628 style) ───────────────────────
+// ── Device-code flow (headless devices, RFC 8628 style) ──────────────────────
 public record DeviceCodeRequest(string Name, DevicePlatform Platform, string PublicKey, string? AppVersion = null);
 
 /// <summary>
@@ -91,7 +91,7 @@ public record PendingDeviceDto(string UserCode, string Name, DevicePlatform Plat
 
 public record ApproveDeviceCodeRequest(string UserCode, bool Approve = true);
 
-// ── Device sign-in (challenge / response) ─────────────────────────────────────
+// ── Device sign-in (challenge / response) ────────────────────────────────────
 public record DeviceChallengeRequest(Guid DeviceId);
 
 public record DeviceChallengeDto(string Nonce, DateTime ExpiresAt);

@@ -103,7 +103,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(f => f.StorageBackend).WithMany().HasForeignKey(f => f.StorageBackendId).OnDelete(DeleteBehavior.Restrict);
         });
 
-        // One resumable upload per device and path; gone with its folder or device (CleanupService aborts idle ones).
+        // One resumable upload per device and path; gone with its folder or device (CleanupScheduler aborts idle ones).
         b.Entity<FolderChange>(e =>
         {
             e.Property(c => c.Path).HasMaxLength(1000);

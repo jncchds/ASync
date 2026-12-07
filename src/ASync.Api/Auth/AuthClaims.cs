@@ -26,4 +26,8 @@ public static class ClaimsPrincipalExtensions
     /// <summary>The calling device, or null when the caller is a person.</summary>
     public static Guid? DeviceId(this ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(AuthClaims.DeviceId), out var id) ? id : null;
+
+    /// <summary><paramref name="item"/> when the caller owns it, else null: someone else's is answered as not found.</summary>
+    public static T? Owned<T>(this ClaimsPrincipal user, T? item) where T : class, ASync.Core.Models.IUserOwned =>
+        item is not null && item.UserId == user.UserId() ? item : null;
 }

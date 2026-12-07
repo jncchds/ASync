@@ -22,7 +22,4 @@ public class PurgesController(IPurgeJobRepository jobs, TimeProvider clock) : Co
     public async Task<ActionResult<List<PurgeJobDto>>> GetAll() =>
         (await jobs.GetForRequesterAsync(User.UserId(), clock.GetUtcNow().UtcDateTime - ShowFinishedFor)).Select(PurgeService.ToDto).ToList();
 
-    [HttpGet("{id:guid}")]
-    public async Task<ActionResult<PurgeJobDto>> Get(Guid id) =>
-        await jobs.GetAsync(id) is { } job && job.RequestedByUserId == User.UserId() ? PurgeService.ToDto(job) : NotFound();
 }
