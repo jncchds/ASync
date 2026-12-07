@@ -329,6 +329,22 @@ code lives in `Services/DeviceProvisioningService.cs` (API: `DevicesController` 
    - The device's live-updates connections are closed (`DeviceConnections.Abort`), after sending it
      `device.revoked`: an aborted connection is not always noticed at once (the client would only see it after
      its 30-second server timeout), so the agent checks its sign-in as soon as the event arrives and stops.
+4. **Reclaiming after a reinstall** (`POST /api/devices/{id}/reclaim {deviceId}`, the Devices page's *Reclaim…*): a
+   reinstalled app enrolls as a new device ({id}); its owner says which earlier device it is (same platform, active or
+   removed, not itself folded into another). The earlier device keeps its id, so its memberships, backup snapshots (their
+   `Source` is the device id), alerts and settings carry on. `DeviceProvisioningService.ReclaimAsync`: the earlier device
+   takes the reinstall's public key, app version, push registration and reported albums/calendars, and is active again;
+   the reinstall is revoked with `Device.ReplacedById` = the earlier one. `IDeviceRepository.ReclaimAsync` (one
+   transaction) moves the reinstall's memberships to the earlier device where it is not in the folder yet, drops the rest,
+   and re-credits `Folder.CreatedByDeviceId`. Both devices get `device.revoked` and are disconnected.
+   - **Sign-in follows the replacement:** a challenge for a revoked id with `ReplacedById` (up to 5 hops) is verified with the
+     replacement's key over the id the client signed, and the token is for the replacement. `DeviceTokenDto` carries
+     `DeviceId` and `DeviceName`; a client whose id differs switches (`AsyncApiClient.IdentityReplaced`: `AgentRuntime` and the
+     CLI store it), and the agent reloads its folders. Clients from before this ignore the fields and keep the old id, which
+     still signs in (as the earlier device), so they keep working; they only show the reinstall's name until updated.
+   - Whatever installation still held the earlier device's previous key cannot sign in any more; its current access token
+     lasts until it expires (up to 15 minutes; `OnTokenValidated` checks the device, not the key).
+   - The web UI hides folded reinstalls from "Removed devices" (`DeviceDto.ReplacedById`).
 - `PublicUrl` (env) sets the address put in QR codes and links. Without it the request host is used.
 - `CleanupService` (hourly) deletes sessions and codes that expired more than 7 days ago.
 - Challenges live in `IMemoryCache`. Running several server replicas would need a shared cache.

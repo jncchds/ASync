@@ -354,7 +354,18 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     private async Task RunDeviceAsync(DeviceIdentity identity, CancellationToken ct)
     {
         _logger.LogInformation("ASync agent {Version}: {Device} → {Server}", _options.Version, identity.DeviceName, identity.ServerUrl);
-        using var api = new AsyncApiClient(identity.ServerUrl, identity) { AppVersion = _options.Version, TokenCache = _store, DeviceKeys = _options.DeviceKeys };
+        using var api = new AsyncApiClient(identity.ServerUrl, identity)
+        {
+            AppVersion = _options.Version, TokenCache = _store, DeviceKeys = _options.DeviceKeys,
+            // Reclaimed after a reinstall (web UI): the same key, the earlier device's id and name from now on.
+            IdentityReplaced = replaced =>
+            {
+                _store.SaveIdentity(replaced);
+                _logger.LogInformation("This installation reclaimed \"{Name}\" ({Id}).", replaced.DeviceName, replaced.DeviceId);
+                Publish(StatusEvent());
+                RaiseObserver(IdentityChanged);
+            },
+        };
         var agent = new SyncAgent(api, _store, _logger)
         {
             AllowMassDeletion = _options.AllowMassDeletion, LocalTrees = _options.LocalTrees, Conditions = _options.Conditions,

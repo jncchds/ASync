@@ -182,8 +182,12 @@ public class DeviceProvisioningService(
         if (challengedId != req.DeviceId) return null;
 
         var device = await devices.GetAsync(req.DeviceId);
+        // A reinstall whose entry was folded into the device it reclaimed: it signs in as that device (same key; the client
+        // still signs with the id it knows, and learns the new one from the answer). A few hops at most, never a loop.
+        for (var hops = 0; device is { RevokedAt: not null, ReplacedById: { } next } && hops < 5; hops++)
+            device = await devices.GetAsync(next);
         if (device?.User is null || device.RevokedAt is not null) return null;
-        if (!DeviceKeys.Verify(device.PublicKey, DeviceAuthMessage.Build(device.Id, req.Nonce), req.Signature))
+        if (!DeviceKeys.Verify(device.PublicKey, DeviceAuthMessage.Build(req.DeviceId, req.Nonce), req.Signature))
         {
             logger.LogWarning("Device {DeviceId} failed the sign-in challenge (bad signature).", device.Id);
             return null;
@@ -194,7 +198,59 @@ public class DeviceProvisioningService(
         await devices.UpdateAsync(device);
 
         var token = tokens.CreateDeviceAccessToken(device, device.User);
-        return new DeviceTokenDto(token.Token, token.ExpiresAt);
+        return new DeviceTokenDto(token.Token, token.ExpiresAt, device.Id, device.Name);
+    }
+
+    // ── Reclaiming a device after a reinstall ─────────────────────────────────
+
+    /// <summary>
+    /// <paramref name="reinstallId"/> (an active device of the person, a new installation of the app) takes the place of
+    /// <paramref name="reclaimedId"/> (an earlier device on the same system, active or removed). The earlier device keeps its
+    /// id, so its folders, snapshots, alerts and settings stay; it gets the reinstall's key, app version, push registration
+    /// and reported albums and calendars, and is active again. The reinstall's entry is removed and points at it
+    /// (<see cref="Device.ReplacedById"/>), so the app signs in as the earlier device from then on. Whatever installation
+    /// held the earlier device's old key can no longer sign in. Returns both devices on success.
+    /// </summary>
+    public async Task<ServiceResult<(Device Reclaimed, Device Reinstall)>> ReclaimAsync(int userId, Guid reinstallId, Guid reclaimedId)
+    {
+        static ServiceResult<(Device, Device)> Fail(string message) => ServiceResult<(Device, Device)>.Fail(message);
+        var reinstall = await devices.GetAsync(reinstallId);
+        var reclaimed = await devices.GetAsync(reclaimedId);
+        if (reinstall is null || reinstall.UserId != userId || reclaimed is null || reclaimed.UserId != userId) return Fail("Choose two of your devices.");
+        if (reinstall.Id == reclaimed.Id) return Fail("A device cannot reclaim itself.");
+        if (reinstall.RevokedAt is not null) return Fail($"\"{reinstall.Name}\" was removed: only a device in use can reclaim another.");
+        if (reclaimed.ReplacedById is not null) return Fail($"\"{reclaimed.Name}\" was already reclaimed by another device.");
+        if (reinstall.Platform != reclaimed.Platform)
+            return Fail($"\"{reinstall.Name}\" and \"{reclaimed.Name}\" are on different systems: a device can only reclaim one on the same system.");
+
+        reclaimed.PublicKey = reinstall.PublicKey;
+        reclaimed.RevokedAt = null;
+        reclaimed.AppVersion = reinstall.AppVersion ?? reclaimed.AppVersion;
+        reclaimed.LastSeenAt = reinstall.LastSeenAt > reclaimed.LastSeenAt || reclaimed.LastSeenAt is null ? reinstall.LastSeenAt : reclaimed.LastSeenAt;
+        // What the current installation registered and reported; the earlier installation's is gone with it.
+        reclaimed.PushTarget = reinstall.PushTarget;
+        reclaimed.PushType = reinstall.PushType;
+        reclaimed.PushRegisteredAt = reinstall.PushRegisteredAt;
+        reclaimed.LastPushAt = reinstall.LastPushAt;
+        reclaimed.LastPushOk = reinstall.LastPushOk;
+        reclaimed.LastPushError = reinstall.LastPushError;
+        if (reinstall.MediaAlbumsJson is not null)
+        {
+            reclaimed.MediaAlbumsJson = reinstall.MediaAlbumsJson;
+            reclaimed.MediaAlbumsAt = reinstall.MediaAlbumsAt;
+            reclaimed.MediaAccess = reinstall.MediaAccess;
+        }
+        if (reinstall.CollectionListsJson is not null) reclaimed.CollectionListsJson = reinstall.CollectionListsJson;
+
+        reinstall.RevokedAt = Now;
+        reinstall.ReplacedById = reclaimed.Id;
+        reinstall.PushTarget = null;
+        reinstall.PushType = null;
+        reinstall.PushRegisteredAt = null;
+        await devices.ReclaimAsync(reclaimed, reinstall);
+        logger.LogInformation("Device {Reinstall} ({Name}) reclaimed device {Reclaimed} ({ReclaimedName}).",
+            reinstall.Id, reinstall.Name, reclaimed.Id, reclaimed.Name);
+        return ServiceResult<(Device, Device)>.Ok((reclaimed, reinstall));
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -203,7 +259,7 @@ public class DeviceProvisioningService(
 
     /// <summary>With its push registration (<see cref="Push.PushService.ToDto"/>) when <paramref name="push"/> is given.</summary>
     public static DeviceDto ToDto(Device d, Push.PushService? push) =>
-        new(d.Id, d.Name, d.Platform, d.AppVersion, d.CreatedAt, d.LastSeenAt, d.RevokedAt, push?.ToDto(d), MayAddFolders: d.MayAddFolders);
+        new(d.Id, d.Name, d.Platform, d.AppVersion, d.CreatedAt, d.LastSeenAt, d.RevokedAt, push?.ToDto(d), MayAddFolders: d.MayAddFolders, ReplacedById: d.ReplacedById);
 
     private Device NewDevice(int userId, string name, DevicePlatform platform, string publicKey, string? appVersion, bool mayAddFolders) => new()
     {

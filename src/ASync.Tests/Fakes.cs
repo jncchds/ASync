@@ -18,6 +18,8 @@ internal sealed class FakeDeviceRepository(FakeUserRepository users) : IDeviceRe
     public Task<Device> AddAsync(Device device) { Devices.Add(device); return Task.FromResult(device); }
     public Task UpdateAsync(Device device) => Task.CompletedTask;
     public Task<bool> IsActiveAsync(Guid id) => Task.FromResult(Devices.Any(d => d.Id == id && d.RevokedAt == null));
+    /// <summary>Only the devices (no folders here); <see cref="ReclaimAsync"/> through the real database is in the API tests.</summary>
+    public Task ReclaimAsync(Device reclaimed, Device reinstall) => Task.CompletedTask;
 
     public Task<EnrollmentToken> AddEnrollmentAsync(EnrollmentToken token)
     {

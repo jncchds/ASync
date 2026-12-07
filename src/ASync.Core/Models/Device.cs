@@ -21,6 +21,13 @@ public class Device
     public DateTime? RevokedAt { get; set; }
 
     /// <summary>
+    /// Set (with <see cref="RevokedAt"/>) when this device was a reinstall that reclaimed an earlier device: the earlier one
+    /// took over its key and folders. Signing in with this id and that key then signs in as the reclaimed device, and the
+    /// answer tells the client its id (<c>DeviceTokenDto.DeviceId</c>).
+    /// </summary>
+    public Guid? ReplacedById { get; set; }
+
+    /// <summary>
     /// Whether the device may add folders itself (task 18): create a folder of its owner with itself attached, join one of
     /// the owner's folders, leave one. The person switches it on the Devices page. On for devices enrolled with a one-time
     /// code or the device-code flow (phones, desktops), off for reusable codes (scripted CLI agents) and for devices from

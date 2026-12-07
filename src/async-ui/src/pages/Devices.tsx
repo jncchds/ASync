@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  BROWSE_HINTS, BROWSE_LABELS, errorMessage, getDevices, getEnrollments, renameDevice, revokeDevice, revokeEnrollment, setDeviceMayAddFolders, testDevicePush,
+  BROWSE_HINTS, BROWSE_LABELS, errorMessage, getDevices, getEnrollments, reclaimDevice, renameDevice, revokeDevice, revokeEnrollment, setDeviceMayAddFolders, testDevicePush,
   type Device, type Enrollment,
 } from '../api'
 import { useSyncEvents, type SyncEvent } from '../hooks/useSyncEvents'
@@ -18,6 +18,9 @@ export default function Devices() {
   const [notice, setNotice] = useState('')
   /** The device whose files are open (Browse…). */
   const [browsing, setBrowsing] = useState<string | null>(null)
+  /** The reinstall whose Reclaim… panel is open, and the earlier device chosen there. */
+  const [reclaiming, setReclaiming] = useState<{ id: string; earlier: string } | null>(null)
+  const [reclaimBusy, setReclaimBusy] = useState(false)
   const navigate = useNavigate()
 
   const load = useCallback(() => Promise.all([getDevices(), getEnrollments()])
@@ -68,7 +71,33 @@ export default function Devices() {
   }
 
   const active = devices?.filter(d => !d.revokedAt) ?? []
-  const removed = devices?.filter(d => d.revokedAt) ?? []
+  // A reinstall folded into the device it reclaimed is not a device of its own any more.
+  const removed = devices?.filter(d => d.revokedAt && !d.replacedById) ?? []
+  /** What a reinstall can reclaim: the other devices on the same system, in use or removed. */
+  const earlierFor = (d: Device) => (devices ?? []).filter(x => x.id !== d.id && x.platform === d.platform && !x.replacedById)
+
+  const openReclaim = (d: Device) => {
+    if (reclaiming?.id === d.id) { setReclaiming(null); return }
+    const choices = earlierFor(d)
+    // The same name first (a reinstall usually keeps it), else the one seen longest ago.
+    const pick = choices.find(x => x.name === d.name) ?? [...choices].sort((a, b) => (a.lastSeenAt ?? '').localeCompare(b.lastSeenAt ?? ''))[0]
+    setReclaiming({ id: d.id, earlier: pick?.id ?? '' })
+  }
+
+  const reclaim = async (d: Device, earlier: Device) => {
+    if (!confirm(`"${d.name}" becomes "${earlier.name}" again: it takes over ${earlier.name}'s folders, backups and settings, and ` +
+      `"${d.name}" disappears from the list.${earlier.revokedAt ? '' : ` If ${earlier.name} is still installed somewhere else, that installation stops syncing.`}`)) return
+    setReclaimBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await reclaimDevice(d.id, earlier.id)
+      setReclaiming(null)
+      setNotice(`"${earlier.name}" was reclaimed. The app connects as it within a few seconds; its folders follow.`)
+      await load()
+    } catch (err) { setError(errorMessage(err, 'The device could not be reclaimed.')) }
+    finally { setReclaimBusy(false) }
+  }
 
   return (
     <>
@@ -158,6 +187,12 @@ export default function Devices() {
                           </button>
                         )
                       })()}
+                      {earlierFor(d).length > 0 && (
+                        <button className="secondary small" onClick={() => openReclaim(d)} aria-expanded={reclaiming?.id === d.id}
+                          title={`After reinstalling the app: make ${d.name} the device it was before, with its folders and backups`}>
+                          Reclaim…
+                        </button>
+                      )}
                       <button className="secondary small" onClick={() => rename(d)}>Rename</button>
                       <button className="danger small" onClick={() => revoke(d)}>Remove</button>
                     </div>
@@ -168,6 +203,42 @@ export default function Devices() {
           </table>
         </div>
       )}
+
+      {(() => {
+        const d = active.find(x => x.id === reclaiming?.id)
+        if (!d || !reclaiming) return null
+        const choices = earlierFor(d)
+        const earlier = choices.find(x => x.id === reclaiming.earlier)
+        return (
+          <section className="card section">
+            <div className="header">
+              <h2>Reclaim a device with {d.name}</h2>
+              <button type="button" className="secondary small" onClick={() => setReclaiming(null)}>Cancel</button>
+            </div>
+            <p className="hint">
+              Reinstalled the app, or added this computer or phone again? It then shows up as a new device. Reclaiming makes it
+              the device it was before: the same folders with their paths and settings, its backups continue where they were, and
+              this new entry goes away. Only devices on the same system ({PLATFORM_LABELS[d.platform]}) can be reclaimed.
+            </p>
+            <label>
+              {d.name} is a reinstall of
+              <select value={reclaiming.earlier} onChange={e => setReclaiming({ id: d.id, earlier: e.target.value })}>
+                {choices.map(x => (
+                  <option key={x.id} value={x.id}>
+                    {x.name} · {x.revokedAt ? `removed ${new Date(x.revokedAt).toLocaleDateString()}`
+                      : x.lastSeenAt ? `last seen ${relativeTime(x.lastSeenAt)}` : 'never seen'} · added {new Date(x.createdAt).toLocaleDateString()}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="actions">
+              <button type="button" className="small" disabled={!earlier || reclaimBusy} onClick={() => earlier && reclaim(d, earlier)}>
+                {reclaimBusy ? 'Reclaiming…' : 'Reclaim'}
+              </button>
+            </div>
+          </section>
+        )
+      })()}
 
       {(() => {
         const d = active.find(x => x.id === browsing)

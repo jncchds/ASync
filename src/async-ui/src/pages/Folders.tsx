@@ -301,7 +301,7 @@ export default function Folders() {
                             <tr key={d.deviceId}>
                               <td className="title-cell">
                                 <span>{d.deviceName}{gone && <> <span className="pill pill-danger"
-                                  title="This device was removed from your account and no longer syncs. Move its settings to another device, or remove it here.">Removed device</span></>}
+                                  title="This device was removed from your account and no longer syncs. If the app was reinstalled on it, use Reclaim… on the Devices page to bring it back with its backups; or move its settings to another device, or remove it here.">Removed device</span></>}
                                   {d.paused && <> <span className="pill pill-warning">Paused</span></>}
                                   {d.conditions?.unmeteredOnly && <> <span className="pill" title="Runs by itself only on Wi-Fi (unmetered networks)">Wi-Fi only</span></>}
                                   {d.conditions?.chargingOnly && <> <span className="pill" title="Runs by itself only while charging">Charging</span></>}

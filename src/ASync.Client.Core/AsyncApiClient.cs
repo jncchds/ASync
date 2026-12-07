@@ -40,6 +40,12 @@ public sealed class AsyncApiClient : IDisposable
     /// <summary>Optional: where the access token is kept between processes (the CLI's config directory).</summary>
     public ITokenCache? TokenCache { get; init; }
 
+    /// <summary>
+    /// Called when signing in showed that this installation now is another device (it reclaimed an earlier one after a
+    /// reinstall): <see cref="Identity"/> already has the new id and name; the host stores it so later starts use it.
+    /// </summary>
+    public Action<DeviceIdentity>? IdentityReplaced { get; init; }
+
     /// <summary>Makes the key of a new enrollment and signs the challenges (a keystore on mobile; in memory elsewhere).</summary>
     public IDeviceKeyStore DeviceKeys { get; init; } = SoftwareDeviceKeys.Instance;
 
@@ -147,6 +153,13 @@ public sealed class AsyncApiClient : IDisposable
                 throw new DeviceRevokedException(
                     $"This device ({identity.DeviceName}) was removed from {identity.Username}'s account on {Server.Host}, or the server does not know it. " +
                     "Enroll it again (`async-cli forget`, then `async-cli enroll`) to keep syncing.");
+            }
+            if (token.DeviceId is Guid signedInAs && signedInAs != identity.DeviceId)
+            {
+                // Reclaimed: this installation took the place of an earlier device (same key, its id from now on).
+                identity = identity with { DeviceId = signedInAs, DeviceName = token.DeviceName ?? identity.DeviceName };
+                Identity = identity;
+                IdentityReplaced?.Invoke(identity);
             }
             _token = token.AccessToken;
             _tokenExpires = token.ExpiresAt.ToUniversalTime();

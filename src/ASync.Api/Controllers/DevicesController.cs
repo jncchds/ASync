@@ -150,6 +150,27 @@ public class DevicesController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>
+    /// A reinstall of the app ({id}) reclaims an earlier device (<see cref="DeviceProvisioningService.ReclaimAsync"/>). Both
+    /// installations are told (<c>device.revoked</c>) and disconnected: the reinstall signs in again and is the earlier device
+    /// from then on; an installation still holding the earlier device's old key can no longer sign in. Returns the reclaimed device.
+    /// </summary>
+    [HttpPost("{id:guid}/reclaim")]
+    public async Task<ActionResult<DeviceDto>> Reclaim(Guid id, [FromBody] ReclaimDeviceRequest req, [FromServices] DeviceConnections connections,
+        [FromServices] ISyncNotifier notifier)
+    {
+        if (await _devices.GetAsync(id) is not { } mine || mine.UserId != User.UserId()) return NotFound();
+        var result = await _provisioning.ReclaimAsync(User.UserId(), id, req.DeviceId);
+        if (!result.Success) return BadRequest(new { message = result.Error });
+        var (reclaimed, reinstall) = result.Value;
+        await notifier.ToDevicesAsync([reinstall.Id, reclaimed.Id], SyncEvents.DeviceRevoked);
+        connections.Abort(reinstall.Id);
+        connections.Abort(reclaimed.Id);
+        await notifier.ToUserAsync(User.UserId(), SyncEvents.ConfigChanged);
+        await notifier.ToUserAsync(User.UserId(), SyncEvents.DeviceStatus, reclaimed.Id);
+        return Dto(reclaimed);
+    }
+
     // ── Enrollment codes ──────────────────────────────────────────────────────
 
     [HttpGet("enrollments")]

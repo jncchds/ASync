@@ -6,6 +6,11 @@
   longer offers an *Edit* that fails with "Choose one of your devices.". It is marked *Removed device*, and **Move to…**
   gives its folder path, ignore list and settings to another device (the one with the same name first), then takes the
   removed one out of the folder. The server's message for such an edit now says what happened and what to do.
+- feat: **reclaim a device after a reinstall.** A reinstalled app enrolls as a new device; *Reclaim…* on the Devices page
+  makes it the earlier device again (same system, in use or removed): that device keeps its id, so its folders, settings,
+  backup history and alerts carry on, and it takes the new installation's key, push registration and app version. The new
+  entry is folded in (its folders come along) and the app signs in as the earlier device from then on (new
+  `DeviceTokenDto.DeviceId`/`DeviceName`; the apps and the CLI store the switch). Migration `DeviceReplacedBy`.
 - feat(web): **Sync now** next to each device in a folder: a connected device syncs it at once (new hub event
   `folder.sync`, run conditions not applying, as the device's own Sync now); an offline phone with wake-ups is woken;
   otherwise the row says it is offline. Paused devices are not asked.

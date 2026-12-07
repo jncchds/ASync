@@ -59,6 +59,11 @@ public interface IDeviceRepository
     Task UpdateAsync(Device device);
     /// <summary>True when the device exists and is not revoked. Checked on every device request.</summary>
     Task<bool> IsActiveAsync(Guid id);
+    /// <summary>
+    /// Saves a reclaim in one transaction: both devices as changed by the caller, the reinstall's folder memberships moved to
+    /// the reclaimed device where it is not in the folder already (the rest dropped), and folders it created credited to it.
+    /// </summary>
+    Task ReclaimAsync(Device reclaimed, Device reinstall);
 
     // Enrollment codes
     Task<EnrollmentToken> AddEnrollmentAsync(EnrollmentToken token);

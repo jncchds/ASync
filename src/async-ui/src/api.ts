@@ -133,6 +133,8 @@ export interface Device {
   browse?: BrowseAvailability | null
   /** May create folders of yours and add itself to them from its app (task 18); switched here. */
   mayAddFolders?: boolean
+  /** A reinstall folded into the earlier device it reclaimed (that device's id). */
+  replacedById?: string | null
 }
 
 // ── Browsing a device's folders (the folder form's picker) ──────────────────
@@ -261,6 +263,9 @@ export const renameDevice = (id: string, name: string) => api.patch<Device>(`/de
 export const setDeviceMayAddFolders = (id: string, mayAddFolders: boolean) =>
   api.patch<Device>(`/devices/${id}`, { mayAddFolders }).then(r => r.data)
 export const revokeDevice = (id: string) => api.delete(`/devices/${id}`)
+/** Device {id}, a reinstall of the app, takes the place of an earlier device (same system): its folders, snapshots and settings. */
+export const reclaimDevice = (id: string, earlierId: string) =>
+  api.post<Device>(`/devices/${id}/reclaim`, { deviceId: earlierId }).then(r => r.data)
 
 export const getEnrollments = () => api.get<Enrollment[]>('/devices/enrollments').then(r => r.data)
 export const createEnrollment = (req: { reusable: boolean; validMinutes?: number; label?: string }) =>

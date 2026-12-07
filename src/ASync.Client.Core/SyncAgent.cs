@@ -817,8 +817,15 @@ public sealed class SyncAgent : IAsyncDisposable
             switch (e.Name)
             {
                 case SyncEvents.DeviceRevoked:
-                    // Only a sign-in proves it (and gives the explanation): a refused one stops the agent via Observe.
+                    // Only a sign-in proves it (and gives the explanation): a refused one stops the agent via Observe. A
+                    // reinstall that reclaimed an earlier device signs in as that one instead: its folders are another set.
+                    var before = _api.Identity?.DeviceId;
                     await _api.GetTokenAsync(ct, forceRefresh: true);
+                    if (_api.Identity?.DeviceId != before)
+                    {
+                        _logger.LogInformation("This installation is now \"{Name}\" (reclaimed after a reinstall).", _api.Identity?.DeviceName);
+                        await ReloadAsync(ct);
+                    }
                     break;
                 case SyncEvents.ConfigChanged:
                     await ReloadAsync(ct);

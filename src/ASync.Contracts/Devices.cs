@@ -7,7 +7,14 @@ namespace ASync.Contracts;
 public record DeviceDto(
     Guid Id, string Name, DevicePlatform Platform, string? AppVersion,
     DateTime CreatedAt, DateTime? LastSeenAt, DateTime? RevokedAt, DevicePushDto? Push = null, BrowseAvailability? Browse = null,
-    bool MayAddFolders = false);
+    bool MayAddFolders = false, Guid? ReplacedById = null);
+
+/// <summary>
+/// <c>POST /api/devices/{id}/reclaim</c>: device {id}, a reinstall of the app, takes the place of <paramref name="DeviceId"/> (same
+/// system; active or removed). The earlier device gets the reinstall's key and comes back with its folders, snapshots and
+/// settings; the reinstall's own entry is folded into it.
+/// </summary>
+public record ReclaimDeviceRequest(Guid DeviceId);
 
 // ── Push (wake-ups, M4-2) ─────────────────────────────────────────────────────
 
@@ -95,7 +102,11 @@ public record DeviceChallengeDto(string Nonce, DateTime ExpiresAt);
 /// </summary>
 public record DeviceTokenRequest(Guid DeviceId, string Nonce, string Signature, string? AppVersion = null);
 
-public record DeviceTokenDto(string AccessToken, DateTime ExpiresAt);
+/// <summary>
+/// The access token, and who it is for: after a reclaim the device that signed in with its own id is the reclaimed device
+/// (<paramref name="DeviceId"/> differs from the request's), and the client keeps that id and name from then on.
+/// </summary>
+public record DeviceTokenDto(string AccessToken, DateTime ExpiresAt, Guid? DeviceId = null, string? DeviceName = null);
 
 public static class DeviceAuthMessage
 {

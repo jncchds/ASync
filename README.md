@@ -79,9 +79,10 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     [Choosing a device's folder from the web](#choosing-a-devices-folder-from-the-web).
   - **Sync now** next to a device in a folder asks that device to sync the folder at once (its *Run by itself only*
     conditions do not apply). An offline phone with wake-ups is woken; otherwise it syncs when it next connects.
-  - **A removed device** (removing a computer or phone and adding it again makes a new device) stays in its folders, marked
-    *Removed device*, and no longer syncs. **Move to…** gives its folder path, ignore list and settings to another device
-    (the same name is chosen first) and takes the removed one out of the folder; **Remove** just takes it out.
+  - **A removed device** stays in its folders, marked *Removed device*, and no longer syncs. If the app was reinstalled
+    on it, [Reclaim…](#reinstalling-reclaiming-a-device) on the Devices page brings it back whole. **Move to…** gives one
+    folder's path, ignore list and settings to another device (the same name is chosen first) and takes the removed one
+    out of that folder; **Remove** just takes it out.
   - **One folder, one place per device:** a device syncs one local folder per ASync folder. A phone's internal storage and
     its SD card are two places, so sync them as two folders (the *Android: SD card …* presets find the card's path).
   - Folders can also be created from the apps, which then show *added from <device>*: see
@@ -225,6 +226,17 @@ computers you added with a one-time code or approved in the browser, and off for
 (scripted agents) and for devices added before this version. When it is off, the app says *Allowed in the web UI under
 Devices*. A device can only ever add *itself* to your folders, never another device, and it never sees your storage's
 settings or passwords, other people's folders, or your account.
+
+### Reinstalling: reclaiming a device
+
+Reinstalling the app (or wiping its settings, or setting up a computer again) gives it a new key, so enrolling it makes a
+**new device**, while the old one still holds the folders, their paths and ignore lists, and the backup history. On the
+*Devices* page, **Reclaim…** on the new device asks which earlier device it is (same system: Windows, Android…; in use
+or removed; the same name is picked first). After *Reclaim* the new entry disappears and the app *is* the earlier device
+again, within seconds: same folders and settings, backups carry on in the same history, alerts and wake-ups as before.
+Folders the new device had joined in the meantime come along. If the earlier device was still installed somewhere, that
+installation can no longer sign in. Apps from before v0.1.10 keep working after a reclaim but go on showing the new name
+until they are updated.
 
 ### Presets and what each device ignores
 
@@ -836,11 +848,12 @@ app: *More details → Install anyway*. One APK covers Android 8.0 and later on 
 32-bit ARM (before v0.1.6) or a phone older than Android 8.0.
 
 - **Updates:** install the newer APK over the old one; your enrollment and folders stay. Android only accepts an update
-  signed like the installed app: the releases are signed with the project's key once it is set up; until then builds
-  are signed with a throw-away debug key, and moving between two differently signed builds needs an uninstall first
-  (then enroll the phone again and remove the old device in the web UI).
-- **Uninstalling** removes the app's keys and settings with it (Android deletes them); remove the device in the web UI
-  too. The synced files stay where they are.
+  signed like the installed app. Releases from v0.1.9 on are signed with the project's key; earlier ones had a
+  throw-away key each, so moving from one of those needs an uninstall first, once. Then enroll the phone again and use
+  [Reclaim…](#reinstalling-reclaiming-a-device) so it is the same device as before.
+- **Uninstalling** removes the app's keys and settings with it (Android deletes them). The synced files stay where they
+  are. Installing again later, enroll and then [reclaim](#reinstalling-reclaiming-a-device) the old device; if you are done
+  with the phone, remove the device in the web UI.
 - **http servers** (no TLS, e.g. on your LAN) work, as on the desktop; prefer https.
 
 To build it: `dotnet workload install android`, an Android SDK (`ANDROID_HOME`) and JDK 17, then
@@ -955,7 +968,8 @@ There is no App Store or TestFlight build yet (that needs a paid Apple developer
   your computer, on the same Wi-Fi). An app whose signature ran out does not open until it is refreshed; your enrollment and
   folders stay.
 - **Updates:** install the newer .ipa the same way, over the old one; enrollment and folders stay.
-- **Uninstalling** removes the app's data, its key and its Keychain items; remove the device in the web UI too. Files in
+- **Uninstalling** removes the app's data, its key and its Keychain items. Installing again later, enroll and then
+  [reclaim](#reinstalling-reclaiming-a-device) the old device; otherwise remove the device in the web UI. Files in
   *On My iPhone › ASync* go with the app (move them out first); picked folders stay where they are.
 - **http servers** (no TLS, e.g. on your LAN) work, as on the other apps; iOS asks once whether ASync may use the local
   network. Prefer https.

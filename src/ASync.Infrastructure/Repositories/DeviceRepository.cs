@@ -25,6 +25,21 @@ public class DeviceRepository(AppDbContext db) : IDeviceRepository
 
     public Task<bool> IsActiveAsync(Guid id) => db.Devices.AnyAsync(d => d.Id == id && d.RevokedAt == null);
 
+    public async Task ReclaimAsync(Device reclaimed, Device reinstall)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        // The reinstall's folders (joined or created from its app before the reclaim) become the reclaimed device's, unless
+        // it is in them already: then its own settings there win and the reinstall's are dropped.
+        await db.FolderDevices
+            .Where(m => m.DeviceId == reinstall.Id && !db.FolderDevices.Any(o => o.FolderId == m.FolderId && o.DeviceId == reclaimed.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.DeviceId, reclaimed.Id));
+        await db.FolderDevices.Where(m => m.DeviceId == reinstall.Id).ExecuteDeleteAsync();
+        await db.Folders.Where(f => f.CreatedByDeviceId == reinstall.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.CreatedByDeviceId, reclaimed.Id));
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
     // ── Enrollment codes ──────────────────────────────────────────────────────
     public async Task<EnrollmentToken> AddEnrollmentAsync(EnrollmentToken token)
     {
