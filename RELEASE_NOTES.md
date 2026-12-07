@@ -17,6 +17,11 @@
 - feat(web): **Browse…** on the Devices page looks through an online device's files (the folder picker without *Use this
   folder*).
 - docs: one folder per place on a device: a phone's internal storage and its SD card are two folders.
+- refactor(server): **server cleanup.** Unused routes are gone (bearer-token snapshot and plain-file downloads: files
+  download only through download links; `GET /api/purges/{id}`: deleting a folder answers with its job), and so are the
+  branches for older apps. Services are split by job (folders, lists phones report, download tickets), errors share one
+  `ServiceResult` with a kind, the periodic jobs share one scheduler base, `Program.cs` is a list of `Add*` groups, and
+  every setting has an options class in `Options/` and a line in `appsettings.Local.example.json` and README.
 
 ## v0.1.9 — 2026-12-07
 

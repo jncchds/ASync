@@ -57,7 +57,8 @@ src/
                           shared by the server and every client
   ASync.Storage/          remote back-ends: S3, WebDAV, SFTP, SMB + factory and connection test
   ASync.Infrastructure/   EF Core (AppDbContext, Migrations/), Repositories/
-  ASync.Api/              Controllers/, Auth/, Services/, HostedServices/, Program.cs; wwwroot/ = built SPA
+  ASync.Api/              Controllers/, Auth/, Services/, HostedServices/, Options/, Program.cs; wwwroot/ = built SPA
+                          (see "Server code layout" below)
   async-ui/               React 19 + Vite 8 + TS: axios api.ts, react-router 7, one index.css
   ASync.Tests/            xUnit, hand-written fakes
   ASync.Client.Core/      device side: identity/store (Secrets/: file, DPAPI, Keychain), device keys (IDeviceKeyStore,
@@ -108,6 +109,33 @@ scripts/
                           (its parts: smoke-ios-photos.sh, smoke-ios-collections.sh, smoke-ios-files.sh)
   test-backends-env.sh    ASYNC_TEST_* variables for the containers of docker-compose.test.yml
 ```
+
+### Server code layout
+
+- **Program.cs** reads top to bottom: configuration, the `secrets` command, then one `Add*` call per group
+  (`ServiceRegistration.cs`: `AddDatabase`, `AddCore`, `AddUsageAndHealth`, `AddPurges`, `AddPushAndAlerts`, `AddRealtime`,
+  `AddApi`; `Auth/AuthRegistration.AddAsyncAuth` with the JWT and OIDC events; `RateLimits.AddRateLimits`, one fixed-window
+  helper for its three policies), migrations, and the middleware. A new service goes into its group.
+- **Options/**: one class per config section, registered as singletons: `AlertOptions`, `SmtpOptions`, `UsageOptions`
+  (with `Quotas:WarnPercent`), `HealthOptions`, `UploadLimits`, `MaintenanceOptions`, `JwtOptions`. Services take these,
+  not `IConfiguration`. `appsettings.Local.example.json` lists every key the server reads, with its default.
+- **Services/** hold the logic; controllers stay thin. Folders are split by job: `FolderService` (create, edit, list,
+  delete), `FolderMembershipService` (devices joining and leaving, their settings and reports), `BackupRepositoryService`
+  (creating or adopting a repository, the server key, recovery keys), `FolderMaintenanceService` (prune and check, by
+  the server or claimed by a device) and the static `FolderMapper` (entity → DTO). `DeviceListService` serves the
+  lists phones report (albums, contact accounts, calendars) for `DeviceListsController` and the devices' own uploads.
+- **ServiceResult<T>** (`Services/ServiceResult.cs`): `Ok(value)` or `Fail(message, ErrorKind)` with `BadRequest`,
+  `NotFound`, `Conflict` or `Forbidden`; `ToActionResult(ok?)` turns it into the response (`{ message }` with the
+  matching status). Owner checks use `User.Owned(entity)` over `IUserOwned` (folders, devices, enrollment codes, alert
+  channels) and answer `ServiceResult.NotFound("folder")`, i.e. 404 "No such folder.".
+- **Downloads:** `DownloadTickets<T>` (Data Protection, 5 minutes, purpose `ASync.Download.{T}.v1`) and the abstract
+  `FolderFilesController` (owner check, link, streaming with a safe file name) are shared by the snapshot and plain-file
+  browsers. Files are only downloaded through links; there are no bearer-token download routes.
+- **HostedServices/**: the periodic ones derive from `ScheduledService` (a first delay, then every `Every`, each pass in
+  a fresh scope; a failure is logged and the loop goes on; `Enabled`/`Off` for switching it off): `AlertScheduler`,
+  `MaintenanceScheduler`, `StorageHealthScheduler`, `CleanupScheduler` (hourly clean-up of expired codes, upload sessions
+  and old change-log entries) and `FolderBackendSweeper`. `PurgeWorker`, `UsageScanner` and `PushDispatcher` wait for
+  their signal instead (`PurgeSignal`, `UsageScanSignal`, `PushQueue`: they carry different state, so they stay separate).
 
 ## Data model
 
@@ -346,7 +374,7 @@ code lives in `Services/DeviceProvisioningService.cs` (API: `DevicesController` 
      lasts until it expires (up to 15 minutes; `OnTokenValidated` checks the device, not the key).
    - The web UI hides folded reinstalls from "Removed devices" (`DeviceDto.ReplacedById`).
 - `PublicUrl` (env) sets the address put in QR codes and links. Without it the request host is used.
-- `CleanupService` (hourly) deletes sessions and codes that expired more than 7 days ago.
+- `CleanupScheduler` (hourly) deletes sessions and codes that expired more than 7 days ago.
 - Challenges live in `IMemoryCache`. Running several server replicas would need a shared cache.
 
 Planned: certificate pinning (`fp=` in the pair URI) for self-signed servers; the push target is registered
@@ -832,7 +860,7 @@ client `GatewayChangeFeed`, `FolderSyncer.ScanRemoteChangedAsync`):
   insert and committed a moment later, so concurrent writes can become visible out of order: the `cursor` a device keeps stays
   behind entries younger than 10 s (`FolderChangeLog.Settle`), which it reads again next time, so one that committed late is never
   skipped. A cursor older than the trimmed part, or newer than the log (a restored database), answers `trimmed`.
-- **Kept:** 30 days and at most 100,000 entries per folder, trimmed hourly by `CleanupService` in one SQL statement that also sets
+- **Kept:** 30 days and at most 100,000 entries per folder, trimmed hourly by `CleanupScheduler` in one SQL statement that also sets
   `Folder.ChangesTrimmedThrough` (the highest sequence removed).
 - **The device** keeps its cursor in `SyncState.RemoteCursor` (with the excludes it was taken under, `RemoteExcludes`). A run with a
   usable cursor takes every path the state knows as the storage had it after the last sync and stats only the logged paths (a
@@ -926,7 +954,7 @@ real latency, where it hides the round trip of every part.
   move is unchanged, so the commit stays atomic. The run's message says how much was continued
   (`continued 1 upload(s): N bytes were already on the server, M sent`); `async-cli sync --progress` prints a line
   per stored part.
-- **Clean-up:** `CleanupService` (hourly) aborts sessions without a new part for `Uploads__AbandonAfterHours`
+- **Clean-up:** `CleanupScheduler` (hourly) aborts sessions without a new part for `Uploads__AbandonAfterHours`
   (24) on the back-end (staging file removed, S3 upload aborted) and deletes them; deleting the folder or device
   deletes them with it, and a purge also aborts every S3 multipart upload under the folder's root.
   `PlainStore.CleanUpAsync` keeps removing abandoned `.async/incoming` files and, when run on a back-end itself,
@@ -987,7 +1015,7 @@ Gap item 4. Code: `Services/PurgeService.cs`, `Services/AccountDeletionService.c
      mid-way leaves the job `Running`; the worker resumes it (deleting is idempotent, counts add up).
 - **Why a background job:** a large repository on S3 or SFTP can take many minutes. An HTTP request would time
   out in a proxy and leave the person not knowing what happened; the job has a status the Folders page polls
-  (`GET /api/purges`, `GET /api/purges/{id}`: the requester's jobs, finished ones for a week) and survives
+  (`GET /api/purges`: the requester's jobs, finished ones for a week; deleting a folder answers 202 with its job) and survives
   restarts.
 - **Roots never overlap — checked physically.** Folder roots on one back-end row never overlap (creation rule),
   but two back-end rows can point at the same place (two Local back-ends `/data` and `/data/a`, two S3 entries
@@ -1135,19 +1163,18 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
 **Snapshot browsing** (`SnapshotsController`, `SnapshotService` + `SnapshotBrowser` in
 `src/ASync.Api/Services/SnapshotService.cs`):
 - **Which folders:** only Transport-encrypted Backup folders, which the server opens with
-  `FolderService.ServerKey`.
+  `BackupRepositoryService.ServerKey`.
   - End-to-end folders answer 409 with a message pointing to `async-cli snapshots` and `async-cli restore`.
   - Mirror and TwoWay folders answer 400.
   - Owner only: anyone else gets 404, and a device token gets 403 (`Roles.Users`).
 - **Endpoints** under `/api/folders/{id}/snapshots`:
   - `GET` lists snapshots, newest first, with the device's name.
   - `GET {sid}/tree?path=` returns one directory: directories first, then files, sorted by name.
-  - `GET {sid}/file?path=` streams a file with `Content-Length`.
-  - `GET {sid}/zip?path=` streams a directory as a ZIP. Empty directories become entries and symlinks are left
-    out.
-  - `POST {sid}/download-link` returns `/api/snapshot-downloads?t=<ticket>`.
+  - `POST {sid}/download-link {path, zip, merge}` returns `/api/snapshot-downloads?t=<ticket>`, which streams a file
+    with `Content-Length`, a directory as a ZIP (empty directories become entries, symlinks are left out), or a merged
+    contacts/calendar file. There are no bearer-token download routes.
 - **Download links:**
-  - The ticket is a Data Protection time-limited payload (purpose `ASync.SnapshotDownload.v1`, 5 minutes)
+  - The ticket is a Data Protection time-limited payload (`DownloadTickets<T>`, purpose `ASync.Download.SnapshotDownloadTicket.v1`, 5 minutes)
     naming the user, folder, snapshot, path and kind.
   - The UI downloads through these links, so the browser streams to disk instead of buffering a blob. The
     download endpoint is anonymous: the ticket is the authorization, and the folder's owner is checked again.
@@ -1474,7 +1501,7 @@ Gap item 5. Code: `PlainFilesController`, `Services/PlainFileService.cs` (`Plain
     the minute of deletion, with totals.
   - `POST download-link {source: Current|Version|Trash, path, stamp?, zip}` → `/api/file-downloads?t=<ticket>`
     (Data Protection purpose `ASync.PlainDownload.v1`, 5 minutes, names user, folder, source, path, stamp and
-    kind; the anonymous endpoint checks the owner again). `GET download?…` does the same with a bearer token.
+    kind; the anonymous endpoint checks the owner again). There is no bearer-token download route.
     ZIPs are of current directories only and hold files only (the plain layout syncs no empty directories).
   - `POST restore {items: [{source: Version|Trash, path, stamp}], onConflict: Refuse|Rename|Replace}`.
   - `DELETE trash?confirm=true` empties the trash (400 without `confirm`).
@@ -3093,7 +3120,7 @@ Asked for: "back up photos and videos, choosing all photos or specific albums fr
 folder of `Kind = Photos`, each device in it with a media selection instead of a local path, originals as they are with a JSON
 sidecar each, a stable readable tree, iOS (PhotoKit, task 23: "iOS photos" below) without server or format changes. Code: `ASync.Contracts/Media.cs`,
 `ASync.Client.Core/Media/` (`MediaLibrary.cs`, `MediaLayout.cs`, `MediaTree.cs`, `MediaRestorer.cs`), the Android head's
-`AndroidMedia.cs`, `ASync.Api/Services/DeviceMediaService.cs`, `Controllers/MediaController.cs`, the web UI's
+`AndroidMedia.cs`, `ASync.Api/Services/DeviceListService.cs`, `Controllers/DeviceListsController.cs`, the web UI's
 `components/MediaSelectionFields.tsx`, the app's `PhotosViewModel` / `Views/PhotosView.axaml`.
 
 **Model** (migration `PhotosMediaSelection`; see "Data model"):
@@ -3334,8 +3361,8 @@ counts; a second run reading no unchanged original but seeing a favourite in the
 second album and a rename storing almost nothing; a deleted photo kept in the older snapshot; no permission stopping the run with
 the reason and nothing written, partial access backing up what it sees, an emptied selection refused without an empty snapshot; the tree read-only; restoring a wiped library, skipping by id
 and then by content, the relative path, album, favourite and date taken, a different photo of the same size not skipped, a copy in
-another album not counting), `DeviceMediaServiceTests` (an asleep phone woken and asked and its list kept; not woken or a refused wake
-→ the last list; a slow, failing or refusing answer, an older app, someone else), `ApiPhotosTests` (PostgreSQL: the selection
+another album not counting), `DeviceListServiceTests` (an asleep phone woken and asked and its list kept; not woken or a refused wake
+→ the last list; a slow, failing or refusing answer, someone else), `ApiPhotosTests` (PostgreSQL: the selection
 instead of a path, a computer refused, no albums refused, a selection kept by an edit without one, the phone's own change and report
 counts, a phone creating and joining Photos folders with a selection; albums offline and never reported, reported by the phone, live
 over a real hub client with partial access explained, browsing turned off → the last list; owner only, people and devices apart, a
@@ -3359,7 +3386,7 @@ import". Agreed with the person: the model fits iOS (Contacts framework, EventKi
 is behind interfaces with fakes for tests. Code: `ASync.Contracts/Collections.cs`, `ASync.Client.Core/Collections/` (`Contacts.cs`,
 `Calendars.cs`: the platform-neutral models and `IContactsSource` / `ICalendarSource`; `VCard.cs`, `ICalendar.cs`: the writers and
 readers; `CollectionLayout.cs`; `CollectionTree.cs`; `CollectionRestorer.cs`), the Android head's `AndroidCollections.cs`,
-`ASync.Api/Services/DeviceCollectionsService.cs`, `Controllers/CollectionsController.cs`, `SnapshotService.cs`'s `CollectionMerge`, the
+`ASync.Api/Services/DeviceListService.cs`, `Controllers/DeviceListsController.cs`, `SnapshotService.cs`'s `CollectionMerge`, the
 web UI's `components/CollectionSelectionFields.tsx`, the app's `CollectionsViewModel` / `Views/CollectionsView.axaml`.
 
 **Model** (migration `ContactsCalendarsCollections`; see "Data model"):
@@ -3487,7 +3514,7 @@ Not restored: group memberships (the CATEGORIES stay in the file), the starred f
 agent runs it; `AgentStatusDto.CollectionRestore` (a `MediaRestoreDto`) is shown on the card with a bar.
 - `async-cli restore` writes the tree as it is: plain `.vcf` / `.ics` files any address book or calendar imports, plus the JSON. The
   web snapshot browser lists and downloads them, and **downloads an account as one .vcf, a calendar as one .ics** (done:
-  `GET /api/folders/{id}/snapshots/{sid}/merged?path=<dir>`, also through a download link with `merge: true`; `CollectionMerge`: the
+  a download link with `merge: true`; `CollectionMerge`: the
   cards one after the other, or one VCALENDAR with each zone once, every VEVENT, and `X-WR-CALNAME` from calendar.json).
 
 **App** (`CollectionsViewModel`, `ShellViewModel.CollectionsDialog`): first, while ASync may not read them, why it asks and what it reads
@@ -4056,7 +4083,7 @@ Open questions:
 - **Tests:** `JwtKeyService.InitializeAsync` with `Jwt:SigningKey` configured never touches the database, so
   tests pass `null!` for the context.
 - **Enums** serialize as strings in controllers and in SignalR (`JsonStringEnumConverter` is registered for
-  both in `Program.cs`); keep the two in step.
+  both in `ServiceRegistration.cs`); keep the two in step.
 - **Storage settings JSON:** each derived record's `Type` override needs its own `[JsonIgnore]`, or it
   clashes with the `type` discriminator. Controllers set `AllowOutOfOrderMetadataProperties`.
 - **Engine JSON** goes through the source-generated `EngineJson` context, so it works with trimming and AOT
