@@ -63,7 +63,7 @@ export default function AddDeviceDialog({ devices, enrollments, onChanged, onClo
 
   if (created)
     return (
-      <Dialog title="Add device" wide onSubmit={onClose} onClose={onClose} actions={<button type="submit">Done</button>}>
+      <Dialog title="Add device" wide onSubmit={onClose} onClose={onClose} cancelLabel={null} actions={<button type="submit">Done</button>}>
         <div className="pairing">
           <div className="qr">
             <Suspense fallback={<div className="qr-placeholder" />}>

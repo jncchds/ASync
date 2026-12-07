@@ -45,7 +45,7 @@ export default function SnapshotBrowser({ folder, refresh }: Props) {
     <div className="panel">
       <ErrorMessage error={error || opening.error || downloads.error} />
 
-      {snapshots === null ? <Loading /> : snapshots.length === 0 ? (
+      {snapshots === null ? (!error && <Loading />) : snapshots.length === 0 ? (
         <Empty>No snapshots yet. They appear after a device's first backup of this folder.</Empty>
       ) : (
         <div className="snapshot-browser">

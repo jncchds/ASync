@@ -183,7 +183,7 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
           )}
         </label>}
         {folder.mode === 'Mirror' && (
-          <label>
+          <label className="full">
             Direction
             <select value={direction} onChange={e => setDirection(e.target.value as MirrorDirection)}>
               <option value="Upload">Upload: this device is the original</option>

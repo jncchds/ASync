@@ -57,7 +57,7 @@ export default function RecoveryKeyDialog({ folder, shown, onClose }: Props) {
   if (key)
     return (
       <Dialog title={`Recovery key: ${folder.name}`} wide onSubmit={() => void close()} onClose={() => void close()}
-        actions={<button type="submit">Done</button>}
+        cancelLabel={null} actions={<button type="submit">Done</button>}
         extra={<button type="button" className="secondary" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</button>}>
         <p className="hint">
           Store this key somewhere safe, away from this server (a password manager, or printed). <strong>It is shown only now.</strong>{' '}

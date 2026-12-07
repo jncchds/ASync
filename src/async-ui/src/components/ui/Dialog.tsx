@@ -12,8 +12,8 @@ interface DialogProps {
   actions?: ReactNode
   /** A button at the left of the footer (a connection test). */
   extra?: ReactNode
-  /** Cancel's label when there are actions ("Done" once a recovery key is shown). */
-  cancelLabel?: string
+  /** Cancel's label when there are actions; null leaves it out (a dialog whose only way out is its action, such as Done). */
+  cancelLabel?: string | null
   onSubmit?: () => void
   onClose: () => void
 }
@@ -41,7 +41,7 @@ export function Dialog({ title, sub, wide, children, actions, extra, cancelLabel
         {children}
         <div className="dialog-actions">
           {extra && <span className="left">{extra}</span>}
-          <button type="button" className="secondary" onClick={onClose}>{actions ? cancelLabel : 'Close'}</button>
+          {cancelLabel !== null && <button type="button" className="secondary" onClick={onClose}>{actions ? cancelLabel : 'Close'}</button>}
           {actions}
         </div>
       </form>
