@@ -363,9 +363,10 @@ public sealed record FolderStatusDto
 
 /// <summary>
 /// A run's progress. Totals are known for Mirror/TwoWay after the plan is made (files to transfer or delete, bytes to
-/// transfer); a backup does not count its folder first, so its totals stay empty.
+/// transfer); a backup does not count its folder first, so its totals stay empty. <paramref name="Step"/>: what the run is doing
+/// now, in words ("Listing the storage (no sync state yet): 1,500 entries so far"); null from an older agent.
 /// </summary>
-public sealed record ProgressDto(int Files, int? TotalFiles, long Bytes, long? TotalBytes, string? CurrentFile);
+public sealed record ProgressDto(int Files, int? TotalFiles, long Bytes, long? TotalBytes, string? CurrentFile, string? Step = null);
 
 /// <summary>A run's result. <paramref name="Conflicts"/>: conflict copies the run made (TwoWay).</summary>
 /// <summary>A run's outcome. <paramref name="Deferred"/>: it did not run (conditions, or stopped) and runs again when next due.</summary>

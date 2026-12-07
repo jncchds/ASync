@@ -688,6 +688,14 @@ control channel"):
   syncer only writes plain fields (`Volatile`/`Interlocked`, no locks, events or allocations per update), and
   readers take snapshots: the control channel twice a second while somebody subscribes. Without a progress object
   the download path is the old `CopyToAsync`.
+  A run also names its **step** (`RunProgress.Step`, with a `Detail` that updates): starting, the folder's lease,
+  checking N changed local paths or scanning the local folder (why in full; a live file count), reading the
+  storage's change log, looking at N remote changes or listing the storage (why in full; a live entry count),
+  comparing the two sides, applying N changes (the detail is the current file's verb: uploading, downloading, …),
+  cleaning up versions and trash, reporting to the server; a backup: opening the repository, reading the
+  snapshots, backing up, the retention policy. Steps are few per run, not one per file: each one's start and
+  duration go to the agent's log at Information (`"Docs": Listing the storage (no sync state yet) (3,000 files)
+  took 41.2 s`), and the snapshot carries `step` (`"<step>: <detail>"`) to the apps and `async-cli`.
 
 **Device identity on the CLI** (`FileClientStore`): stored in `ASYNC_CONFIG_DIR`, or by default
 `~/.config/async`, as files only the user can read:
@@ -1622,7 +1630,7 @@ runs two agents of one user.
   - `hello`: protocol and agent version, pid, mode, config directory (sent by `ControlClient` on connect);
   - `status`: state (NotEnrolled, Connecting, Connected, Reconnecting, Offline, Revoked, Stopping), device, problem, and
     per folder its settings, activity (Idle, Syncing, BackingUp, Maintenance, Paused), whether an E2E folder is
-    locked here, progress `{files, totalFiles, bytes, totalBytes, currentFile}`, last result (with `conflicts`, the
+    locked here, progress `{files, totalFiles, bytes, totalBytes, currentFile, step}`, last result (with `conflicts`, the
     conflict copies the run made) and next run, and `alerts`: the open Overdue/Failing/CheckFailed/PruneFailed incidents
     of the folder on this device, which the agent reads from `GET /api/sync/folders/alerts` on start and every 5 minutes;
   - `sync` (a folder or all): waits for runs that start after the request and returns their results;

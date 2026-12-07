@@ -223,6 +223,41 @@ public class RunProgressTests : IDisposable
     }
 
     [Fact]
+    public async Task ASync_SaysEachStep_AndLogsHowLongEachTook()
+    {
+        _local.File("a.txt", Encoding.UTF8.GetBytes("hello"));
+        var log = new List<string>();
+        var progress = new RunProgress { Log = log.Add };
+        await new FolderSyncer(new LocalBackend(_storage.Path), _local.Path, _state.Path,
+            new SyncOptions { Mode = SyncMode.TwoWay, DeviceName = "A" }) { Progress = progress }.RunAsync();
+        Assert.Equal("Cleaning up old versions and trash", progress.Snapshot().Step);
+        progress.Finish();
+
+        var started = log.Where(l => l.EndsWith('…')).ToArray();
+        Assert.Equal(
+        [
+            "Scanning the local folder (no change tracking)…", "Listing the storage (no change log)…", "Comparing the two sides…",
+            "Applying 1 change (5 B)…", "Cleaning up old versions and trash…",
+        ], started);
+        Assert.Contains(log, l => l.StartsWith("Scanning the local folder (no change tracking) (1 file) took ", StringComparison.Ordinal));
+        Assert.Contains(log, l => l.StartsWith("Applying 1 change (5 B) (uploading) took ", StringComparison.Ordinal));
+        Assert.Equal(started.Length * 2, log.Count); // every step ends with how long it took
+    }
+
+    [Fact]
+    public void Step_ShowsItsDetail_AndStartsWithout()
+    {
+        var p = new RunProgress();
+        p.Step("Listing the storage");
+        p.Detail("500 entries so far");
+        Assert.Equal("Listing the storage: 500 entries so far", p.Snapshot().Step);
+        p.Step("Comparing the two sides");
+        Assert.Equal("Comparing the two sides", p.Snapshot().Step);
+        p.Finish();
+        p.Finish(); // a second Finish logs nothing more
+    }
+
+    [Fact]
     public void Snapshot_AddsTheCurrentFilesBytes()
     {
         var p = new RunProgress();

@@ -175,6 +175,7 @@ public sealed class FolderSyncer
                 bytes += BytesOf(action, l, r);
             }
             progress.SetTotals(count, bytes);
+            progress.Step(count == 0 ? "Finishing (nothing to transfer)" : $"Applying {Count(count, "change")} ({ASync.Engine.Maintenance.ByteSize.Format(bytes)})");
         }
         return await ExecutePlanAsync(plan, local, remote, result, ct);
     }
@@ -205,12 +206,15 @@ public sealed class FolderSyncer
         Dictionary<string, LocalFile> local;
         if (full is null)
         {
+            Progress?.Step($"Checking {Count(changes!.Count, "changed local path")}");
             local = ScanChanged(changes!, result, unknown);
             result.Scan = $"{changes!.Count} changed path{(changes.Count == 1 ? "" : "s")}";
         }
         else
         {
+            Progress?.Step($"Scanning the local folder ({full})");
             local = ScanLocal();
+            Progress?.Detail(Count(local.Count, "file"));
             result.Scan = $"full scan ({full})";
         }
         // The remote side (task 26): the server's change log since the cursor, or a full listing.
@@ -220,6 +224,7 @@ public sealed class FolderSyncer
         if (_options.RemoteFeed is { } source)
         {
             var usable = remoteFull is null && hadState && _state.RemoteCursor is not null && _state.RemoteExcludes == excludesKey;
+            Progress?.Step("Reading the storage's change log");
             feed = await source.ReadAsync(usable ? _state.RemoteCursor : null, ct);
             remoteFull ??= !hadState ? "no sync state yet"
                 : _state.RemoteCursor is not null && _state.RemoteExcludes != excludesKey ? "the excludes changed"
@@ -231,20 +236,28 @@ public sealed class FolderSyncer
         {
             var changed = new HashSet<string>(feed!.Paths!, StringComparer.Ordinal);
             changed.UnionWith(_state.RemoteRetry);
+            Progress?.Step($"Looking at {Count(changed.Count, "remote change")}");
             remote = await ScanRemoteChangedAsync(changed, ct);
             result.RemoteScan = $"{changed.Count} remote change{(changed.Count == 1 ? "" : "s")}";
         }
         else
         {
             remote = new Dictionary<string, RemoteFile>(StringComparer.Ordinal);
+            Progress?.Step($"Listing the storage ({remoteFull})");
+            var listed = 0;
             await foreach (var e in _remote.ListFilesAsync(ct))
+            {
+                if (++listed % 500 == 0) Progress?.Detail($"{listed:N0} entries so far");
                 if (!e.IsDirectory && !_excludes.Matches(e.Path))
                     remote[e.Path] = new RemoteFile(e.Size, e.LastModified?.ToUnixTimeMilliseconds() ?? 0);
+            }
+            Progress?.Detail(Count(remote.Count, "file"));
             result.RemoteScan = $"full listing ({remoteFull})";
         }
         _remoteCursor = feed?.Cursor;
         _remoteExcludes = excludesKey;
 
+        Progress?.Step("Comparing the two sides");
         var plan = new List<(string Path, Action Action)>();
         foreach (var path in local.Keys.Union(remote.Keys).Union(_state.Files.Keys).Distinct().Order(StringComparer.Ordinal))
         {
@@ -289,7 +302,11 @@ public sealed class FolderSyncer
                 continue;
             }
             var counted = Progress is not null && action is not (Action.None or Action.Forget);
-            if (counted) Progress!.StartFile(path);
+            if (counted)
+            {
+                Progress!.StartFile(path);
+                Progress.Detail(Verb(action));
+            }
             try
             {
                 await ExecuteAsync(path, action, l, r, result, ct);
@@ -329,6 +346,20 @@ public sealed class FolderSyncer
         if (cursorMoved && !dirty) _state.SaveCursor(_statePath); // a few bytes, not the whole state
         return result;
     }
+
+    private static string Count(int n, string noun) => $"{n:N0} {noun}{(n == 1 ? "" : "s")}";
+
+    /// <summary>What an action does to its file, for the progress line.</summary>
+    private static string Verb(Action action) => action switch
+    {
+        Action.Upload => "uploading",
+        Action.Download => "downloading",
+        Action.DeleteLocal => "moving to the local trash",
+        Action.DeleteRemote => "deleting on the storage",
+        Action.Conflict => "keeping both versions of a conflict",
+        Action.Compare => "comparing contents",
+        _ => action.ToString().ToLowerInvariant(),
+    };
 
     private long? _remoteCursor;
     private string? _remoteExcludes;
@@ -624,6 +655,7 @@ public sealed class FolderSyncer
     private async Task CleanUpIfDueAsync(CancellationToken ct)
     {
         if (_state.LastCleanUp is { } last && DateTimeOffset.UtcNow - last < TimeSpan.FromDays(1)) return;
+        Progress?.Step("Cleaning up old versions and trash");
         await _remote.CleanUpAsync(TimeSpan.FromDays(_options.VersionsKeepDays), TimeSpan.FromDays(_options.TrashKeepDays), ct: ct);
         const string localTrash = $"{LocalMeta}/trash";
         if (_tree.Stat(localTrash) is { IsDirectory: true })
@@ -666,7 +698,10 @@ public sealed class FolderSyncer
                 switch (entry.Kind)
                 {
                     case LocalEntryKind.Directory: pending.Push(relative); break;
-                    case LocalEntryKind.File: files[relative] = new LocalFile(entry.Size, entry.Modified); break;
+                    case LocalEntryKind.File:
+                        files[relative] = new LocalFile(entry.Size, entry.Modified);
+                        if (files.Count % 500 == 0) Progress?.Detail($"{files.Count:N0} files so far");
+                        break;
                     // symlinks are not synced
                 }
             }

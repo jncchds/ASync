@@ -1014,6 +1014,13 @@ async-cli service uninstall   # stops and removes it (the identity and your fold
 - **macOS:** `--system` (with sudo) installs a LaunchDaemon in `/Library/LaunchDaemons` running as `--run-as`.
 - The log level is Information; `--verbose` at install time, or `ASYNC_LOG_LEVEL=Debug` in the service's
   environment, gives more. `--log-file <path>` adds a rolling log file anywhere.
+- **What a run is doing.** While a folder syncs, its card in the app (and `async-cli service status`) says which
+  step it is on, with a live count: *Scanning the local folder (no sync state yet): 12,000 files so far*, *Listing
+  the storage: 3,500 entries so far*, *Comparing the two sides*, *Applying 40 changes (1.2 GB): uploading*. The
+  first run of a folder scans it and lists the storage in full, which takes a while for a large one. The log
+  has a line when each step starts and one with how long it took, e.g.
+  `"Docs": Listing the storage (no sync state yet) (3,000 files) took 41.2 s`, so a run that seems stuck shows
+  where it is.
 - The service runs the same program you installed it from, with the same `--config`. After an update, run
   `service install` again; it restarts the service on the new version.
 

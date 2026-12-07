@@ -1,5 +1,12 @@
 # Release notes
 
+## v0.1.8 — 2026-12-07
+
+- feat: **what a run is doing.** A sync or backup names its current step with a live count (scanning the local folder,
+  listing the storage, comparing, applying N changes: uploading/downloading, cleaning up, reporting) on the folder's card
+  in the apps and in `async-cli service status`, instead of a bare progress bar and "Starting…". The agent's log gets a
+  line when each step starts and one with how long it took.
+
 ## v0.1.7 — 2026-12-03
 
 - fix(app): a folder preset joins its path with the separator of the device's system, not of the machine running the code

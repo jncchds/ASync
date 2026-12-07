@@ -653,7 +653,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
                 WorkerActivity.Maintenance => FolderActivity.Maintenance,
                 _ => FolderActivity.Idle,
             },
-            Progress = s.Progress is { } p ? new ProgressDto(p.Files, p.TotalFiles, p.Bytes, p.TotalBytes, p.CurrentFile) : null,
+            Progress = s.Progress is { } p ? new ProgressDto(p.Files, p.TotalFiles, p.Bytes, p.TotalBytes, p.CurrentFile, p.Step) : null,
             LastResult = s.LastResult is { } r ? Map(r, s.LastRunAt ?? DateTimeOffset.UtcNow) : null,
             NextRunAt = s.NextRunAt,
             Alerts = _alerts.GetValueOrDefault(f.FolderId),

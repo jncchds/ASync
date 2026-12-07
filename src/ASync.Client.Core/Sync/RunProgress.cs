@@ -3,7 +3,7 @@ using ASync.Engine.Backup;
 namespace ASync.Client.Core.Sync;
 
 /// <summary>A point-in-time copy of a <see cref="RunProgress"/>.</summary>
-public sealed record ProgressSnapshot(int Files, int? TotalFiles, long Bytes, long? TotalBytes, string? CurrentFile);
+public sealed record ProgressSnapshot(int Files, int? TotalFiles, long Bytes, long? TotalBytes, string? CurrentFile, string? Step = null);
 
 /// <summary>
 /// How far a running sync or backup is. The syncer only writes plain fields (no events, no locks, no allocation per
@@ -19,6 +19,46 @@ public sealed class RunProgress : IProgress<BackupProgress>
     private long _currentBytes;   // within the current file
     private long _totalBytes = -1;
     private string? _current;
+    private string? _step;
+    private string? _detail;
+    private readonly System.Diagnostics.Stopwatch _stepTime = new();
+
+    /// <summary>
+    /// Told each step as it starts and, at the next step or <see cref="Finish"/>, how long the previous one took (the agent's log:
+    /// what a run is doing, and where its time goes). Called on the syncer's thread.
+    /// </summary>
+    public Action<string>? Log { get; init; }
+
+    /// <summary>
+    /// What the run is doing now, in words ("Listing the storage"); replaces the step before. Steps are few per run (not one per
+    /// file), so each is logged.
+    /// </summary>
+    public void Step(string step)
+    {
+        EndStep();
+        Volatile.Write(ref _detail, null);
+        Volatile.Write(ref _step, step);
+        _stepTime.Restart();
+        Log?.Invoke($"{step}…");
+    }
+
+    /// <summary>How far the current step is ("12,345 files"), or what it does to the current file; shown, not logged.</summary>
+    public void Detail(string? detail) => Volatile.Write(ref _detail, detail);
+
+    /// <summary>The run is over: logs how long its last step took.</summary>
+    public void Finish() => EndStep();
+
+    private void EndStep()
+    {
+        if (Volatile.Read(ref _step) is not { } previous || !_stepTime.IsRunning) return;
+        _stepTime.Stop();
+        var detail = Volatile.Read(ref _detail);
+        Log?.Invoke($"{previous}{(detail is null ? "" : $" ({detail})")} took {Took(_stepTime.Elapsed)}");
+    }
+
+    internal static string Took(TimeSpan t) => t.TotalSeconds < 1 ? $"{t.TotalMilliseconds:0} ms"
+        : t.TotalMinutes < 1 ? $"{t.TotalSeconds:0.0} s"
+        : $"{(int)t.TotalMinutes} min {t.Seconds} s";
 
     /// <summary>Files handled so far (transferred, deleted, or for a backup: read).</summary>
     public int Files => Volatile.Read(ref _files);
@@ -58,6 +98,7 @@ public sealed class RunProgress : IProgress<BackupProgress>
         var totalFiles = Volatile.Read(ref _totalFiles);
         var totalBytes = Volatile.Read(ref _totalBytes);
         return new ProgressSnapshot(Files, totalFiles < 0 ? null : totalFiles, Volatile.Read(ref _bytesDone) + Volatile.Read(ref _currentBytes),
-            totalBytes < 0 ? null : totalBytes, Volatile.Read(ref _current));
+            totalBytes < 0 ? null : totalBytes, Volatile.Read(ref _current),
+            Volatile.Read(ref _step) is { } step ? Volatile.Read(ref _detail) is { } detail ? $"{step}: {detail}" : step : null);
     }
 }
