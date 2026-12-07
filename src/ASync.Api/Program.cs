@@ -56,6 +56,7 @@ builder.Services.AddSingleton<FolderBackendCache>();
 builder.Services.AddHostedService<FolderBackendSweeper>();
 builder.Services.AddSingleton<SnapshotService>();
 builder.Services.AddSingleton<PlainFileService>();
+builder.Services.AddSingleton(typeof(DownloadTickets<>));
 builder.Services.AddSingleton<UploadLimits>();
 builder.Services.AddScoped<IUploadSessionRepository, UploadSessionRepository>();
 builder.Services.AddScoped<IFolderChangeRepository, FolderChangeRepository>();

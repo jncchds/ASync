@@ -53,7 +53,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         _backend = (await _services.GetRequiredService<StorageBackendService>()
             .CreateAsync(Alice, isAdmin: true, new SaveStorageBackendRequest("disk", new LocalStorageSettings(_store.Path)))).Value!;
         _cache = new FolderBackendCache(_services.GetRequiredService<IServiceScopeFactory>(), _clock);
-        _snapshots = new SnapshotService(_cache, _dataProtection, _clock);
+        _snapshots = new SnapshotService(_cache, _clock);
         _claims = new MaintenanceClaims(_clock);
         _folderService = new FolderService(_folders, backends, new FakeDeviceRepository(users), _cache, _dataProtection, _notifier, _clock, _claims,
             NullLogger<FolderService>.Instance);
