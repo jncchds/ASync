@@ -23,6 +23,7 @@ on:
       - 'src/ASync.App.iOS.FileProvider/**'
       - '.github/workflows/ios.yml'
       - 'scripts/*ios*.sh'
+      - 'scripts/lib/*.sh'
   workflow_dispatch:
 
 concurrency:
@@ -59,7 +60,7 @@ jobs:
               echo "A new main: running."
             else
               changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --paginate --jq '.files[].filename')
-              relevant=$(printf '%s\n' "$changed" | grep -E '^(src/ASync\.App\.iOS(\.FileProvider)?/|scripts/[^/]*ios[^/]*\.sh$|\.github/workflows/ios\.yml$|Directory\.(Packages|Build)\.props$)' || true)
+              relevant=$(printf '%s\n' "$changed" | grep -E '^(src/ASync\.App\.iOS(\.FileProvider)?/|scripts/([^/]*ios[^/]*|lib/[^/]*)\.sh$|\.github/workflows/ios\.yml$|Directory\.(Packages|Build)\.props$)' || true)
               if [ -z "$relevant" ]; then
                 mac=false
                 echo "Nothing of the iOS head or its build changed: no Mac (the check job compiles the head and runs its tests)."

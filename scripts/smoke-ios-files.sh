@@ -13,7 +13,6 @@
 # shellcheck shell=bash disable=SC2015,SC2154
 
 section "the Files app location (File Provider, task 25)"
-note() { printf '  \033[33m·\033[0m %s\n' "$1"; }
 fps() { ctl fp-state; }
 fp_has() { fps | jq -e "$1" >/dev/null; }
 fp_ls_has() { ctl "fp-ls $1" | jq -e --arg n "$2" 'type == "array" and any(.name == $n)' >/dev/null; }

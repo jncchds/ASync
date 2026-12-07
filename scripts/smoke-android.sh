@@ -66,6 +66,7 @@
 # shellcheck disable=SC2015
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/smoke-common.sh
 
 port="${ASYNC_SMOKE_PORT:-5193}"
 project=async-android-smoke
@@ -80,11 +81,6 @@ shots="${SCREENSHOTS:-}"
 [[ -n "$shots" ]] && shots="$(cd "$shots" && pwd)"
 export ASYNC_PORT="$port"
 
-failures=0
-pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }
-section() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
-need() { command -v "$1" >/dev/null || { echo "error: $1 not found" >&2; exit 2; }; }
 for t in adb docker jq curl python3; do need "$t"; done
 
 ntfy_port="${ASYNC_SMOKE_NTFY_PORT:-8093}"
@@ -107,23 +103,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-api() {
-  # The admin's access token lasts 15 minutes and the run is longer: sign in again every 10.
-  if [[ -n "${token:-}" && $((SECONDS - ${token_at:-0})) -gt 600 ]]; then
-    token=$(curl -fsS -X POST "$server/api/auth/login" -H "Content-Type: application/json" \
-      --data '{"username":"admin","password":"smoke-password-1"}' | jq -r .accessToken)
-    token_at=$SECONDS
-  fi
-  local args=(-fsS -X "$1" "$server$2" -H "Content-Type: application/json")
-  [[ -n "${token:-}" ]] && args+=(-H "Authorization: Bearer $token")
-  [[ -n "${3:-}" ]] && args+=(--data "$3")
-  curl "${args[@]}"
-}
-wait_for() {
-  local seconds="$1"; shift
-  for _ in $(seq 1 $((seconds * 2))); do "$@" >/dev/null 2>&1 && return 0; sleep 0.5; done
-  return 1
-}
 
 # ctl COMMAND: one automation command (an ordered broadcast); prints the app's answer.
 ctl() {
@@ -133,11 +112,6 @@ ctl() {
   out="${out#*data=\"}"
   printf '%s\n' "${out%\"}"
 }
-state() { ctl state; }
-has() { state | jq -e "$1" >/dev/null; }
-wait_state() { wait_for "${2:-30}" has "$1"; }
-folder_json() { state | jq -c --arg n "$1" '.folders[] | select(.name == $n)'; }
-server_has() { api GET "/api/folders/$1/files" | jq -e --arg n "$2" '.entries | any(.name == $n)'; }
 on_phone() { adb shell "cat '$1'" 2>/dev/null | tr -d '\r'; }
 # contains TEXT COMMAND…: the command's output contains TEXT (not `cmd | grep -q`: with pipefail, grep leaving early kills
 # the writer with SIGPIPE and the pipeline fails although the text was there).
@@ -255,7 +229,8 @@ else
   compose up -d --build --wait async-server postgres ntfy >"$work/compose-up.log" 2>&1 || { cat "$work/compose-up.log"; exit 1; }
 fi
 wait_for 120 curl -fsS "$server/api/auth/setup" || { echo "the server did not come up" >&2; exit 1; }
-token=$(api POST /api/auth/register '{"username":"admin","password":"smoke-password-1"}' | jq -r .accessToken)
+relogin='{"username":"admin","password":"smoke-password-1"}'
+token=$(api POST /api/auth/register "$relogin" | jq -r .accessToken)
 token_at=$SECONDS
 backend=$(api POST /api/storage-backends '{"name":"smoke","settings":{"type":"Local","path":"/data/android-smoke"}}' | jq -r .id)
 pass "server on $server (the phone uses $phone_server), account admin, storage $backend"

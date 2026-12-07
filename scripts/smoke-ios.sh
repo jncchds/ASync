@@ -40,6 +40,7 @@
 # Logs (server, app, PostgreSQL) end up in artifacts/ios-smoke/logs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/smoke-common.sh
 [[ "$(uname -s)" == Darwin ]] || { echo "error: this needs a Mac (the iOS simulator)" >&2; exit 2; }
 
 root=$PWD
@@ -51,13 +52,8 @@ server="http://127.0.0.1:$port"
 bundle=ua.pp.chds.async
 shots="${SCREENSHOTS:-}"
 [[ -n "$shots" ]] && { mkdir -p "$shots"; shots=$(cd "$shots" && pwd); }
-failures=0
 auto_port="${ASYNC_SMOKE_AUTOMATION_PORT:-47821}"
 
-pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }
-section() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
-need() { command -v "$1" >/dev/null || { echo "error: $1 not found" >&2; exit 2; }; }
 need jq; need python3; need xcrun; need dotnet
 
 server_pid=""
@@ -81,24 +77,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for() {
-  local seconds="$1"; shift
-  for _ in $(seq 1 $((seconds * 2))); do "$@" >/dev/null 2>&1 && return 0; sleep 0.5; done
-  return 1
-}
 
-api() {
-  # The admin's token lasts 15 minutes: sign in again every 10.
-  if [[ -n "${token:-}" && $((SECONDS - ${token_at:-0})) -gt 600 ]]; then
-    token=$(curl -fsS -X POST "$server/api/auth/login" -H "Content-Type: application/json" \
-      --data '{"username":"admin","password":"smoke-password-1"}' | jq -r .accessToken)
-    token_at=$SECONDS
-  fi
-  local args=(-fsS -X "$1" "$server$2" -H "Content-Type: application/json")
-  [[ -n "${token:-}" ]] && args+=(-H "Authorization: Bearer $token")
-  [[ -n "${3:-}" ]] && args+=(--data "$3")
-  curl "${args[@]}"
-}
 
 # ctl COMMAND: one automation command; prints the app's one-line answer.
 ctl() {
@@ -115,11 +94,6 @@ while not data.endswith(b"\n"):
 print(data.decode().rstrip("\n"))
 EOF
 }
-state() { ctl state; }
-has() { state | jq -e "$1" >/dev/null; }
-wait_state() { wait_for "${2:-30}" has "$1"; }
-folder_json() { state | jq -c --arg n "$1" '.folders[] | select(.name == $n)'; }
-server_has() { api GET "/api/folders/$1/files" | jq -e --arg n "$2" '.entries | any(.name == $n)'; }
 
 # shot NAME: ios-NAME-light.png and -dark.png (only with SCREENSHOTS): the app's theme and the simulator's appearance.
 shot() {
@@ -189,7 +163,8 @@ dotnet publish src/ASync.Cli/ASync.Cli.csproj -c Release -o "$work/cli" --nologo
 ) >"$logs/server.log" 2>&1 &
 server_pid=$!
 wait_for 120 curl -fsS "$server/api/auth/setup" || { tail -50 "$logs/server.log"; echo "the server did not come up" >&2; exit 1; }
-token=$(api POST /api/auth/register '{"username":"admin","password":"smoke-password-1"}' | jq -r .accessToken)
+relogin='{"username":"admin","password":"smoke-password-1"}'
+token=$(api POST /api/auth/register "$relogin" | jq -r .accessToken)
 token_at=$SECONDS
 backend=$(api POST /api/storage-backends "{\"name\":\"smoke\",\"settings\":{\"type\":\"Local\",\"path\":\"$work/data/ios\"}}" | jq -r .id)
 pass "server on $server, account admin, storage $backend"
@@ -357,7 +332,6 @@ server_has "$notes" note.txt >/dev/null && pass "synced up: note.txt is on the s
 shot folders
 
 section "background work (task 22)"
-note() { printf '  \033[33m·\033[0m %s\n' "$1"; }
 bg() { ctl bg; }
 in_front() { xcrun simctl launch "$udid" "$bundle" >/dev/null; wait_for 30 ctl state; } # the running app back to the front
 to_back() { xcrun simctl launch "$udid" com.apple.Preferences >/dev/null; } # Settings in front: ASync in the background

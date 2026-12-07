@@ -20,6 +20,7 @@
 # Refuses to run when the user already has an async-agent.service (it would replace it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/smoke-common.sh
 
 port="${ASYNC_SMOKE_PORT:-5192}"
 project=async-desktop-smoke
@@ -34,10 +35,6 @@ shots="${SCREENSHOTS:-}"
 [[ -n "$shots" ]] && shots="$(cd "$shots" && pwd)"
 export ASYNC_PORT="$port"
 
-failures=0
-pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }
-section() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
 
 if [[ -e "$unit_file" ]]; then
   echo "error: $unit_file already exists (a real agent?). Uninstall it first: async-cli service uninstall" >&2
@@ -75,18 +72,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-api() {
-  local args=(-fsS -X "$1" "$server$2" -H "Content-Type: application/json")
-  [[ -n "${token:-}" ]] && args+=(-H "Authorization: Bearer $token")
-  [[ -n "${3:-}" ]] && args+=(--data "$3")
-  curl "${args[@]}"
-}
 
-wait_for() {
-  local seconds="$1"; shift
-  for _ in $(seq 1 $((seconds * 4))); do "$@" >/dev/null 2>&1 && return 0; sleep 0.25; done
-  return 1
-}
 
 # ctl COMMAND...: one automation command each; prints each answer's value; fails on an error answer.
 ctl() {
@@ -107,12 +93,8 @@ for cmd in sys.argv[2:]:
     print(json.dumps(v) if v is not None else "")
 PY
 }
-state() { ctl state; }
 # has JQ: the app's state satisfies the jq expression.
-has() { state | jq -e "$1" >/dev/null; }
-wait_state() { wait_for "${2:-30}" has "$1"; }
 folder_id() { state | jq -r --arg n "$1" '.folders[] | select(.name == $n) | .id'; }
-server_has() { api GET "/api/folders/$1/files" | jq -e --arg n "$2" '.entries | any(.name == $n)'; }
 
 # shot NAME [w h]: desktop-NAME-light.png and -dark.png (only with SCREENSHOTS).
 shot() {
