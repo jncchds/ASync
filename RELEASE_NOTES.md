@@ -22,6 +22,13 @@
   branches for older apps. Services are split by job (folders, lists phones report, download tickets), errors share one
   `ServiceResult` with a kind, the periodic jobs share one scheduler base, `Program.cs` is a list of `Add*` groups, and
   every setting has an options class in `Options/` and a line in `appsettings.Local.example.json` and README.
+- refactor(web): **web UI foundations.** Questions before an action (remove, revoke, restore, empty the trash, a new
+  password, a quota) open an in-page dialog instead of the browser's `confirm()`/`prompt()`; deleting with the stored
+  data asks to type the name there. Pages load through one hook that reloads on live events, the storage and
+  alert-channel forms are one form, and so are the album/account/calendar pickers and the two file browsers' tables.
+  The purge list and the add-device panel follow live events instead of polling (the server now also sends
+  `purge.changed` when a purge is queued and as it progresses), and the Users page takes each quota's state from the
+  server (`AdminUserDto.Quota`). Fixed: a device's alert pill in a folder was red for every alert except *Overdue*.
 
 ## v0.1.9 — 2026-12-07
 

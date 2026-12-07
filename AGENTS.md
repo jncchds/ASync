@@ -60,6 +60,7 @@ src/
   ASync.Api/              Controllers/, Auth/, Services/, HostedServices/, Options/, Program.cs; wwwroot/ = built SPA
                           (see "Server code layout" below)
   async-ui/               React 19 + Vite 8 + TS: axios api.ts, react-router 7, one index.css
+                          (see "Web UI code structure" below)
   ASync.Tests/            xUnit, hand-written fakes
   ASync.Client.Core/      device side: identity/store (Secrets/: file, DPAPI, Keychain), device keys (IDeviceKeyStore,
                           DER → P1363), API client, RemoteStorageBackend,
@@ -1017,8 +1018,8 @@ Gap item 4. Code: `Services/PurgeService.cs`, `Services/AccountDeletionService.c
      (`Done`, or `Failed` with a message) is stored and sent as `purge.changed` to the requester. A restart
      mid-way leaves the job `Running`; the worker resumes it (deleting is idempotent, counts add up).
 - **Why a background job:** a large repository on S3 or SFTP can take many minutes. An HTTP request would time
-  out in a proxy and leave the person not knowing what happened; the job has a status the Folders page polls
-  (`GET /api/purges`: the requester's jobs, finished ones for a week; deleting a folder answers 202 with its job) and survives
+  out in a proxy and leave the person not knowing what happened; the job has a status the Folders and Users pages show
+  (`GET /api/purges`, reloaded on `purge.changed`, which is also sent when a job is queued and on each progress write: the requester's jobs, finished ones for a week; deleting a folder answers 202 with its job) and survives
   restarts.
 - **Roots never overlap — checked physically.** Folder roots on one back-end row never overlap (creation rule),
   but two back-end rows can point at the same place (two Local back-ends `/data` and `/data/a`, two S3 entries
@@ -1101,7 +1102,8 @@ shorter; the first pass 30 s after start):
 
 **API:** `GET /api/usage` (people: totals, per back-end, per folder, last and next scan), `POST /api/usage/scan`;
 `GET /api/folders` carries each folder's `usage`; `GET /api/storage-backends` carries `usedBytes` (the caller's),
-`totalUsedBytes` (admins), `userQuotaBytes` and `checkFailures`; `GET /api/users` carries `quotaBytes` and `usedBytes`.
+`totalUsedBytes` (admins), `userQuotaBytes` and `checkFailures`; `GET /api/users` carries each person's `quota`
+(`QuotaStatusDto`: used, quota, state from `Quotas__WarnPercent`).
 
 **Web UI:** a "Storage used" card (total against the quota with a meter, each shared back-end's limit, when it was
 counted, "Count again") on the Folders and Storage pages; each folder's size (with versions and trash, or the
@@ -1121,20 +1123,47 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
   document never scrolls: `.app-main` does, so nothing can widen the page.
 - **Tokens** (`src/index.css`, nopds's names in plain CSS): `--bg --surface --surface-2 --border --text
   --text-muted --input-bg --accent --accent-hover --accent-contrast --accent-faint --accent-soft --success
-  --warning --danger`, plus derived `--*-faint`/`--*-line` (`color-mix`) and `--qr-*`, `--shadow`. Light values on
-  `:root`, dark on `:root[data-theme="dark"]` (repeated under `prefers-color-scheme` for before the script runs).
+  --warning --danger`, plus derived `--*-faint`/`--*-line` (`color-mix`) and `--qr-*`, `--shadow`. Each is written
+  once on `:root` as `light-dark(light, dark)`; `color-scheme` picks the half (`light dark` until the script sets
+  `data-theme`, so the OS setting decides before it runs).
   `hooks/useTheme.ts` sets `data-theme` (`applyTheme()` runs in `main.tsx` before the first render) and keeps
   the choice in `localStorage` (`theme`, `sidebarCollapsed`), always inside try/catch.
 - **Palette:** dark: deep plum surfaces (`#130c17` / `#1d1323`), accent fuchsia `#c026d3`, hover `#d946ef`.
   Light: lilac-white (`#faf5fb` / `#ffffff`), accent `#a21caf`. Siblings' palettes (indigo, sky, teal, orange,
   green, walnut, gold) are taken. Components never hard-code colours; new UI uses the tokens.
-- **Patterns:** flat `.card`s; `.pill` + `pill-accent|success|warning|danger` for badges; buttons (primary,
-  `.secondary`, `.danger`, `.small`, `.link`). Tables sit in `.table-wrap` (scrolls inside the card if still
+- **Patterns:** flat `.card`s; `.panel` for a box inside a card (sub-forms, pickers); `.scroll-list` for a bordered list
+  that scrolls; `.choice` for selectable cards (types, snapshots); `.hint` for quiet text (a paragraph, or a line under a
+  field or table value); `.pill` + `pill-accent|success|warning|danger` for badges, always through `StatusPill`;
+  `.dialog` for the in-page dialogs; buttons (primary, `.secondary`, `.danger`, `.small`, `.link`). Inline styles only
+  for computed values (a meter's width, a calendar's colour). Tables sit in `.table-wrap` (scrolls inside the card if still
   too wide); long values use `td.wrap`. `table.stack` + `data-label` on cells turns rows into labelled cards
   below 700 px. Every page must fit 390 px with no horizontal scroll.
 - **Snapshot ids** are Guid v7 (`Repository.NewSnapshotId`): the leading digits are a timestamp. People see the
   last 8 hex digits (`Repository.ShortSnapshotId`, `shortSnapshotId` in the UI); `Repository.FindSnapshots`
   matches a prefix or a suffix.
+
+## Web UI code structure
+
+`src/async-ui/src`:
+- **`api.ts`**: the API only (axios, session refresh, one function per endpoint, the DTO types). Types used only
+  inside it are not exported. Labels, defaults and other UI helpers live in `utils/`.
+- **`utils/`**: `format.ts` (`formatBytes`, `formatDate` date and time, `formatDay` date only, `relativeTime`,
+  `plural(n, one, many?)`), `folders.ts` (modes, kinds, what a phone backs up), `devices.ts` (`BROWSE_LABELS`/`HINTS`,
+  `canBrowse`, `wakingText`), `storage.ts` (storage types and fields, `parseQuota`, `askQuota`), `alerts.ts` (kinds,
+  `alertTone`, channel types and fields), `presets.ts`, `links.ts` (`REPOSITORY_URL` and the credits' links).
+- **`hooks/`**: `useResource(fetcher, events, fallback)` loads on mount, again on the named SignalR events and after a
+  reconnect, and returns `{ data, error, reload, setData }` (`data` is null until the first answer; key the component to
+  change what it loads). `useAction(after?)` runs a call with `busy` / `busyKey` / `error` and returns whether it worked.
+  `useDialogs()` gives `confirm(options)` and `prompt(options)` as promises. `useSyncEvents(onEvent?)` returns the live
+  state; every caller shares one hub connection, opened while anything listens, and gets a synthetic `reconnected` after
+  a reconnect. Nothing polls: a page that needs fresh data names the event that says so.
+- **`components/ui/`**: `Dialog` (native `<dialog>`), `ConfirmDialog` (`danger`, `typeToConfirm`), `PromptDialog`
+  (`type` text/number/password, `validate`), rendered one at a time by `DialogProvider` (around the routes in `App.tsx`);
+  `StatusPill` (`tone`: neutral, accent, success, warning, danger); `Loading`, `Empty`, `ErrorMessage`. Pages never call
+  `window.confirm`/`prompt` or build pills, loading or error markup by hand.
+- **Shared pieces**: `SettingsForm` (a typed settings form with Test: storage back-ends and alert channels, each page
+  adds its own extras), `SelectionFields` (what a phone backs up: albums, accounts or calendars), `FileTable` + `Crumbs`
+  (both file browsers), `PurgeOption` (delete the stored data too), `ConflictNotice` (a save answered 409).
 
 ## Web UI: folders and snapshot browsing (M2)
 
@@ -1262,7 +1291,7 @@ is one, and each makes the device read its disk).
   ("update it, or type the path"). These are decided from what the device reported, without asking it.
 - The device's newest connection is asked. Its refusals map to 409 (turned off, no access, exists), 404 (not found),
   400 (invalid), 422 (unreadable, out of reach), 502 (failed); no answer in time is a 504, a broken connection a 502.
-- `DeviceDto.Browse` (`BrowseAvailability`: Available, Offline, Wakeable, TurnedOff, NoAllFilesAccess, Unsupported, Revoked) is the
+- `DeviceDto.Browse` (`BrowseAvailability`: Available, Offline, Wakeable, TurnedOff, NoAllFilesAccess, Revoked) is the
   same decision, for the Devices page and the form's hint.
 - **Nothing is stored or logged** beyond a line per request on the device (path and entry count); listings pass through.
 
@@ -1305,7 +1334,7 @@ when it does not exist): starting points as buttons, ← Back (its own history),
 the path, the list (folders open on click; unreadable ones 🔒, links ↪ with their target, files greyed with their size;
 hidden entries behind "Show hidden (N)", files behind "Show files"), "… and N more", *New folder here…*, *Use this
 folder* (fills the path field), Cancel. An unavailable device (409/502/504) shows the server's message with "you can
-still type the folder's path". The Devices page has a *Browsing* column (`BROWSE_LABELS`, hint as tooltip) and reloads
+still type the folder's path". The Devices page shows a browsing pill under *Last seen* (`BROWSE_LABELS` in `utils/devices.ts`, hint as tooltip) and reloads
 on `device.status`.
 
 **Tests:** `ASync.Tests`: `BrowsePathsTests` (both path styles, names), `DeviceBrowserTests` (order, sizes, files off,
@@ -3124,7 +3153,7 @@ folder of `Kind = Photos`, each device in it with a media selection instead of a
 sidecar each, a stable readable tree, iOS (PhotoKit, task 23: "iOS photos" below) without server or format changes. Code: `ASync.Contracts/Media.cs`,
 `ASync.Client.Core/Media/` (`MediaLibrary.cs`, `MediaLayout.cs`, `MediaTree.cs`, `MediaRestorer.cs`), the Android head's
 `AndroidMedia.cs`, `ASync.Api/Services/DeviceListService.cs`, `Controllers/DeviceListsController.cs`, the web UI's
-`components/MediaSelectionFields.tsx`, the app's `PhotosViewModel` / `Views/PhotosView.axaml`.
+`components/SelectionFields.tsx`, the app's `PhotosViewModel` / `Views/PhotosView.axaml`.
 
 **Model** (migration `PhotosMediaSelection`; see "Data model"):
 - A Photos folder is a Backup folder like any other (Transport or end-to-end, its retention, prune and check, recovery key). Several
@@ -3390,7 +3419,7 @@ is behind interfaces with fakes for tests. Code: `ASync.Contracts/Collections.cs
 `Calendars.cs`: the platform-neutral models and `IContactsSource` / `ICalendarSource`; `VCard.cs`, `ICalendar.cs`: the writers and
 readers; `CollectionLayout.cs`; `CollectionTree.cs`; `CollectionRestorer.cs`), the Android head's `AndroidCollections.cs`,
 `ASync.Api/Services/DeviceListService.cs`, `Controllers/DeviceListsController.cs`, `SnapshotService.cs`'s `CollectionMerge`, the
-web UI's `components/CollectionSelectionFields.tsx`, the app's `CollectionsViewModel` / `Views/CollectionsView.axaml`.
+web UI's `components/SelectionFields.tsx`, the app's `CollectionsViewModel` / `Views/CollectionsView.axaml`.
 
 **Model** (migration `ContactsCalendarsCollections`; see "Data model"):
 - Two folder kinds, **Contacts** and **Calendars**, Backup only (like Photos: Transport or end-to-end, retention, prune, check, recovery
@@ -3531,7 +3560,7 @@ Contacts and Calendars folders on a phone only. Control ops (protocol 1): `colle
 collections}`, `collection-snapshots`, `restore-collections`, and `join-folder` with `collections` instead of `path`.
 
 **Web UI:** the folder form's type picker has *Contacts* and *Calendars*; the device form of such a folder lists phones only and shows
-`CollectionSelectionFields` instead of the path (live pill or "Reported 2 h ago", Refresh, chosen ones no longer listed kept and
+`SelectionFields` instead of the path (live pill or "Reported 2 h ago", Refresh, chosen ones no longer listed kept and
 marked, read-only calendars marked, *Events since*); the Folders page shows what each phone backs up and the last backup's counts; the
 snapshot browser's account / calendar directories have *One .vcf* / *One .ics*.
 
