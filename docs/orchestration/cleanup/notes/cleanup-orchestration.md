@@ -25,3 +25,5 @@ Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, ses
 
 **Progress:**
 - 2026-12-07: plan approved; docs committed on `cleanup`; C1 (server cleanup) brief written.
+- 2026-12-07: C1 started — worker "ASync C1 server cleanup" (id b3b57c52), branch task/c01-server.
+- 2026-12-07: C1 merged into cleanup (merge after 6e8ff09; CLAUDE.md controller note fixed in 83dd23f); worktree and branches removed, worker stopped. Open for C3: api.ts "Unsupported" BrowseAvailability label is dead.
