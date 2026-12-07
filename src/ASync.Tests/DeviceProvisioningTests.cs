@@ -29,7 +29,7 @@ public class DeviceProvisioningTests : IDisposable
         var keys = new JwtKeyService();
         // With the key configured, initialisation never touches the database.
         keys.InitializeAsync(config, null!, NullLogger.Instance).GetAwaiter().GetResult();
-        var tokens = new JwtTokenService(keys, new NoRefreshTokens(), config, NullLogger<JwtTokenService>.Instance);
+        var tokens = new JwtTokenService(keys, new NoRefreshTokens(), new JwtOptions(config), NullLogger<JwtTokenService>.Instance);
         _service = new DeviceProvisioningService(_devices, tokens, _cache, _clock, NullLogger<DeviceProvisioningService>.Instance);
     }
 

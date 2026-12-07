@@ -1,3 +1,4 @@
+using ASync.Api.Options;
 using ASync.Contracts;
 using ASync.Core.Alerts;
 using ASync.Core.Interfaces;
@@ -6,22 +7,6 @@ using ASync.Engine.Plain;
 using Repo = ASync.Engine.Repository.Repository;
 
 namespace ASync.Api.Services;
-
-/// <summary>
-/// Usage scans and quotas (<c>Usage:*</c>, <c>Quotas:*</c>).
-/// <list type="bullet">
-/// <item><c>Usage:Enabled</c> (true): the background scan; without it usage only grows with accepted uploads.</item>
-/// <item><c>Usage:ScanIntervalHours</c> (6): how often every folder is listed; the first scan runs two minutes after start.</item>
-/// <item><c>Quotas:WarnPercent</c> (90): a quota warning (alert) from this share of a quota.</item>
-/// </list>
-/// </summary>
-public sealed class UsageOptions(IConfiguration configuration)
-{
-    public bool Enabled { get; } = configuration.GetValue("Usage:Enabled", true);
-    public TimeSpan ScanInterval { get; } = TimeSpan.FromHours(Math.Max(0.01, configuration.GetValue("Usage:ScanIntervalHours", 6.0)));
-    public TimeSpan FirstScanAfter { get; } = TimeSpan.FromSeconds(Math.Max(0, configuration.GetValue("Usage:FirstScanSeconds", 120)));
-    public int WarnPercent { get; } = Math.Clamp(configuration.GetValue("Quotas:WarnPercent", 90), 1, 100);
-}
 
 /// <summary>
 /// Asks the usage scanner for a scan now (the "Count again" button): of one person's folders, or of all. Requests made

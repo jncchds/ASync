@@ -90,7 +90,10 @@ Key patterns:
   shapes are what existing repositories contain. Change them only with a new `RepositoryConfig.Version` and a
   reader for the old one.
 - **New storage back-ends** implement `IStorageBackend` and add a subclass of `BackendConformanceTests`.
-- **Program.cs** registers everything by hand, grouped under `// ── Section ──` comments.
+- **Program.cs** is short: it calls one `Add*` extension per group (`ServiceRegistration.cs`: database, core, usage and
+  health, purges, push and alerts, realtime, API; `Auth/AuthRegistration.cs`; `RateLimits.AddRateLimits`). Register a new
+  service in its group there. Settings classes live in `Options/`, one per config section, and every key is listed in
+  `appsettings.Local.example.json` and README's settings table.
 
 ## Mandatory workflow rules
 

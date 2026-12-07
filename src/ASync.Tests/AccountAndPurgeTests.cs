@@ -473,7 +473,7 @@ public class RefreshTokenReuseTests
         var keys = new JwtKeyService();
         keys.InitializeAsync(config, null!, NullLogger.Instance).GetAwaiter().GetResult();
         var rows = new Tokens();
-        return (new JwtTokenService(keys, rows, config, NullLogger<JwtTokenService>.Instance), rows);
+        return (new JwtTokenService(keys, rows, new JwtOptions(config), NullLogger<JwtTokenService>.Instance), rows);
     }
 
     /// <summary>A browser signing in: the refresh cookie the server sets.</summary>

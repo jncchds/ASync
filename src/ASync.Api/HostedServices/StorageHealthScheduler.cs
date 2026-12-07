@@ -1,3 +1,4 @@
+using ASync.Api.Options;
 using ASync.Api.Services;
 
 namespace ASync.Api.HostedServices;

@@ -15,22 +15,13 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/device-auth")]
 [EnableRateLimiting(RateLimits.Auth)]
-public class DeviceAuthController : ControllerBase
+public class DeviceAuthController(DeviceProvisioningService provisioning, PublicUrl publicUrl) : ControllerBase
 {
-    private readonly DeviceProvisioningService _provisioning;
-    private readonly PublicUrl _publicUrl;
-
-    public DeviceAuthController(DeviceProvisioningService provisioning, PublicUrl publicUrl)
-    {
-        _provisioning = provisioning;
-        _publicUrl = publicUrl;
-    }
-
     /// <summary>Joins the account that made <see cref="EnrollRequest.Code"/> (scanned from a QR code or typed).</summary>
     [HttpPost("enroll")]
     public async Task<ActionResult<EnrolledDto>> Enroll([FromBody] EnrollRequest req)
     {
-        var result = await _provisioning.EnrollAsync(req);
+        var result = await provisioning.EnrollAsync(req);
         return result.ToActionResult();
     }
 
@@ -38,24 +29,24 @@ public class DeviceAuthController : ControllerBase
     [HttpPost("device-code")]
     public async Task<ActionResult<DeviceCodeDto>> StartDeviceCode([FromBody] DeviceCodeRequest req)
     {
-        var result = await _provisioning.StartDeviceCodeAsync(req, _publicUrl.For(Request));
+        var result = await provisioning.StartDeviceCodeAsync(req, publicUrl.For(Request));
         return result.ToActionResult();
     }
 
     [HttpPost("device-code/poll")]
     [DisableRateLimiting] // polled every few seconds; the device code itself is a 256-bit secret
     public async Task<ActionResult<DeviceCodePollDto>> Poll([FromBody] DeviceCodePollRequest req) =>
-        await _provisioning.PollAsync(req.DeviceCode) is { } status ? status : NotFound();
+        await provisioning.PollAsync(req.DeviceCode) is { } status ? status : NotFound();
 
     [HttpPost("challenge")]
     [EnableRateLimiting(RateLimits.DeviceSignIn)]
     public ActionResult<DeviceChallengeDto> Challenge([FromBody] DeviceChallengeRequest req) =>
-        _provisioning.CreateChallenge(req.DeviceId);
+        provisioning.CreateChallenge(req.DeviceId);
 
     [HttpPost("token")]
     [EnableRateLimiting(RateLimits.DeviceSignIn)]
     public async Task<ActionResult<DeviceTokenDto>> Token([FromBody] DeviceTokenRequest req) =>
-        await _provisioning.SignInAsync(req) is { } token
+        await provisioning.SignInAsync(req) is { } token
             ? token
             : Unauthorized(new { message = "Device sign-in failed. The device may have been revoked; enroll it again." });
 
