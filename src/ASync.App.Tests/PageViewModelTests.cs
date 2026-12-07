@@ -116,6 +116,14 @@ public class PageViewModelTests
         await ShellFixture.Until(() => folder.State.Text == "Backing up");
         Assert.True(folder.IsProgressIndeterminate);
         Assert.Equal("12 files · 4.9 KB", folder.ProgressText);
+
+        // Before anything is counted the step says what goes on, not "0 files · 0 B".
+        f.Agent.PushFolder(Statuses.Folder() with
+        {
+            Activity = FolderActivity.Syncing, Progress = new ProgressDto(0, null, 0, null, null, "Listing the storage (no sync state yet): 1,500 entries so far"),
+        });
+        await ShellFixture.Until(() => folder.ProgressStep is not null);
+        Assert.Equal(("Listing the storage (no sync state yet): 1,500 entries so far", ""), (folder.ProgressStep, folder.ProgressText));
     }
 
     [Theory]

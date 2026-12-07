@@ -432,6 +432,7 @@ public sealed class SyncAgent : IAsyncDisposable
                         folder.Media, MediaSource, options: MediaOptions(folder))
                     : null;
                 var collection = folder.Kind is FolderKind.Contacts or FolderKind.Calendars ? CollectionTreeFor(folder) : null;
+                progress?.Step("Opening the backup repository");
                 var repo = await RepositoryAccess.OpenAsync(_api, _store, folder, backend, ct);
                 var backup = await new BackupJob(repo, folder, identity.DeviceId, identity.DeviceName,
                     (ILocalTree?)photos ?? (ILocalTree?)collection ?? LocalTrees.Open(folder.LocalPath))
@@ -471,6 +472,7 @@ public sealed class SyncAgent : IAsyncDisposable
             }
             else
             {
+                progress?.Step("Asking the server for the folder's lease");
                 var lease = await _api.AcquireLeaseAsync(folder.FolderId, ct);
                 if (lease is null) return new FolderRunResult(folder.FolderId, folder.Name, true, "Another device is syncing; will retry", Skipped: true);
                 SyncResult result;
@@ -535,8 +537,10 @@ public sealed class SyncAgent : IAsyncDisposable
             report = new SyncReportRequest(false, e.Message);
         }
 
+        progress?.Step("Reporting the result to the server");
         try { await _api.ReportAsync(folder.FolderId, report, CancellationToken.None); }
         catch (Exception e) when (e is ApiException or HttpRequestException) { _logger.LogDebug("Could not report the result: {Message}", e.Message); }
+        progress?.Finish();
         FolderRan?.Invoke(outcome);
         return outcome;
     }
@@ -1143,7 +1147,9 @@ public sealed class SyncAgent : IAsyncDisposable
                     var localChanges = Folder.Paused ? null : _watcher?.Changes.Take(fullDue) is { } taken ? taken with { BaseSnapshot = _lastSnapshot } : null;
 
                     FolderRunResult result;
-                    var progress = new RunProgress();
+                    var name = Folder.Name;
+                    var progress = new RunProgress { Log = line => _logger.LogInformation("\"{Name}\": {Step}", name, line) };
+                    if (!Folder.Paused) progress.Step(fullDue is not null ? $"Starting (full rescan: {fullDue})" : "Starting");
                     _progress = progress;
                     _nextRunAt = null;
                     _activity = Folder.Paused ? WorkerActivity.Idle : Folder.Mode == SyncMode.Backup ? WorkerActivity.BackingUp : WorkerActivity.Syncing;
@@ -1170,6 +1176,7 @@ public sealed class SyncAgent : IAsyncDisposable
                     }
                     finally
                     {
+                        progress.Finish();
                         _run = null;
                         _activity = WorkerActivity.Idle;
                         _progress = null;

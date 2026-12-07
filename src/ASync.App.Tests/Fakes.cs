@@ -143,6 +143,16 @@ internal sealed class FakeAgent : IAgentConnector, IAgentSession
 
     public Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => Answer($"leave-folder {folderId}", "left");
 
+    /// <summary>The agent's log lines the Log page reads (the real in-memory log, so paging and filters behave).</summary>
+    public ASync.Agent.ActivityLog Log { get; } = new();
+    public List<LogQueryDto> LogQueries { get; } = [];
+
+    public Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct)
+    {
+        lock (LogQueries) LogQueries.Add(query);
+        return Fail is { } e ? Task.FromException<LogPageDto>(e) : Task.FromResult(Log.Query(query));
+    }
+
     // ── Photos (task 19) ──────────────────────────────────────────────────────
 
     /// <summary>What <c>media-library</c> answers.</summary>

@@ -123,6 +123,14 @@ public static class ControlProtocol
 
         /// <summary>Set what this device ignores in a folder (<c>folderId</c>, <c>excludes</c>: the whole list); the server keeps it.</summary>
         public const string SetExcludes = "set-excludes";
+
+        // Added for the app's Log page (still protocol 1).
+
+        /// <summary>
+        /// The agent's recent log lines, newest first (<c>logs</c>: a <see cref="LogQueryDto"/>), kept in memory: the last
+        /// <see cref="LogPageDto.Capacity"/> lines since the agent started. Result: <see cref="ControlResponse.Logs"/>.
+        /// </summary>
+        public const string Logs = "logs";
     }
 }
 
@@ -165,6 +173,8 @@ public sealed record ControlRequest
     public string? Target { get; init; }
     /// <summary><c>set-excludes</c>, <c>join-folder</c>: what this device ignores in the folder (task 27).</summary>
     public string[]? Excludes { get; init; }
+    /// <summary><c>logs</c>: which lines.</summary>
+    public LogQueryDto? LogQuery { get; init; }
 }
 
 public sealed record ControlResponse
@@ -192,7 +202,29 @@ public sealed record ControlResponse
     public List<MediaSnapshotDto>? MediaSnapshots { get; init; }
     /// <summary><c>collection-list</c>: the accounts or calendars.</summary>
     public CollectionListDto? Collections { get; init; }
+    /// <summary><c>logs</c>: the lines asked for.</summary>
+    public LogPageDto? Logs { get; init; }
 }
+
+/// <summary>How bad a log line is (the agent's log levels, Trace counted as Debug and Critical as Error).</summary>
+public enum LogSeverity { Debug, Information, Warning, Error }
+
+/// <summary>
+/// One line of the agent's log. <paramref name="Source"/>: the folder it is about, or the agent's part ("agent", "control");
+/// <paramref name="Detail"/>: the exception, if any.
+/// </summary>
+public sealed record LogLineDto(long Id, DateTimeOffset At, LogSeverity Level, string Source, string Message, string? Detail = null);
+
+/// <summary>
+/// Which log lines: older than <paramref name="Before"/> (paging back) or newer than <paramref name="After"/> (following),
+/// at least <paramref name="MinLevel"/>, from <paramref name="Source"/>, with <paramref name="Text"/> in the message; at most
+/// <paramref name="Limit"/> (1–1000), newest first.
+/// </summary>
+public sealed record LogQueryDto(long? Before = null, long? After = null, LogSeverity MinLevel = LogSeverity.Information, string? Source = null,
+    string? Text = null, int Limit = 300);
+
+/// <summary>Log lines, newest first, the sources the agent's memory holds (for the filter) and how many lines it keeps.</summary>
+public sealed record LogPageDto(List<LogLineDto> Lines, List<string> Sources, int Capacity);
 
 /// <summary>
 /// The device's contact accounts or calendars as the agent sees them (task 20). <paramref name="CanWrite"/>: a restore may add to them
@@ -363,9 +395,10 @@ public sealed record FolderStatusDto
 
 /// <summary>
 /// A run's progress. Totals are known for Mirror/TwoWay after the plan is made (files to transfer or delete, bytes to
-/// transfer); a backup does not count its folder first, so its totals stay empty.
+/// transfer); a backup does not count its folder first, so its totals stay empty. <paramref name="Step"/>: what the run is doing
+/// now, in words ("Listing the storage (no sync state yet): 1,500 entries so far"); null from an older agent.
 /// </summary>
-public sealed record ProgressDto(int Files, int? TotalFiles, long Bytes, long? TotalBytes, string? CurrentFile);
+public sealed record ProgressDto(int Files, int? TotalFiles, long Bytes, long? TotalBytes, string? CurrentFile, string? Step = null);
 
 /// <summary>A run's result. <paramref name="Conflicts"/>: conflict copies the run made (TwoWay).</summary>
 /// <summary>A run's outcome. <paramref name="Deferred"/>: it did not run (conditions, or stopped) and runs again when next due.</summary>

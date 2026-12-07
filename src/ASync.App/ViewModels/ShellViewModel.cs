@@ -94,6 +94,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The settings page, shown over <see cref="Page"/> while open.</summary>
     [ObservableProperty] public partial SettingsViewModel? SettingsPage { get; private set; }
 
+    /// <summary>The Log page (what the agent is doing), shown over everything but dialogs while open.</summary>
+    [ObservableProperty] public partial LogViewModel? LogPage { get; private set; }
+
     /// <summary>New folder, or Add this device to a folder: shown over <see cref="Page"/> while open (task 18).</summary>
     [ObservableProperty] public partial AddFolderViewModel? AddFolderPage { get; set; }
 
@@ -428,6 +431,18 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     public void CloseSettings() => SettingsPage = null;
 
+    [RelayCommand]
+    private Task OpenLog()
+    {
+        if (LogPage is { } open) return open.ReloadCommand.ExecuteAsync(null);
+        var page = new LogViewModel(this);
+        LogPage = page;
+        return page.StartAsync();
+    }
+
+    /// <summary>Closes the Log page (its <see cref="LogViewModel.Close"/> stops following first).</summary>
+    public void CloseLog() => LogPage = null;
+
     /// <summary>Opens New folder (or, with <paramref name="join"/>, Add this device to a folder) and asks the agent what this device may do.</summary>
     public Task OpenAddFolderAsync(bool join)
     {
@@ -476,6 +491,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             dialog.CancelCommand.Execute(null);
             Dialog = null;
+            return true;
+        }
+        if (LogPage is { } log)
+        {
+            log.Close();
             return true;
         }
         if (AddFolderPage is { } addFolder)

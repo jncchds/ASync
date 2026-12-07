@@ -97,6 +97,8 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
                 ? $"The folder {tree.Location} cannot be used (was it deleted, or its permission taken back?). Choose the folder again."
                 : $"The folder {folder.LocalPath} does not exist (is the disk mounted?)."));
 
+        var steps = progress as RunProgress;
+        steps?.Step("Reading the snapshots");
         var parent = (await repository.ListSnapshotsAsync(ct)).LastOrDefault(s => s.Source == Source);
         // A photo library that shows nothing of the selection any more (the album emptied or moved, the access narrowed) makes no
         // empty snapshot over the last good one: that one keeps the photos, and "restore the newest" still brings them back.
@@ -126,6 +128,7 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
             ? $"{paths.Count} changed path{(paths.Count == 1 ? "" : "s")}"
             : $"full scan ({(parent is null ? "no snapshot yet"
                 : Changes?.FullReason ?? (Changes is null ? "no change tracking" : "the newest snapshot is not the last run's"))})";
+        steps?.Step($"Backing up ({Scan})");
         var snapshot = await new BackupRunner(repository).RunAsync(tree, options, progress, ct);
         // Nothing new: the retention would forget nothing it did not forget after the last snapshot (it counts from the
         // newest snapshot, not from now), so it is not run either.
@@ -137,6 +140,7 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
             Last = r.Last, Hourly = r.Hourly, Daily = r.Daily, Weekly = r.Weekly, Monthly = r.Monthly, Yearly = r.Yearly,
             Within = r.WithinHours is int h and > 0 ? TimeSpan.FromHours(h) : null,
         };
+        steps?.Step("Applying the retention policy");
         var forgotten = await new RepositoryMaintenance(repository).ForgetAsync(policy, ct);
         return new BackupJobResult(snapshot, forgotten.Count, Unchanged: false) { Scan = Scan };
     }

@@ -32,6 +32,8 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     [ObservableProperty] public partial double ProgressPercent { get; private set; }
     [ObservableProperty] public partial string ProgressText { get; private set; } = "";
     [ObservableProperty] public partial string? CurrentFile { get; private set; }
+    /// <summary>What the run is doing now ("Listing the storage (no sync state yet): 1,500 entries so far").</summary>
+    [ObservableProperty] public partial string? ProgressStep { get; private set; }
 
     [ObservableProperty] public partial bool HasLastResult { get; private set; }
     [ObservableProperty] public partial bool LastResultOk { get; private set; }
@@ -320,8 +322,10 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
                 : (double?)null;
             IsProgressIndeterminate = fraction is null;
             ProgressPercent = Math.Clamp((fraction ?? 0) * 100, 0, 100);
-            ProgressText = Format.Progress(p);
+            // Before the plan (scanning, listing) there is nothing to count yet: the step says what goes on.
+            ProgressText = p is { Files: 0, TotalFiles: null, Step: not null } ? "" : Format.Progress(p);
             CurrentFile = p.CurrentFile;
+            ProgressStep = p.Step;
         }
         else
         {
@@ -329,6 +333,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             ProgressPercent = 0;
             ProgressText = busy ? "Starting…" : "";
             CurrentFile = null;
+            ProgressStep = null;
         }
 
         HasLastResult = f.LastResult is not null;

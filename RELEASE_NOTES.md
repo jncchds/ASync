@@ -1,5 +1,17 @@
 # Release notes
 
+## v0.1.8 — 2026-12-07
+
+- feat: **what a run is doing.** A sync or backup names its current step with a live count (scanning the local folder,
+  listing the storage, comparing, applying N changes: uploading/downloading, cleaning up, reporting) on the folder's card
+  in the apps and in `async-cli service status`, instead of a bare progress bar and "Starting…". The agent's log gets a
+  line when each step starts and one with how long it took.
+- feat(apps): **activity log.** ☰ in the app's top bar opens what the agent is doing, newest first and following live: run
+  steps with durations, results, skipped folders and problems, with an error's details on demand. Filters by level, folder
+  and text, *Pause*, and *Older lines*. The agent keeps its last 5,000 lines in memory (new control operation `logs`). The
+  same page on Android and iOS (the message goes under the time and folder on a narrow screen). The top bar's *Web UI*
+  (now with a globe icon), *Log* and *Settings* buttons collapse to their icons when the window is narrow.
+
 ## v0.1.7 — 2026-12-03
 
 - fix(app): a folder preset joins its path with the separator of the device's system, not of the machine running the code

@@ -119,6 +119,10 @@ public sealed class ControlClient : IAsyncDisposable
     public async Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct = default) =>
         (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.SetExcludes, FolderId = folderId, Excludes = excludes }, ct)).Message ?? "";
 
+    public async Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct = default) =>
+        (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.Logs, LogQuery = query }, ct)).Logs
+        ?? throw new InvalidDataException("No log lines in the answer.");
+
     public async Task<string> LeaveFolderAsync(int folderId, CancellationToken ct = default) =>
         (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.LeaveFolder, FolderId = folderId }, ct)).Message ?? "";
 

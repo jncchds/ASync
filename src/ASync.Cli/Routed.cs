@@ -99,6 +99,7 @@ internal static class Routed
     internal static string Progress(ProgressDto? p)
     {
         if (p is null) return "";
+        if (p is { Files: 0, TotalFiles: null, Step: { } step }) return $" ({step})"; // scanning or listing: nothing counted yet
         var files = p.TotalFiles is int total ? $"{p.Files} of {total} files" : $"{p.Files} files";
         var bytes = p.TotalBytes is long totalBytes && totalBytes > 0 ? $"{Size(p.Bytes)} of {Size(totalBytes)}" : Size(p.Bytes);
         return $" ({files}, {bytes}{(p.CurrentFile is { Length: > 0 } c ? $", {c}" : "")})";

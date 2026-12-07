@@ -168,6 +168,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     public AgentRuntime(AgentOptions options, ILoggerFactory loggers)
     {
         _options = options;
+        loggers.AddProvider(new ActivityLogProvider(Activity)); // before the first logger, so every line reaches the Log page
         _logger = loggers.CreateLogger("agent");
         _store = new FileClientStore(options.ConfigDirectory, options.Protector);
         _settings = AgentSettings.Load(_store.Root);
@@ -176,6 +177,11 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     }
 
     public IClientStore Store => _store;
+
+    /// <summary>The agent's recent log lines (the app's Log page, the <c>logs</c> operation).</summary>
+    public ActivityLog Activity { get; } = new();
+
+    public Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) => Task.FromResult(Activity.Query(query));
 
     // ── Browsing from the web UI ──────────────────────────────────────────────
 
@@ -653,7 +659,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
                 WorkerActivity.Maintenance => FolderActivity.Maintenance,
                 _ => FolderActivity.Idle,
             },
-            Progress = s.Progress is { } p ? new ProgressDto(p.Files, p.TotalFiles, p.Bytes, p.TotalBytes, p.CurrentFile) : null,
+            Progress = s.Progress is { } p ? new ProgressDto(p.Files, p.TotalFiles, p.Bytes, p.TotalBytes, p.CurrentFile, p.Step) : null,
             LastResult = s.LastResult is { } r ? Map(r, s.LastRunAt ?? DateTimeOffset.UtcNow) : null,
             NextRunAt = s.NextRunAt,
             Alerts = _alerts.GetValueOrDefault(f.FolderId),

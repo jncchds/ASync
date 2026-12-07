@@ -109,7 +109,8 @@ public class PhoneOnlyTests
     private static bool Shows(Window w, Func<Control, bool> match) =>
         w.GetVisualDescendants().OfType<Control>().Any(c => c.IsEffectivelyVisible && match(c));
 
-    private static bool ShowsButton(Window w, string text) => Shows(w, c => c is Button { Content: string s } && s == text);
+    private static bool ShowsButton(Window w, string text) =>
+        Shows(w, c => c is Button { Content: string s } && s == text || text == "Web UI" && c is Button { Name: "WebUiButton" });
 
     [AvaloniaFact]
     public async Task OnAPhone_NoButtonLeadsToTheWebUi_AndTheSetupDialogWorksAtPhoneSize()

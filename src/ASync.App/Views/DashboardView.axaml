@@ -106,7 +106,10 @@
 
               <StackPanel Spacing="4" IsVisible="{Binding IsBusy}">
                 <ProgressBar Value="{Binding ProgressPercent}" IsIndeterminate="{Binding IsProgressIndeterminate}" Maximum="100" />
-                <TextBlock Classes="muted small" Text="{Binding ProgressText}" />
+                <TextBlock Classes="small" Name="ProgressStep" Text="{Binding ProgressStep}" TextWrapping="Wrap"
+                           IsVisible="{Binding ProgressStep, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Classes="muted small" Text="{Binding ProgressText}"
+                           IsVisible="{Binding ProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock Classes="muted small" Text="{Binding CurrentFile}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                            IsVisible="{Binding CurrentFile, Converter={x:Static ObjectConverters.IsNotNull}}" />
               </StackPanel>

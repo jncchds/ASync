@@ -57,6 +57,7 @@
     <DataTemplate DataType="vm:EnrollViewModel"><views:EnrollView /></DataTemplate>
     <DataTemplate DataType="vm:ServiceSetupViewModel"><views:ServiceSetupView /></DataTemplate>
     <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
+    <DataTemplate DataType="vm:LogViewModel"><views:LogView /></DataTemplate>
     <DataTemplate DataType="vm:UnlockViewModel"><views:UnlockView /></DataTemplate>
     <DataTemplate DataType="vm:LocalFolderViewModel"><views:LocalFolderView /></DataTemplate>
     <DataTemplate DataType="vm:IgnoreViewModel"><views:IgnoreView /></DataTemplate>

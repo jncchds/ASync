@@ -597,6 +597,20 @@ same one as `async-cli service install`), so it carries on with the window close
   all*, *Open ASync*, *Open the web UI* and *Quit ASync*. Closing the window keeps the app in the tray; *Quit* ends the
   app, not the agent. On Linux the tray needs a panel that shows StatusNotifier icons (KDE, most panels; GNOME with the
   AppIndicator extension); without one, closing the window ends the app.
+- **Activity log** (☰ at the top): what the agent is doing, newest first and following live, like the server-side log
+  pages of its sibling apps: each run's steps with how long they took (*Scanning the local folder…*, *Listing the
+  storage (3,000 files) took 41 s*), results, folders skipped and why, and problems, with the error's details on
+  demand. Filter by level (*Everything*, *Info +*, *Warnings +*, *Errors*), by folder, or by text; *Pause* stops
+  following; *Older lines* pages back. The agent keeps its last 5,000 lines in memory since it started; the full history
+  is in its log file or the system's log (see [As a background service](#as-a-background-service-linux-windows-macos)).
+  The Android and iOS apps have the same page (their agent runs in the app, so it holds the lines since the app started).
+  In a narrow window the top bar's *Web UI*, *Log* and *Settings* buttons show only their icons.
+
+<p>
+  <img src="docs/screenshots/desktop-log-light.png" alt="The activity log: steps, a failure and an error with its details" width="58%">
+  <img src="docs/screenshots/phone-log-dark.png" alt="The activity log on a phone, dark" width="24%">
+</p>
+
 - **Notifications** when a folder starts failing, when it works again, and when a sync kept both versions of a file
   (a conflict). They can be turned off in *Settings*.
 - **Settings:** start at login (into the tray), light/dark/system theme, the web UI, the app's and the agent's
@@ -1014,6 +1028,13 @@ async-cli service uninstall   # stops and removes it (the identity and your fold
 - **macOS:** `--system` (with sudo) installs a LaunchDaemon in `/Library/LaunchDaemons` running as `--run-as`.
 - The log level is Information; `--verbose` at install time, or `ASYNC_LOG_LEVEL=Debug` in the service's
   environment, gives more. `--log-file <path>` adds a rolling log file anywhere.
+- **What a run is doing.** While a folder syncs, its card in the app (and `async-cli service status`) says which
+  step it is on, with a live count: *Scanning the local folder (no sync state yet): 12,000 files so far*, *Listing
+  the storage: 3,500 entries so far*, *Comparing the two sides*, *Applying 40 changes (1.2 GB): uploading*. The
+  first run of a folder scans it and lists the storage in full, which takes a while for a large one. The log
+  has a line when each step starts and one with how long it took, e.g.
+  `"Docs": Listing the storage (no sync state yet) (3,000 files) took 41.2 s`, so a run that seems stuck shows
+  where it is.
 - The service runs the same program you installed it from, with the same `--config`. After an update, run
   `service install` again; it restarts the service on the new version.
 
