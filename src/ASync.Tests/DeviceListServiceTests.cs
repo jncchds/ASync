@@ -9,7 +9,7 @@ namespace ASync.Tests;
 
 /// <summary>
 /// <see cref="DeviceListService"/> (the albums of a Photos folder's picker): an asleep phone woken and asked, one that does not
-/// wake or refuses the wake-up falls back to its last list, a slow or failing answer too, an older app, and what is stored.
+/// wake or refuses the wake-up falls back to its last list, a slow or failing answer too, and what is stored.
 /// </summary>
 public class DeviceListServiceTests
 {
