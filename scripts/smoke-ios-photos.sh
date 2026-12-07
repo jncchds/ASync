@@ -280,8 +280,10 @@ full_snapshot=$(api GET "/api/folders/$pf/snapshots" | jq -r 'sort_by(.time) | l
 # Taken out of the album (deleting needs iOS's confirmation): not in the next snapshot, still in the older one.
 ctl "photos-album-remove SmokeCamera ios-cam-2.jpg" >/dev/null
 sleep 8
+# The change observer may have made that snapshot by itself already: then this run finds nothing new. Either way the check
+# below looks at what the newest snapshot holds.
 r=$(sync_phone "$pf" 120)
-jq -e '.ok and (.message | test("^Snapshot [0-9a-f]+: 2 photos, 1 video"))' <<<"$r" >/dev/null && pass "ios-cam-2 out of SmokeCamera: $(jq -r .message <<<"$r")" || fail "after removal" "$r"
+jq -e '.ok and (.message | test("^(Snapshot|No changes since snapshot) [0-9a-f]+: 2 photos, 1 video"))' <<<"$r" >/dev/null && pass "ios-cam-2 out of SmokeCamera: $(jq -r .message <<<"$r")" || fail "after removal" "$r"
 newest=$(api GET "/api/folders/$pf/snapshots" | jq -r 'sort_by(.time) | last | .id')
 in_snapshot() { api GET "/api/folders/$pf/snapshots/$1/tree?path=2026/03" | jq -e --arg n "$2" '.nodes | any(.name | startswith($n))' >/dev/null; }
 ! in_snapshot "$newest" ios-cam-2~ && in_snapshot "$full_snapshot" ios-cam-2~ \

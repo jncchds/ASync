@@ -1,5 +1,10 @@
 # Release notes
 
+## v0.1.9 — 2026-12-07
+
+- ci(ios): the photos smoke test also accepts "No changes since snapshot …" after a photo leaves the album (the change
+  observer may have made that snapshot by itself already); it was the only failing check, so tags got no iOS .ipa since v0.1.6.
+
 ## v0.1.8 — 2026-12-07
 
 - feat: **what a run is doing.** A sync or backup names its current step with a live count (scanning the local folder,
