@@ -5,7 +5,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 public class DeviceProvisioningTests : IDisposable
 {

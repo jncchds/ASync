@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using ASync.Core.Security;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 public class CodesTests
 {

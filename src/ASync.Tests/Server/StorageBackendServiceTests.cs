@@ -6,7 +6,7 @@ using ASync.Engine.Storage;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 public class StorageBackendServiceTests
 {

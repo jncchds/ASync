@@ -38,9 +38,8 @@ dotnet ef migrations add <MigrationName> --project src/ASync.Infrastructure --st
 ```bash
 docker compose up -d --build                  # full stack: server on http://localhost:5100 + PostgreSQL
 docker compose up postgres -d                 # database only
-dotnet run scripts/smoke-devices.cs -- http://localhost:5100 admin admin-password   # end-to-end device checks
-dotnet run scripts/smoke-storage.cs -- http://localhost:5100 admin admin-password   # storage checks (needs the test containers for S3)
-dotnet run scripts/smoke-snapshots.cs -- http://localhost:5100 admin admin-password # folders, a device backup, snapshot browsing/downloads
+scripts/e2e-sync.sh                           # end to end: throw-away stack on :5190 + real async-cli agents (NO_DOCKER_AGENT=1 saves RAM)
+scripts/smoke-agent-service.sh                # the agent as a systemd user service against a throw-away stack (Linux)
 XVFB=/path/to/Xvfb scripts/smoke-desktop.sh   # the real desktop app on Xvfb + agent service + throw-away stack (SCREENSHOTS=docs/screenshots)
 ```
 

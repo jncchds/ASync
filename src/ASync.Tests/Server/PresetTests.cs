@@ -1,7 +1,7 @@
 using ASync.Contracts;
 using ASync.Engine.Backup;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>Folder presets per platform and their roots (task 27), and the apps' pattern rules matching the engine's.</summary>
 public class PresetTests

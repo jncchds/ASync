@@ -12,7 +12,6 @@
 # shellcheck shell=bash disable=SC2015,SC2154
 
 section "photos and videos (task 23)"
-note() { printf '  \033[33m·\033[0m %s\n' "$1"; }
 enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1"; }
 photos() { ctl photos; }
 access_is() { photos | jq -e --arg a "$1" '.access == $a' >/dev/null; }

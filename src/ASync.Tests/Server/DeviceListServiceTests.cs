@@ -5,7 +5,7 @@ using ASync.Contracts;
 using ASync.Core.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>
 /// <see cref="DeviceListService"/> (the albums of a Photos folder's picker): an asleep phone woken and asked, one that does not

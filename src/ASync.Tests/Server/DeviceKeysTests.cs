@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using ASync.Core.Security;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 public class DeviceKeysTests
 {

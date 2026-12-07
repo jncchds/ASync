@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>
 /// The server's wake-ups (M4-2): who is woken for a change, registering an endpoint, the POST itself (fake HTTP), the

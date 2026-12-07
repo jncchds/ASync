@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>The web UI's files, versions and trash of a plain (Mirror/TwoWay) folder, on a local <see cref="PlainStore"/>.</summary>
 public class PlainBrowserTests : IDisposable

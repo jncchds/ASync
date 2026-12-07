@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>Overdue and failure detection, incident state, message composition and formats, and one monitor pass end to end (with fakes).</summary>
 public class AlertTests

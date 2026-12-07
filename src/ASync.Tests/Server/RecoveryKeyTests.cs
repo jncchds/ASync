@@ -21,7 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Repo = ASync.Engine.Repository.Repository;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>
 /// Recovery keys of standard-encryption (Transport) Backup folders: made at creation, re-issued later, enough to
