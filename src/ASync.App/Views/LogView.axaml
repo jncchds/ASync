@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ASync.App.ViewModels"
+             x:Class="ASync.App.Views.LogView"
+             x:DataType="vm:LogViewModel">
+  <UserControl.Styles>
+    <!-- Log lines are rows, not choices: no selection or hover colour. -->
+    <Style Selector="ListBox#LogLines">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox#LogLines ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox#LogLines ListBoxItem:selected /template/ ContentPresenter, ListBox#LogLines ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.level">
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="10">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <TextBlock Classes="h1" Text="Activity log" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Name="PauseLog" Content="{Binding PauseText}" Command="{Binding TogglePauseCommand}"
+              Classes.secondary="{Binding !Paused}" VerticalAlignment="Stretch" />
+      <Button Grid.Column="2" Classes="secondary" Name="CloseLog" Content="Done" Command="{Binding CloseCommand}" VerticalAlignment="Stretch" />
+    </Grid>
+    <TextBlock Grid.Row="1" Classes="muted small" Text="{Binding Subtitle}" TextWrapping="Wrap" />
+
+    <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="8">
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <Button Classes="level" Classes.secondary="{Binding !IsEverything}" Name="LevelEverything" Content="Everything"
+                Command="{Binding SetLevelCommand}" CommandParameter="{x:Static vm:LogFilterLevel.Everything}"
+                ToolTip.Tip="Debug lines too (the agent logs them only when started with --verbose or ASYNC_LOG_LEVEL=Debug)" />
+        <Button Classes="level" Classes.secondary="{Binding !IsInfo}" Name="LevelInfo" Content="Info +"
+                Command="{Binding SetLevelCommand}" CommandParameter="{x:Static vm:LogFilterLevel.Info}" />
+        <Button Classes="level" Classes.secondary="{Binding !IsWarnings}" Name="LevelWarnings" Content="Warnings +"
+                Command="{Binding SetLevelCommand}" CommandParameter="{x:Static vm:LogFilterLevel.Warnings}" />
+        <Button Classes="level" Classes.secondary="{Binding !IsErrors}" Name="LevelErrors" Content="Errors"
+                Command="{Binding SetLevelCommand}" CommandParameter="{x:Static vm:LogFilterLevel.Errors}" />
+      </StackPanel>
+      <ComboBox Name="LogSource" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" MinWidth="200" />
+      <TextBox Name="LogSearch" Text="{Binding Search}" PlaceholderText="Find in messages…" MinWidth="240" />
+    </WrapPanel>
+
+    <Border Grid.Row="3" Classes="notice danger" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <TextBlock Name="LogError" Text="{Binding Error}" TextWrapping="Wrap" />
+    </Border>
+
+    <Border Grid.Row="4" Classes="card" Padding="12,6">
+      <Grid>
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" Height="4" VerticalAlignment="Top" />
+        <TextBlock Classes="muted" Name="LogEmpty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Margin="4,8" TextWrapping="Wrap" />
+        <ListBox Name="LogLines" ItemsSource="{Binding Lines}" SelectionMode="Single" IsVisible="{Binding !IsEmpty}">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="vm:LogLineViewModel">
+              <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,5">
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="76,Auto,Auto,*" ColumnSpacing="8">
+                    <TextBlock Classes="muted small" Text="{Binding Time}" ToolTip.Tip="{Binding FullTime}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                    <Border Grid.Column="1" Classes="pill" Classes.accent="{Binding IsInfo}" Classes.warning="{Binding IsWarning}"
+                            Classes.danger="{Binding IsError}" VerticalAlignment="Top">
+                      <TextBlock Text="{Binding LevelText}" />
+                    </Border>
+                    <Border Grid.Column="2" Classes="pill" VerticalAlignment="Top" MaxWidth="180">
+                      <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Source}" />
+                    </Border>
+                    <StackPanel Grid.Column="3" Orientation="Vertical" Spacing="2">
+                      <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13"
+                                           Classes.error="{Binding IsError}" />
+                      <Button Classes="link small" Content="{Binding DetailHint}" Command="{Binding ToggleDetailCommand}"
+                              IsVisible="{Binding HasDetail}" HorizontalAlignment="Left" />
+                    </StackPanel>
+                  </Grid>
+                  <Border IsVisible="{Binding IsOpen}" Background="{DynamicResource MutedFaint}" CornerRadius="6" Padding="8" Margin="84,0,0,0">
+                    <SelectableTextBlock Classes="mono" Text="{Binding Detail}" TextWrapping="Wrap" FontSize="11.5" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+    </Border>
+
+    <Button Grid.Row="5" Classes="secondary" Name="LogOlder" HorizontalAlignment="Center" Command="{Binding LoadOlderCommand}"
+            IsVisible="{Binding CanLoadOlder}" IsEnabled="{Binding !LoadingOlder}" Content="Older lines" />
+  </Grid>
+</UserControl>

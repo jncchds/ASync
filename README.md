@@ -597,6 +597,17 @@ same one as `async-cli service install`), so it carries on with the window close
   all*, *Open ASync*, *Open the web UI* and *Quit ASync*. Closing the window keeps the app in the tray; *Quit* ends the
   app, not the agent. On Linux the tray needs a panel that shows StatusNotifier icons (KDE, most panels; GNOME with the
   AppIndicator extension); without one, closing the window ends the app.
+- **Activity log** (☰ at the top): what the agent is doing, newest first and following live, like the server-side log
+  pages of its sibling apps: each run's steps with how long they took (*Scanning the local folder…*, *Listing the
+  storage (3,000 files) took 41 s*), results, folders skipped and why, and problems, with the error's details on
+  demand. Filter by level (*Everything*, *Info +*, *Warnings +*, *Errors*), by folder, or by text; *Pause* stops
+  following; *Older lines* pages back. The agent keeps its last 5,000 lines in memory since it started; the full history
+  is in its log file or the system's log (see [As a background service](#as-a-background-service-linux-windows-macos)).
+
+<p>
+  <img src="docs/screenshots/desktop-log-light.png" alt="The activity log: steps, a failure and an error with its details" width="58%">
+</p>
+
 - **Notifications** when a folder starts failing, when it works again, and when a sync kept both versions of a file
   (a conflict). They can be turned off in *Settings*.
 - **Settings:** start at login (into the tray), light/dark/system theme, the web UI, the app's and the agent's

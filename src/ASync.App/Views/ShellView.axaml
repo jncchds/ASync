@@ -24,6 +24,7 @@
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
           <Button Classes="icon" Content="Web UI" Command="{Binding OpenWebUiCommand}" ToolTip.Tip="Open the web UI in the browser"
                   IsVisible="{Binding OffersWebUi}" />
+          <Button Classes="icon" Name="LogButton" Content="☰" Command="{Binding OpenLogCommand}" ToolTip.Tip="Activity log: what the agent is doing" />
           <Button Classes="icon" Name="SettingsButton" Content="⚙ Settings" Command="{Binding OpenSettingsCommand}" />
         </StackPanel>
       </Grid>
@@ -81,6 +82,11 @@
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <ContentControl Name="AddFolderHost" Content="{Binding AddFolderPage}" MaxWidth="860" Padding="16" />
       </ScrollViewer>
+    </Border>
+
+    <!-- The Log page covers the pages while open (it scrolls its own list). -->
+    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding LogPage, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ContentControl Name="LogHost" Content="{Binding LogPage}" MaxWidth="1100" Padding="16" />
     </Border>
 
     <!-- Dialogs (unlock) over everything. -->

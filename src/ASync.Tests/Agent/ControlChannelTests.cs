@@ -44,6 +44,10 @@ internal sealed class FakeControlHandler : IControlHandler
         return Task.FromResult($"\"Docs\" {(paused ? "paused" : "resumed")} on this device.");
     }
 
+    public ASync.Agent.ActivityLog Log { get; } = new();
+
+    public Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) => Task.FromResult(Log.Query(query));
+
     public Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct)
     {
         Calls.Add("set-excludes " + folderId + " " + string.Join(",", excludes));
@@ -139,6 +143,19 @@ public class ControlChannelTests : IAsyncLifetime
         Assert.Contains("unlocked", await _client.UnlockAsync(7, "correct horse"));
         Assert.Equal(["sync 7 True", "pause 7", "resume 7", "set-path 7 /data/docs", "unlock 7"], _handler.Calls);
         Assert.Equal("correct horse", _handler.LastSecret);
+    }
+
+    [Fact]
+    public async Task Logs_RoundTripWithTheQuery()
+    {
+        _handler.Log.Write(LogSeverity.Information, "Docs", "Listing the storage…");
+        _handler.Log.Write(LogSeverity.Error, "agent", "It broke", "System.IO.IOException: disk\n   at X");
+        var page = await _client.LogsAsync(new LogQueryDto(MinLevel: LogSeverity.Warning));
+        var line = Assert.Single(page.Lines);
+        Assert.Equal((2L, LogSeverity.Error, "agent", "It broke"), (line.Id, line.Level, line.Source, line.Message));
+        Assert.StartsWith("System.IO.IOException", line.Detail);
+        Assert.Equal(["Docs", "agent"], page.Sources);
+        Assert.Equal(ASync.Agent.ActivityLog.Capacity, page.Capacity);
     }
 
     [Fact]

@@ -6,6 +6,9 @@
   listing the storage, comparing, applying N changes: uploading/downloading, cleaning up, reporting) on the folder's card
   in the apps and in `async-cli service status`, instead of a bare progress bar and "Starting…". The agent's log gets a
   line when each step starts and one with how long it took.
+- feat(apps): **activity log.** ☰ in the app's top bar opens what the agent is doing, newest first and following live: run
+  steps with durations, results, skipped folders and problems, with an error's details on demand. Filters by level, folder
+  and text, *Pause*, and *Older lines*. The agent keeps its last 5,000 lines in memory (new control operation `logs`).
 
 ## v0.1.7 — 2026-12-03
 

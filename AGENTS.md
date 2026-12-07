@@ -1649,6 +1649,14 @@ runs two agents of one user.
     Transport Backup folder's `recoveryKey`), `join-folder` (`folderId`, `path`, `direction`), `leave-folder` (`folderId`;
     task 18): the device adding folders itself, through the server's device endpoints, then a reload (see "Adding folders
     from the apps");
+  - `logs` (`logQuery`: `{before?, after?, minLevel, source?, text?, limit}`): the agent's recent log lines, newest first,
+    with the sources in memory and the capacity (`ActivityLog`: a ring of the last 5,000 lines, filled by
+    `ActivityLogProvider`, which `AgentRuntime` adds to its `ILoggerFactory`, so it sees what the host's level filters
+    let through). A line's source is the folder its `Name` argument names when the message quotes it (`"Docs": …`,
+    the prefix then dropped), else the logger's category. The apps' **Log page** (`LogViewModel`, ☰ in the top bar) asks
+    for the newest 300, follows with `after` once a second while open and not paused, pages back with `before`, and
+    filters by level (Everything / Info + / Warnings + / Errors), source (exact: folders may differ only in case) and text;
+    an exception's text is the line's `detail`, shown on demand. An older agent answers "Unknown operation", shown as is;
   - `subscribe`: the connection then carries only events: a full `status` first, then `folder` changes, `run-finished`
     with the result, progress twice a second while it moves, `status` on connection or folder-list changes. A
     subscriber that does not keep up loses its oldest events (bounded channel of 256) instead of slowing the agent.

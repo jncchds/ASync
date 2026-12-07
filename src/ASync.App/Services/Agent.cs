@@ -64,6 +64,10 @@ public interface IAgentSession : IAsyncDisposable
 
     Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => throw new ControlException(NoFolders);
 
+    /// <summary>The agent's recent log lines, newest first (the Log page).</summary>
+    Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) =>
+        throw new ControlException("This agent keeps no log for the app: update it (the agent service updates with the app).");
+
     /// <summary>The device's photo library: what may be read, and its albums (task 19).</summary>
     Task<MediaLibraryDto> MediaLibraryAsync(CancellationToken ct) => throw new ControlException(NoPhotos);
 
@@ -127,6 +131,7 @@ public sealed class ControlAgentConnector(string configDirectory) : IAgentConnec
             client.JoinFolderAsync(folderId, path, direction, excludes, ct);
         public Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct) => client.SetExcludesAsync(folderId, excludes, ct);
         public Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => client.LeaveFolderAsync(folderId, ct);
+        public Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) => client.LogsAsync(query, ct);
         public Task<MediaLibraryDto> MediaLibraryAsync(CancellationToken ct) => client.MediaLibraryAsync(ct);
         public Task<string> SetMediaAsync(int folderId, MediaSelectionDto media, CancellationToken ct) => client.SetMediaAsync(folderId, media, ct);
         public Task<FolderAddedDto> JoinPhotosAsync(int folderId, MediaSelectionDto media, CancellationToken ct) => client.JoinPhotosAsync(folderId, media, ct);
