@@ -56,6 +56,19 @@ public sealed class S3BackendTests : BackendConformanceTests
         await backend.DeleteAsync("c/dst.bin");
     }
 
+    /// <summary>ASync never creates buckets; a connection test names a missing one instead of S3's vague answer.</summary>
+    [SkippableFact]
+    public async Task ConnectionTest_NamesAMissingBucket()
+    {
+        await using var backend = await CreateS3Async(s => new S3Backend(s)); // makes sure the test bucket exists
+        Skip.If(backend is null, "S3 test server not configured.");
+        var settings = Settings(TestServers.Env("ASYNC_TEST_S3")!) with { Bucket = "async-missing-" + Guid.NewGuid().ToString("N")[..8] };
+        var result = await StorageBackendFactory.TestAsync(settings);
+        Assert.False(result.Ok);
+        Assert.Contains($"The bucket '{settings.Bucket}' does not exist", result.Error);
+        Assert.True((await StorageBackendFactory.TestAsync(Settings(TestServers.Env("ASYNC_TEST_S3")!))).Ok, "the existing test bucket passes");
+    }
+
     /// <summary>Unfinished multipart uploads never show in a listing; clean-up aborts them by age.</summary>
     [SkippableFact]
     public async Task StaleMultipartUploads_AreAborted()
