@@ -222,8 +222,7 @@ builder.Services.AddSingleton<DeviceConnections>();
 builder.Services.AddSingleton<IDeviceBrowseChannel, HubDeviceBrowseChannel>();
 builder.Services.AddScoped<IDeviceWaker, PushDeviceWaker>();
 builder.Services.AddScoped<DeviceBrowseService>();
-builder.Services.AddScoped<DeviceMediaService>();
-builder.Services.AddScoped<DeviceCollectionsService>();
+builder.Services.AddScoped<DeviceListService>();
 
 // ── API ──────────────────────────────────────────────────────────────────────
 // Enums travel as strings, in controllers and SignalR alike.

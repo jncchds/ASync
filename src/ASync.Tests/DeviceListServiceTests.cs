@@ -8,10 +8,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace ASync.Tests;
 
 /// <summary>
-/// <see cref="DeviceMediaService"/> (the albums of a Photos folder's picker): an asleep phone woken and asked, one that does not
+/// <see cref="DeviceListService"/> (the albums of a Photos folder's picker): an asleep phone woken and asked, one that does not
 /// wake or refuses the wake-up falls back to its last list, a slow or failing answer too, an older app, and what is stored.
 /// </summary>
-public class DeviceMediaServiceTests
+public class DeviceListServiceTests
 {
     private sealed class World
     {
@@ -20,7 +20,7 @@ public class DeviceMediaServiceTests
         public readonly FakeDeviceRepository Devices;
         public readonly DeviceConnections Connections = new(NullLogger<DeviceConnections>.Instance);
         public readonly DeviceBrowseServiceTests.FakeChannel Channel = new();
-        public readonly DeviceMediaService Service;
+        public readonly DeviceListService Service;
         public readonly AppUser Alice;
         public readonly Device Phone;
 
@@ -30,7 +30,7 @@ public class DeviceMediaServiceTests
             Alice = Users.Add("alice");
             Phone = new Device { Id = Guid.NewGuid(), UserId = Alice.Id, Name = "Pixel", Platform = DevicePlatform.Android, PublicKey = "k", CreatedAt = DateTime.UtcNow };
             Devices.Devices.Add(Phone);
-            Service = new DeviceMediaService(Devices, Connections, Channel, Waker, TimeProvider.System, NullLogger<DeviceMediaService>.Instance)
+            Service = new DeviceListService(Devices, Connections, Channel, Waker, TimeProvider.System, NullLogger<DeviceListService>.Instance)
             {
                 Timeout = TimeSpan.FromSeconds(1), WakeWait = TimeSpan.FromSeconds(2),
             };
@@ -53,7 +53,7 @@ public class DeviceMediaServiceTests
         Assert.Equal("Camera", albums.Albums.Single().Name);
         Assert.NotNull(w.Phone.MediaAlbumsAt);
         Assert.Equal(MediaAccess.Full, w.Phone.MediaAccess);
-        Assert.Equal("Camera", DeviceMediaService.StoredAlbums(w.Phone).Single().Name);
+        Assert.Equal("Camera", DeviceListService.StoredAlbums(w.Phone).Single().Name);
     }
 
     [Fact]

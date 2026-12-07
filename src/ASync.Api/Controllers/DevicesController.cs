@@ -76,8 +76,8 @@ public class DevicesController : ControllerBase
     /// </summary>
     [HttpGet("{id:guid}/albums")]
     [EnableRateLimiting(RateLimits.Browse)]
-    public async Task<ActionResult<DeviceAlbumsDto>> Albums(Guid id, [FromServices] DeviceMediaService media) =>
-        await media.AlbumsAsync(User.UserId(), id, HttpContext.RequestAborted) is { } albums ? albums : NotFound(new { message = "Device not found." });
+    public async Task<ActionResult<DeviceAlbumsDto>> Albums(Guid id, [FromServices] DeviceListService lists) =>
+        await lists.AlbumsAsync(User.UserId(), id, HttpContext.RequestAborted) is { } albums ? albums : NotFound(new { message = "Device not found." });
 
     /// <summary>
     /// The device's contact accounts or calendars with counts (a Contacts or Calendars folder's selection): live like the
@@ -85,12 +85,12 @@ public class DevicesController : ControllerBase
     /// </summary>
     [HttpGet("{id:guid}/collections")]
     [EnableRateLimiting(RateLimits.Browse)]
-    public async Task<ActionResult<DeviceCollectionsDto>> Collections(Guid id, [FromQuery] FolderKind kind, [FromServices] DeviceCollectionsService collections)
+    public async Task<ActionResult<DeviceCollectionsDto>> Collections(Guid id, [FromQuery] FolderKind kind, [FromServices] DeviceListService lists)
     {
         // Ownership first: someone else's device is not found, whatever the request says.
         if (await _devices.GetAsync(id) is not { } device || device.UserId != User.UserId()) return NotFound(new { message = "Device not found." });
         if (kind is not (FolderKind.Contacts or FolderKind.Calendars)) return BadRequest(new { message = "kind is Contacts or Calendars." });
-        return await collections.CollectionsAsync(User.UserId(), id, kind, HttpContext.RequestAborted) is { } list ? list : NotFound(new { message = "Device not found." });
+        return await lists.CollectionsAsync(User.UserId(), id, kind, HttpContext.RequestAborted) is { } list ? list : NotFound(new { message = "Device not found." });
     }
 
     private ActionResult<BrowseListing> Answer(BrowseOutcome outcome) =>
