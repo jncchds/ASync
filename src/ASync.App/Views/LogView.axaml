@@ -17,6 +17,30 @@
     <Style Selector="ListBox#LogLines ListBoxItem:selected /template/ ContentPresenter, ListBox#LogLines ListBoxItem:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
     </Style>
+    <!-- Wide: the message beside the time, level and source (set here, not on the controls, so the query below can change it). -->
+    <Style Selector="StackPanel.message">
+      <Setter Property="Grid.Column" Value="3" />
+    </Style>
+    <Style Selector="Border.source">
+      <Setter Property="MaxWidth" Value="180" />
+    </Style>
+    <Style Selector="Border.detail">
+      <Setter Property="Margin" Value="84,0,0,0" />
+    </Style>
+    <!-- Narrow (a phone): the message goes under the time, level and source instead of beside them. -->
+    <ContainerQuery Name="LogList" Query="max-width:560">
+      <Style Selector="StackPanel.message">
+        <Setter Property="Grid.Row" Value="1" />
+        <Setter Property="Grid.Column" Value="0" />
+        <Setter Property="Grid.ColumnSpan" Value="4" />
+      </Style>
+      <Style Selector="Border.source">
+        <Setter Property="MaxWidth" Value="130" />
+      </Style>
+      <Style Selector="Border.detail">
+        <Setter Property="Margin" Value="0" />
+      </Style>
+    </ContainerQuery>
     <Style Selector="Button.level">
       <Setter Property="Padding" Value="10,4" />
       <Setter Property="FontSize" Value="12.5" />
@@ -52,7 +76,7 @@
       <TextBlock Name="LogError" Text="{Binding Error}" TextWrapping="Wrap" />
     </Border>
 
-    <Border Grid.Row="4" Classes="card" Padding="12,6">
+    <Border Grid.Row="4" Classes="card" Padding="12,6" Container.Name="LogList" Container.Sizing="Width">
       <Grid>
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" Height="4" VerticalAlignment="Top" />
         <TextBlock Classes="muted" Name="LogEmpty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Margin="4,8" TextWrapping="Wrap" />
@@ -61,23 +85,23 @@
             <DataTemplate DataType="vm:LogLineViewModel">
               <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,5">
                 <StackPanel Spacing="4">
-                  <Grid ColumnDefinitions="76,Auto,Auto,*" ColumnSpacing="8">
+                  <Grid ColumnDefinitions="76,Auto,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="2">
                     <TextBlock Classes="muted small" Text="{Binding Time}" ToolTip.Tip="{Binding FullTime}" VerticalAlignment="Top" Margin="0,2,0,0" />
                     <Border Grid.Column="1" Classes="pill" Classes.accent="{Binding IsInfo}" Classes.warning="{Binding IsWarning}"
                             Classes.danger="{Binding IsError}" VerticalAlignment="Top">
                       <TextBlock Text="{Binding LevelText}" />
                     </Border>
-                    <Border Grid.Column="2" Classes="pill" VerticalAlignment="Top" MaxWidth="180">
+                    <Border Grid.Column="2" Classes="pill source" VerticalAlignment="Top">
                       <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Source}" />
                     </Border>
-                    <StackPanel Grid.Column="3" Orientation="Vertical" Spacing="2">
+                    <StackPanel Classes="message" Orientation="Vertical" Spacing="2">
                       <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13"
                                            Classes.error="{Binding IsError}" />
                       <Button Classes="link small" Content="{Binding DetailHint}" Command="{Binding ToggleDetailCommand}"
                               IsVisible="{Binding HasDetail}" HorizontalAlignment="Left" />
                     </StackPanel>
                   </Grid>
-                  <Border IsVisible="{Binding IsOpen}" Background="{DynamicResource MutedFaint}" CornerRadius="6" Padding="8" Margin="84,0,0,0">
+                  <Border Classes="detail" IsVisible="{Binding IsOpen}" Background="{DynamicResource MutedFaint}" CornerRadius="6" Padding="8">
                     <SelectableTextBlock Classes="mono" Text="{Binding Detail}" TextWrapping="Wrap" FontSize="11.5" />
                   </Border>
                 </StackPanel>

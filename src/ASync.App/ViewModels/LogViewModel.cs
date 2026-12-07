@@ -33,6 +33,7 @@ public sealed partial class LogViewModel : ObservableObject
         _shell = shell;
         Sources.Add(AllSources);
         SelectedSource = AllSources;
+        Subtitle = Explanation(null);
     }
 
     public ObservableCollection<LogLineViewModel> Lines { get; } = [];
@@ -46,7 +47,7 @@ public sealed partial class LogViewModel : ObservableObject
     [ObservableProperty] public partial bool LoadingOlder { get; private set; }
     [ObservableProperty] public partial bool AtEnd { get; private set; } = true;
     [ObservableProperty] public partial string? Error { get; private set; }
-    [ObservableProperty] public partial string Subtitle { get; private set; } = Explanation(null);
+    [ObservableProperty] public partial string Subtitle { get; private set; } = "";
 
     public bool IsEverything => Level == LogFilterLevel.Everything;
     public bool IsInfo => Level == LogFilterLevel.Info;
@@ -59,10 +60,13 @@ public sealed partial class LogViewModel : ObservableObject
         ? "No log lines that match the filter."
         : "No log lines yet. Press Sync now on a folder to see what happens.";
 
-    private static string Explanation(int? capacity) =>
+    /// <summary>On a computer the agent is a service with a log file; on a phone it runs in the app and keeps only these lines.</summary>
+    private string Explanation(int? capacity) =>
         "What the agent is doing, step by step: each run's steps and how long they took, its results, folders it skipped and why, " +
         $"and problems. Not every file. The agent keeps its last {(capacity ?? 5000).ToString("N0", CultureInfo.InvariantCulture)} lines " +
-        "since it started; the full history is in its log file (Windows, macOS) or the system's log (Linux: journalctl --user -u async-agent).";
+        (_shell.Platform.DeviceNoun == "computer"
+            ? "since it started; the full history is in its log file (Windows, macOS) or the system's log (Linux: journalctl --user -u async-agent)."
+            : $"since the app started on this {_shell.Platform.DeviceNoun}.");
 
     private LogQueryDto Query(long? before = null, long? after = null) => new(before, after,
         Level switch

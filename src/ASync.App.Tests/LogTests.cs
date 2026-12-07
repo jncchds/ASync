@@ -3,6 +3,7 @@ using ASync.App.ViewModels;
 using ASync.App.Views;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
@@ -144,11 +145,50 @@ public class LogTests
         f.Shell.LogPage!.Lines[0].IsOpen = true;
         await Pump(() => true);
         Screenshot(window, "desktop-log");
+        Assert.True(Named<TextBlock>(window, "LogButtonLabel").IsEffectivelyVisible);
+
+        // A narrow window: the top bar's buttons keep only their icons, the lines put the message under the time and source.
+        window.Width = 480;
+        await Pump(() => true);
+        window.UpdateLayout();
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Classes.Contains("bar-label") && t.IsEffectivelyVisible);
+        Screenshot(window, "desktop-log-narrow");
+        window.Width = 1000;
+        await Pump(() => true);
 
         Named<Button>(window, "LevelErrors").Command!.Execute(Named<Button>(window, "LevelErrors").CommandParameter);
         await Pump(() => f.Shell.LogPage!.Lines.Count == 1);
         Named<Button>(window, "CloseLog").Command!.Execute(null);
         await Pump(() => f.Shell.LogPage is null);
+    }
+
+    [AvaloniaFact]
+    public async Task OnAPhone_ThePageFits_WithoutHorizontalOverflow()
+    {
+        var f = new ShellFixture();
+        await using var _ = f;
+        f.Platform.Phone = true;
+        f.Agent.Log.Write(LogSeverity.Information, "Camera", "Backing up (full scan (no snapshot yet))…");
+        f.Agent.Log.Write(LogSeverity.Information, "Camera", "Backing up (full scan (no snapshot yet)) took 2 min 14 s");
+        f.Agent.Log.Write(LogSeverity.Warning, "A folder with a rather long name", "Failed: Cannot read /storage/emulated/0/DCIM/Camera (permission denied).");
+        f.Agent.Log.Write(LogSeverity.Error, "agent", "Live updates are unavailable", "System.Net.Http.HttpRequestException: Connection refused\n   at ASync…");
+        f.Start(Statuses.Connected());
+        var window = new Window { Width = 360, Height = 740, Content = new ShellView { DataContext = f.Shell } };
+        window.Show();
+        await Pump(() => f.Shell.Status is not null);
+
+        await f.Shell.OpenLogCommand.ExecuteAsync(null);
+        await Pump(() => window.GetVisualDescendants().OfType<LogView>().Any(v => v.IsEffectivelyVisible) && f.Shell.LogPage is { Lines.Count: 4 });
+        f.Shell.LogPage!.Lines[0].IsOpen = true;
+        await Pump(() => true);
+        window.UpdateLayout();
+
+        var outside = window.GetVisualDescendants().OfType<Control>()
+            .Where(c => c.IsEffectivelyVisible && c.Bounds.Width > 0 && c.TranslatePoint(new Point(c.Bounds.Width, 0), window) is { } right && right.X > 360.5)
+            .Select(c => $"{c.GetType().Name} {c.Name} {c.Bounds.Width}")
+            .ToList();
+        Screenshot(window, "phone-log");
+        Assert.Empty(outside);
     }
 
     /// <summary>With <c>ASYNC_APP_SCREENSHOTS=&lt;dir&gt;</c>: the page, light and dark.</summary>

@@ -3,6 +3,7 @@ using ASync.Agent.Control;
 using ASync.App.Services;
 using ASync.App.ViewModels;
 using ASync.Contracts;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ASync.App.Tests;
@@ -175,6 +176,43 @@ public class InProcessAgentTests
             shell.Enroll.Code = "K7QD-M2XP-9RWA";
             await shell.Enroll.EnrollCommand.ExecuteAsync(null);
             Assert.StartsWith("Cannot reach the server", shell.Enroll.Error);
+
+            await stop.CancelAsync();
+            await running;
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task TheLogPage_ReadsARealInProcessAgent_WithThePhonesLoggerFactory()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "async-inproc-" + Guid.NewGuid().ToString("N")[..10]);
+        // As AndroidAgent and IosAgent make it: a factory of their own (Logcat, os_log), Information and up.
+        using var loggers = Microsoft.Extensions.Logging.LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Information));
+        await using var runtime = new AgentRuntime(new AgentOptions
+        {
+            ConfigDirectory = dir, WaitForIdentity = true, ControlChannel = false, Version = "1.0.0",
+            IdentityPollInterval = TimeSpan.FromMilliseconds(100),
+        }, loggers);
+        try
+        {
+            runtime.Start();
+            using var stop = new CancellationTokenSource();
+            var running = runtime.RunAsync(stop.Token);
+            await using var shell = new ShellViewModel(new InProcessAgentConnector(runtime, runtime.Events, () => runtime.IsStarted),
+                new FakeService(), new FakePlatform { Phone = true }, new MemorySettings()) { RetryInterval = TimeSpan.FromMilliseconds(50) };
+            shell.Start();
+            await ShellFixture.Until(() => shell.Status is not null, "the first status");
+
+            loggers.CreateLogger("agent").LogInformation("\"{Name}\": {Step}", "Camera", "Backing up…");
+            await shell.OpenLogCommand.ExecuteAsync(null);
+            var log = shell.LogPage!;
+            Assert.Null(log.Error);
+            var line = Assert.Single(log.Lines, l => l.Source == "Camera");
+            Assert.Equal("Backing up…", line.Message);
 
             await stop.CancelAsync();
             await running;

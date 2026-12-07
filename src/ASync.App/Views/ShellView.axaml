@@ -7,7 +7,15 @@
   <Grid RowDefinitions="Auto,Auto,Auto,*">
     <!-- Top bar: app name and version pill (like the web UI's sidebar head), web UI and settings. -->
     <Border Grid.Row="0" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
-            Padding="14,8">
+            Padding="14,8" Container.Name="TopBar" Container.Sizing="Width">
+      <Border.Styles>
+        <!-- Not much room (a phone, a narrow window): the buttons show only their icons (the tooltips still name them). -->
+        <ContainerQuery Name="TopBar" Query="max-width:520">
+          <Style Selector="TextBlock.bar-label">
+            <Setter Property="IsVisible" Value="False" />
+          </Style>
+        </ContainerQuery>
+      </Border.Styles>
       <Grid ColumnDefinitions="Auto,*,Auto">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Border Width="26" Height="26" CornerRadius="7" Background="{DynamicResource Accent}">
@@ -22,10 +30,25 @@
           </Button>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-          <Button Classes="icon" Content="Web UI" Command="{Binding OpenWebUiCommand}" ToolTip.Tip="Open the web UI in the browser"
-                  IsVisible="{Binding OffersWebUi}" />
-          <Button Classes="icon" Name="LogButton" Content="☰" Command="{Binding OpenLogCommand}" ToolTip.Tip="Activity log: what the agent is doing" />
-          <Button Classes="icon" Name="SettingsButton" Content="⚙ Settings" Command="{Binding OpenSettingsCommand}" />
+          <Button Classes="icon" Name="WebUiButton" Command="{Binding OpenWebUiCommand}" ToolTip.Tip="Open the web UI in the browser"
+                  IsVisible="{Binding OffersWebUi}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Data="{StaticResource WebGlyph}" Width="14" Height="14" VerticalAlignment="Center" />
+              <TextBlock Classes="bar-label" Text="Web UI" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="icon" Name="LogButton" Command="{Binding OpenLogCommand}" ToolTip.Tip="Activity log: what the agent is doing">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Text="☰" VerticalAlignment="Center" />
+              <TextBlock Classes="bar-label" Name="LogButtonLabel" Text="Log" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="icon" Name="SettingsButton" Command="{Binding OpenSettingsCommand}" ToolTip.Tip="Settings">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Text="⚙" VerticalAlignment="Center" />
+              <TextBlock Classes="bar-label" Text="Settings" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </StackPanel>
       </Grid>
     </Border>
