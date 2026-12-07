@@ -29,3 +29,6 @@ Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, ses
 - 2026-12-07: C1 merged into cleanup (merge after 6e8ff09; CLAUDE.md controller note fixed in 83dd23f); worktree and branches removed, worker stopped. Open for C3: api.ts "Unsupported" BrowseAvailability label is dead.
 - 2026-12-07: C2 started — worker "ASync C2 scripts tidy" (id 2f514910), branch task/c02-scripts.
 - 2026-12-07: C2 merged into cleanup (47625bb); worktree and branches removed, worker stopped. Note: worker report said session dc9c0e but agent id is 2f514910.
+- 2026-12-07: C3 started — worker "ASync C3 web foundations" (id 8e95886b), branch task/c03-web-foundations.
+- 2026-12-07 20:15: C3 worker hit the usage limit before any work; resumed (same id 8e95886b). Orchestrator ref is now 406d4e after a restart. A message from noproj-6a relayed backup requirements (no-encryption option; keep the original structure, versions in .async); not part of this series, asked the user.
+- 2026-12-07: C3 merged into cleanup (d5a9374). The worker session 8e95886b was still working (the user talked to it after its report), so its worktree and branches are kept; clean up later.
