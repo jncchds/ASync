@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: feedback
   originSessionId: 350c2166-7902-4d4f-8014-c3f81fe62499
-  modified: 2026-12-07T14:28:02.639Z
+  modified: 2026-12-07T20:07:33.262Z
 ---
 
 Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, session id 350c2166-7902-4d4f-8014-c3f81fe62499). It runs from worktree `.claude/worktrees/cleanup` on the integration branch `cleanup`, which is pushed to origin. Task branches `task/cNN-*` merge into `cleanup`; `cleanup` goes into local `main` (never push main). Records live in `docs/orchestration/cleanup/` (plan, briefs/common.md, briefs/task-cNN.md, reports/).
@@ -32,3 +32,6 @@ Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, ses
 - 2026-12-07: C3 started — worker "ASync C3 web foundations" (id 8e95886b), branch task/c03-web-foundations.
 - 2026-12-07 20:15: C3 worker hit the usage limit before any work; resumed (same id 8e95886b). Orchestrator ref is now 406d4e after a restart. A message from noproj-6a relayed backup requirements (no-encryption option; keep the original structure, versions in .async); not part of this series, asked the user.
 - 2026-12-07: C3 merged into cleanup (d5a9374). The worker session 8e95886b was still working (the user talked to it after its report), so its worktree and branches are kept; clean up later.
+- 2026-12-07: C4 started — worker "ASync C4 web minimal" (id ac2dc7ef), branch task/c04-web-minimal; it begins with mockups for the user.
+- 2026-12-07 21:05: C3 worktree and branches removed, worker stopped. C4 had no pid (blocked waiting for mockup feedback) and was revived with --resume. Orchestrator ref is now 4e9735; refs change on every restart, so workers find it by id with `claude agents --json`.
+- 2026-12-07: the user added task D1 (open-layout backups design doc, no code; see [[open-layout-backups]]) after C4, before C5.
