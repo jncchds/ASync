@@ -7,8 +7,6 @@ export interface ConfirmOptions {
   confirmLabel: string
   /** A red confirming button, for what cannot be undone. */
   danger?: boolean
-  /** The text to type before the button works (a folder's or user's name), for destructive actions. */
-  typeToConfirm?: string
 }
 
 export interface PromptOptions {

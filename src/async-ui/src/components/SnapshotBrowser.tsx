@@ -12,11 +12,10 @@ interface Props {
   folder: Folder
   /** Bumped by the page when a device reports a sync, so new snapshots show up. */
   refresh: number
-  onClose: () => void
 }
 
 /** Lists a Transport Backup folder's snapshots, walks their directories and downloads files or whole directories. */
-export default function SnapshotBrowser({ folder, refresh, onClose }: Props) {
+export default function SnapshotBrowser({ folder, refresh }: Props) {
   const [snapshots, setSnapshots] = useState<Snapshot[] | null>(null)
   const [selected, setSelected] = useState<Snapshot | null>(null)
   const [tree, setTree] = useState<SnapshotTree | null>(null)
@@ -43,11 +42,7 @@ export default function SnapshotBrowser({ folder, refresh, onClose }: Props) {
   const mergeTitle = folder.kind === 'Contacts' ? 'Every contact of this account in one vCard file' : 'Every event of this calendar in one iCalendar file'
 
   return (
-    <div className="card section">
-      <div className="header">
-        <h2>🕘 Snapshots of {folder.name}</h2>
-        <button type="button" className="secondary small" onClick={onClose}>Close</button>
-      </div>
+    <div className="panel">
       <ErrorMessage error={error || opening.error || downloads.error} />
 
       {snapshots === null ? <Loading /> : snapshots.length === 0 ? (

@@ -4,11 +4,10 @@ import {
   type Folder, type FolderEncryption, type FolderKind, type Retention, type SaveFolder, type StorageBackend, type SyncMode,
 } from '../api'
 import { useAction } from '../hooks/useAction'
-import { KINDS, MODES, changeCapFor, formatWait } from '../utils/folders'
+import { changeCapFor, FOLDER_TYPES, folderTypeLabel, formatWait, RETENTION_PRESETS, retentionPreset } from '../utils/folders'
 import ConflictNotice from './ConflictNotice'
+import { Dialog } from './ui/Dialog'
 import { ErrorMessage } from './ui/Feedback'
-
-const DEFAULT_RETENTION: Retention = { last: 0, hourly: 0, daily: 7, weekly: 4, monthly: 12, yearly: 0, withinHours: 24 }
 
 /** The wait after local changes: the quiet period's presets (seconds; "Immediately" waits 5 seconds). */
 const CHANGE_DELAYS: { seconds: number; label: string }[] = [
@@ -38,6 +37,9 @@ const RETENTION_FIELDS: { key: keyof Retention; label: string }[] = [
   { key: 'yearly', label: 'Yearly' },
 ]
 
+/** The name and directory a phone folder starts with, replaced while they still hold another type's default. */
+const KIND_DEFAULTS: Partial<Record<FolderKind, string>> = { Photos: 'Photos', Contacts: 'Contacts', Calendars: 'Calendars' }
+
 interface Props {
   backends: StorageBackend[]
   /** The folder as currently loaded (live updates replace it while the form is open). */
@@ -49,7 +51,10 @@ interface Props {
   onReload: () => void
 }
 
-/** Create or edit a folder. Mode, encryption, kind, storage and directory are fixed once it exists. */
+/**
+ * Create or edit a folder, in a dialog. The type (mode and kind), encryption, storage and directory are chosen once;
+ * the rarely changed settings are under Advanced.
+ */
 export default function FolderForm({ backends, existing, onSaved, onCancel, onReload }: Props) {
   const [startRevision] = useState(existing?.revision)
   const [name, setName] = useState(existing?.name ?? '')
@@ -60,7 +65,8 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
   const [rootPath, setRootPath] = useState(existing?.rootPath ?? '')
   const [interval, setIntervalMinutes] = useState(existing?.intervalMinutes ?? 60)
   const [excludes, setExcludes] = useState((existing?.excludes ?? []).join('\n'))
-  const [retention, setRetention] = useState<Retention>(existing?.retention ?? DEFAULT_RETENTION)
+  const [retention, setRetention] = useState<Retention>(existing?.retention ?? RETENTION_PRESETS[0].retention)
+  const [customRetention, setCustomRetention] = useState(() => retentionPreset(existing?.retention ?? RETENTION_PRESETS[0].retention) === null)
   const [versionsDays, setVersionsDays] = useState(existing?.versionsKeepDays ?? 30)
   const [trashDays, setTrashDays] = useState(existing?.trashKeepDays ?? 30)
   const [pruneDays, setPruneDays] = useState(existing?.pruneIntervalDays ?? 7)
@@ -74,35 +80,21 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
   const action = useAction()
   const [conflict, setConflict] = useState(false)
 
-  const fixed = existing !== undefined
   const changedElsewhere = existing !== undefined && existing.revision !== startRevision
   const canTakeOver = mode === 'Backup' && encryption === 'Transport'
 
-  const chooseMode = (m: SyncMode) => {
+  const chooseType = (m: SyncMode, k: FolderKind) => {
     setMode(m)
-    if (m !== 'Backup') { setEncryption('Transport'); setKind('Files') }
-    else if (kind !== 'Files') setKind('Files')
-  }
-
-  /** "Contacts" / "Calendars": a Backup folder of a phone's address book or calendars. */
-  const chooseCollections = (k: 'Contacts' | 'Calendars') => {
-    setMode('Backup')
     setKind(k)
-    const defaults = ['', 'Photos', 'Contacts', 'Calendars']
-    if (defaults.includes(name.trim())) setName(k)
-    if (['', 'photos', 'contacts', 'calendars'].includes(rootPath.trim())) setRootPath(k.toLowerCase())
+    if (m !== 'Backup') setEncryption('Transport')
+    // A phone folder's name and directory, unless something of one's own was typed.
+    const defaults = ['', ...Object.values(KIND_DEFAULTS)]
+    const next = KIND_DEFAULTS[k] ?? ''
+    if (defaults.includes(name.trim())) setName(next)
+    if (defaults.map(d => d.toLowerCase()).includes(rootPath.trim())) setRootPath(next.toLowerCase())
   }
 
-  /** "Photos & videos": a Backup folder of a phone's photo library. */
-  const choosePhotos = () => {
-    setMode('Backup')
-    setKind('Photos')
-    if (['', 'Contacts', 'Calendars'].includes(name.trim())) setName('Photos')
-    if (['', 'contacts', 'calendars'].includes(rootPath.trim())) setRootPath('photos')
-  }
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const save = async () => {
     setConflict(false)
     const req: SaveFolder = {
       name: name.trim(), mode, encryption, kind, storageBackendId: backendId, rootPath: rootPath.trim(),
@@ -124,34 +116,24 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
     if (saved) onSaved(saved)
   }
 
-  return (
-    <form className="card section" onSubmit={save}>
-      <div className="header">
-        <h2>{existing ? `Edit ${existing.name}` : 'Add folder'}</h2>
-        <button type="button" className="secondary small" onClick={onCancel}>Cancel</button>
-      </div>
+  const sub = existing && <>
+    {folderTypeLabel(existing.mode, existing.kind)}
+    {existing.mode === 'Backup' && (existing.encryption === 'EndToEnd' ? ' · 🔒 End-to-end' : ' · Standard encryption')}
+    {' · '}{existing.storageBackendName} / <code>{existing.rootPath}</code>
+  </>
 
-      {!fixed && (
-        <div className="type-picker">
-          {MODES.map(m => (
-            <button type="button" key={m.mode} className={`choice${m.mode === mode && kind === 'Files' ? ' selected' : ''}`}
-              onClick={() => chooseMode(m.mode)}>
-              <strong>{m.label}</strong>
-              <span className="muted">{m.blurb}</span>
+  return (
+    <Dialog title={existing ? `Edit ${existing.name}` : 'Add folder'} sub={sub} wide onSubmit={() => void save()} onClose={onCancel}
+      actions={<button type="submit" disabled={action.busy || backends.length === 0}>{existing ? 'Save' : 'Add folder'}</button>}>
+      {!existing && (
+        <div className="type-picker compact">
+          {FOLDER_TYPES.map(t => (
+            <button type="button" key={t.label} className={`choice${t.mode === mode && t.kind === kind ? ' selected' : ''}`}
+              onClick={() => chooseType(t.mode, t.kind)}>
+              <strong>{t.label}</strong>
+              <span className="muted">{t.blurb}</span>
             </button>
           ))}
-          <button type="button" className={`choice${kind === 'Photos' ? ' selected' : ''}`} onClick={choosePhotos}>
-            <strong>Photos &amp; videos</strong>
-            <span className="muted">A phone's photo library, all of it or chosen albums, as snapshots</span>
-          </button>
-          <button type="button" className={`choice${kind === 'Contacts' ? ' selected' : ''}`} onClick={() => chooseCollections('Contacts')}>
-            <strong>Contacts</strong>
-            <span className="muted">A phone's contacts, all accounts or chosen ones, as vCards</span>
-          </button>
-          <button type="button" className={`choice${kind === 'Calendars' ? ' selected' : ''}`} onClick={() => chooseCollections('Calendars')}>
-            <strong>Calendars</strong>
-            <span className="muted">A phone's calendars, all or chosen ones, as iCalendar events</span>
-          </button>
         </div>
       )}
 
@@ -160,177 +142,141 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
           Name
           <input value={name} onChange={e => setName(e.target.value)} required maxLength={100} placeholder="Documents" />
         </label>
-        <label>
-          Storage
-          <select value={backendId} disabled={fixed} onChange={e => setBackendId(Number(e.target.value))} required>
-            {fixed && !backends.some(b => b.id === backendId) && <option value={backendId}>{existing?.storageBackendName}</option>}
-            {backends.map(b => <option key={b.id} value={b.id}>{b.name}{b.shared ? ' (shared)' : ''}</option>)}
-          </select>
-        </label>
-        <label>
-          Directory on the storage
-          <input value={rootPath} disabled={fixed} onChange={e => setRootPath(e.target.value)} required placeholder="documents" />
-          {!fixed && <span className="hint">Folders on one storage must not be inside each other.</span>}
-        </label>
+        {!existing && (
+          <>
+            <label>
+              Storage
+              <select value={backendId} onChange={e => setBackendId(Number(e.target.value))} required>
+                {backends.map(b => <option key={b.id} value={b.id}>{b.name}{b.shared ? ' (shared)' : ''}</option>)}
+              </select>
+            </label>
+            <label>
+              Directory on the storage
+              <input value={rootPath} onChange={e => setRootPath(e.target.value)} required placeholder="documents"
+                title="Folders on one storage must not be inside each other." />
+            </label>
+          </>
+        )}
         <label>
           Sync every (minutes)
           <input type="number" min={1} max={44640} value={interval} onChange={e => setIntervalMinutes(Number(e.target.value))} required />
         </label>
-        {mode !== 'Backup' && (
-          <label>
-            Wait after changes
-            <select value={changeDelay} onChange={e => { const q = Number(e.target.value); setChangeDelay(q); setChangeCap(changeCapFor(q)) }}>
-              {!CHANGE_DELAYS.some(d => d.seconds === changeDelay) && <option value={changeDelay}>{formatWait(changeDelay)}</option>}
-              {CHANGE_DELAYS.map(d => <option key={d.seconds} value={d.seconds}>{d.label}</option>)}
+        {!existing && mode === 'Backup' && (
+          <label className="full">
+            Encryption
+            <select value={encryption} onChange={e => setEncryption(e.target.value as FolderEncryption)}>
+              <option value="Transport">Standard: the server can show and restore files</option>
+              <option value="EndToEnd">End-to-end: only your devices can read the backups</option>
             </select>
             <span className="hint">
-              {changeDelay <= 5
-                ? `Changed files sync within seconds (at the latest ${formatWait(changeCap)} after the first change while they keep changing).`
-                : `Syncs once no file changed for ${formatWait(changeDelay)}, at the latest ${formatWait(changeCap)} after the first change. ` +
-                  'Longer waits mean fewer runs and fewer stored versions' + (mode === 'TwoWay' ? ', but more chance of a conflict with another device.' : '.')}
+              {encryption === 'EndToEnd'
+                ? 'Set it up afterwards on one of its devices. Keep the passphrase and recovery key safe: without them nobody can restore these backups.'
+                : 'You get a recovery key when the folder is created. It is shown once: keep it safe.'}
             </span>
           </label>
-        )}
-        {kind === 'Files' && (
-          <label>
-            Read the whole folder
-            <select value={fullRescan} onChange={e => setFullRescan(Number(e.target.value))}>
-              {!FULL_RESCANS.some(r => r.hours === fullRescan) && <option value={fullRescan}>Every {fullRescan} hours</option>}
-              {FULL_RESCANS.map(r => <option key={r.hours} value={r.hours}>{r.label}</option>)}
-            </select>
-            <span className="hint">
-              Devices look only at what changed since their last run; this often they read through everything, to catch what
-              watching cannot see (files changed while the device was off are caught at its start anyway). Phones do it on Wi-Fi
-              and the charger.
-            </span>
-          </label>
-        )}
-        {mode === 'Backup' && (
-          <>
-            <label>
-              Encryption
-              <select value={encryption} disabled={fixed} onChange={e => setEncryption(e.target.value as FolderEncryption)}>
-                <option value="Transport">Standard: the server can show and restore files</option>
-                <option value="EndToEnd">End-to-end: only your devices can read the backups</option>
-              </select>
-            </label>
-            <label>
-              Contains
-              <select value={kind} disabled={fixed} onChange={e => setKind(e.target.value as FolderKind)}>
-                {KINDS.map(k => <option key={k.kind} value={k.kind}>{k.label}</option>)}
-              </select>
-            </label>
-          </>
         )}
       </div>
-      {fixed && <p className="hint">Mode, encryption, contents, storage and directory cannot change. Create a new folder instead.</p>}
-      {!fixed && kind === 'Photos' && (
-        <p className="hint">
-          Phones back up their photo library into this folder: after creating it, add each phone and choose all photos and videos
-          or some albums. Several phones can share it; each keeps its own snapshots. Originals are stored as they are, beside a
-          small file of their details, in year and month directories.
-        </p>
-      )}
-      {!fixed && (kind === 'Contacts' || kind === 'Calendars') && (
-        <p className="hint">
-          Phones back up their {kind === 'Contacts' ? 'contacts' : 'calendars'} into this folder: after creating it, add each phone and
-          choose {kind === 'Contacts' ? 'all accounts or some (Google, the phone, the SIM…)' : 'all calendars or some, and how far back'}.
-          {kind === 'Contacts' ? ' Each contact is a vCard file with its photo, by account.' : ' Each event is an iCalendar file, by calendar.'} A
-          restore imports them on the phone; the files can also be downloaded and imported anywhere.
-        </p>
-      )}
-      {!fixed && mode === 'Backup' && encryption === 'EndToEnd' && (
-        <p className="hint">
-          After creating it, set it up on one device with <code>async-cli init-encryption</code>. Keep the passphrase and the
-          recovery key it prints: without them nobody, not even the server's admin, can restore these backups. If the directory
-          already holds this folder's backups (from an earlier server), its devices run <code>async-cli unlock</code> instead.
-        </p>
-      )}
-      {!fixed && canTakeOver && (
-        <>
-          <label className="checkbox">
-            <input type="checkbox" checked={takeOver} onChange={e => setTakeOver(e.target.checked)} />
-            The directory already holds backups from an earlier ASync server: take them over
-          </label>
-          {takeOver ? (
+
+      <details className="advanced">
+        <summary>Advanced</summary>
+        <div className="form-row">
+          {mode !== 'Backup' && (
             <label>
-              Their recovery key
-              <input value={takeOverKey} onChange={e => setTakeOverKey(e.target.value)} required autoComplete="off" spellCheck={false}
-                placeholder="ABCD-EFGH-…" />
-              <span className="hint">
-                The snapshots stay and the server continues from them. The earlier server's key to them is removed.
-              </span>
+              Wait after changes
+              <select value={changeDelay} onChange={e => { const q = Number(e.target.value); setChangeDelay(q); setChangeCap(changeCapFor(q)) }}
+                title={`Syncs once no file changed for this long, at the latest ${formatWait(changeCap)} after the first change.`}>
+                {!CHANGE_DELAYS.some(d => d.seconds === changeDelay) && <option value={changeDelay}>{formatWait(changeDelay)}</option>}
+                {CHANGE_DELAYS.map(d => <option key={d.seconds} value={d.seconds}>{d.label}</option>)}
+              </select>
             </label>
-          ) : (
-            <p className="hint">You get a recovery key when the folder is created. It is shown once: keep it safe.</p>
           )}
-        </>
-      )}
-
-      {mode === 'Backup' && (
-        <fieldset className="fieldset">
-          <legend>Housekeeping <span className="muted">(0 days = never)</span></legend>
-          <div className="form-row compact">
+          {kind === 'Files' && (
             <label>
-              Free space every (days)
-              <input type="number" min={0} max={3650} value={pruneDays} onChange={e => setPruneDays(Number(e.target.value))} />
+              Read the whole folder
+              <select value={fullRescan} onChange={e => setFullRescan(Number(e.target.value))}
+                title="Devices look only at what changed; this often they read through everything, to catch what watching cannot see.">
+                {!FULL_RESCANS.some(r => r.hours === fullRescan) && <option value={fullRescan}>Every {fullRescan} hours</option>}
+                {FULL_RESCANS.map(r => <option key={r.hours} value={r.hours}>{r.label}</option>)}
+              </select>
             </label>
-            <label>
-              Verify every (days)
-              <input type="number" min={0} max={3650} value={checkDays} onChange={e => setCheckDays(Number(e.target.value))} />
-            </label>
-            <label>
-              Data read back per verify (%)
-              <input type="number" min={0} max={100} value={checkPercent} onChange={e => setCheckPercent(Number(e.target.value))} />
-            </label>
-          </div>
-          <p className="hint">
-            Freeing space removes the data of snapshots that are no longer kept. Verifying finds damage before you need a
-            restore. {encryption === 'EndToEnd'
-              ? 'For end-to-end folders your devices do both (only they have the key).'
-              : 'The server does both.'}
-          </p>
-        </fieldset>
-      )}
-
-      {mode === 'Backup' ? (
-        <fieldset className="fieldset">
-          <legend>Snapshots to keep <span className="muted">(per device; 0 = none of that kind; the newest is always kept)</span></legend>
+          )}
+          {mode === 'Backup' ? (
+            <>
+              <label className="full">
+                Snapshots to keep <span className="muted">(per device)</span>
+                <select value={customRetention ? 'custom' : retentionPreset(retention) ?? 'custom'}
+                  onChange={e => {
+                    const preset = RETENTION_PRESETS.find(p => p.id === e.target.value)
+                    setCustomRetention(!preset)
+                    if (preset) setRetention(preset.retention)
+                  }}>
+                  {RETENTION_PRESETS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  <option value="custom">Custom</option>
+                </select>
+              </label>
+              <label>
+                Free space every (days)
+                <input type="number" min={0} max={3650} value={pruneDays} onChange={e => setPruneDays(Number(e.target.value))} title="0 = never" />
+              </label>
+              <label>
+                Verify every (days)
+                <input type="number" min={0} max={3650} value={checkDays} onChange={e => setCheckDays(Number(e.target.value))} title="0 = never" />
+              </label>
+              <label>
+                Data read back per verify (%)
+                <input type="number" min={0} max={100} value={checkPercent} onChange={e => setCheckPercent(Number(e.target.value))} />
+              </label>
+            </>
+          ) : (
+            <>
+              <label>
+                Keep old versions (days)
+                <input type="number" min={0} max={3650} value={versionsDays} onChange={e => setVersionsDays(Number(e.target.value))} />
+              </label>
+              <label>
+                Keep deleted files (days)
+                <input type="number" min={0} max={3650} value={trashDays} onChange={e => setTrashDays(Number(e.target.value))} />
+              </label>
+            </>
+          )}
+        </div>
+        {mode === 'Backup' && customRetention && (
           <div className="form-row compact">
             {RETENTION_FIELDS.map(f => (
               <label key={f.key}>
                 {f.label}
-                <input type="number" min={0} value={retention[f.key] ?? 0}
+                <input type="number" min={0} value={retention[f.key] ?? ''}
                   onChange={e => setRetention(r => ({ ...r, [f.key]: f.key === 'withinHours' && e.target.value === '' ? null : Number(e.target.value) }))} />
               </label>
             ))}
           </div>
-        </fieldset>
-      ) : (
-        <div className="form-row">
+        )}
+        {kind === 'Files' && (
           <label>
-            Keep old versions (days)
-            <input type="number" min={0} max={3650} value={versionsDays} onChange={e => setVersionsDays(Number(e.target.value))} />
+            Exclude <span className="muted">(one pattern per line, like .gitignore)</span>
+            <textarea rows={3} value={excludes} onChange={e => setExcludes(e.target.value)} placeholder={'node_modules/\n*.tmp'} />
           </label>
-          <label>
-            Keep deleted files (days)
-            <input type="number" min={0} max={3650} value={trashDays} onChange={e => setTrashDays(Number(e.target.value))} />
-          </label>
-        </div>
-      )}
-
-      <label>
-        Exclude <span className="muted">(one pattern per line, like .gitignore)</span>
-        <textarea rows={3} value={excludes} onChange={e => setExcludes(e.target.value)} placeholder={'node_modules/\n*.tmp'} />
-      </label>
+        )}
+        {!existing && canTakeOver && (
+          <>
+            <label className="checkbox">
+              <input type="checkbox" checked={takeOver} onChange={e => setTakeOver(e.target.checked)} />
+              The directory already holds backups from an earlier ASync server: take them over
+            </label>
+            {takeOver && (
+              <label>
+                Their recovery key
+                <input value={takeOverKey} onChange={e => setTakeOverKey(e.target.value)} required autoComplete="off" spellCheck={false}
+                  placeholder="ABCD-EFGH-…" />
+              </label>
+            )}
+          </>
+        )}
+      </details>
 
       {changedElsewhere && !conflict && <p className="hint warning-text">This folder was changed elsewhere since you opened it.</p>}
       {conflict && <ConflictNotice onReload={onReload} />}
       <ErrorMessage error={action.error} />
-
-      <div className="actions">
-        <button type="submit" disabled={action.busy || backends.length === 0}>{existing ? 'Save' : 'Add folder'}</button>
-      </div>
-    </form>
+    </Dialog>
   )
 }

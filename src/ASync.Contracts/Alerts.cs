@@ -96,10 +96,10 @@ public record SaveAlertSettingsRequest(double? GraceFactor = null, double? Minim
 
 public record AlertDefaultsDto(double GraceFactor, double MinimumGraceHours, int FailureThreshold, int ReminderHours);
 
-/// <summary><paramref name="EmailAvailable"/>: the server has SMTP settings. <paramref name="PushMode"/>: the server's <c>Push__Mode</c>.</summary>
+/// <summary><paramref name="EmailAvailable"/>: the server has SMTP settings.</summary>
 public record AlertSettingsDto(
     double? GraceFactor, double? MinimumGraceHours, int? FailureThreshold, int? ReminderHours, AlertDefaultsDto Defaults,
-    bool EmailAvailable, string PushMode);
+    bool EmailAvailable);
 
 /// <summary>
 /// <paramref name="FolderId"/> is null for problems that are not about one folder (quota, storage); then

@@ -6,6 +6,7 @@ import {
 } from '../api'
 import SettingsForm from '../components/SettingsForm'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
+import { MoreMenu } from '../components/ui/MoreMenu'
 import { StatusPill } from '../components/ui/StatusPill'
 import { useAction } from '../hooks/useAction'
 import { useDialogs } from '../hooks/useDialogs'
@@ -42,9 +43,19 @@ function IncidentRow({ incident: i }: { incident: AlertIncident }) {
   )
 }
 
+/** Delivered or failing, with when and the error in its title. */
+function ChannelPill({ c }: { c: AlertChannel }) {
+  if (!c.enabled) return <StatusPill>Off</StatusPill>
+  if (c.lastSentAt === null) return null
+  const when = `Last message ${relativeTime(c.lastSentAt)} (${formatDate(c.lastSentAt)})`
+  return c.lastOk
+    ? <StatusPill tone="success" title={when}>Delivered</StatusPill>
+    : <StatusPill tone="danger" title={`${when}\n${c.lastError}`}>⚠ Failing</StatusPill>
+}
+
 /**
- * Alerts: open problems (overdue or failing devices, failed checks and prunes), where alerts go (ntfy, webhook,
- * e-mail) and when a device counts as overdue. The server finds problems on its own; no push is needed.
+ * Alerts: open problems (overdue or failing devices, failed checks and prunes, storage, quotas), where alerts go (ntfy,
+ * webhook, e-mail), the problems fixed lately and, under Advanced, when a device counts as overdue.
  */
 export default function Alerts() {
   const dialogs = useDialogs()
@@ -66,17 +77,13 @@ export default function Alerts() {
     <>
       <div className="header">
         <h1>Alerts</h1>
-        {editing === null && <button onClick={() => setEditing('new')}>Add channel</button>}
+        <button onClick={() => setEditing('new')} disabled={!settings.data}>Add channel</button>
       </div>
-      <p className="hint">
-        The server tells you when a device stops syncing or backing up, when storage stops answering or fills up, or when
-        something fails: once per problem, again when it is fixed, and as a reminder while it lasts. It needs nothing on your devices{settings.data?.pushMode === 'None' ? ' and no push service' : ''}.
-      </p>
-      <ErrorMessage error={incidents.error || channels.error || settings.error} />
+      <ErrorMessage error={incidents.error || channels.error || settings.error || action.error} />
 
       <h2>Open problems</h2>
       {incidents.data === null ? <Loading /> : open.length === 0 ? (
-        <Empty>Nothing is wrong: every device synced within its grace period.</Empty>
+        <Empty>Nothing is wrong.</Empty>
       ) : (
         <div className="card-list">{open.map(i => <IncidentRow key={i.id} incident={i} />)}</div>
       )}
@@ -87,9 +94,8 @@ export default function Alerts() {
           <ChannelForm key={editing === 'new' ? 'new' : editing.id} existing={editing === 'new' ? undefined : editing}
             emailAvailable={settings.data.emailAvailable} onSaved={() => { setEditing(null); void channels.reload() }} onCancel={() => setEditing(null)} />
         )}
-        <ErrorMessage error={action.error} />
         {channels.data === null ? <Loading /> : channels.data.length === 0 ? (
-          <Empty>No channels yet: problems only show here and on the Folders page. Add ntfy, a webhook or e-mail to be told.</Empty>
+          <Empty>No channels yet: problems only show here. Add ntfy, a webhook or e-mail to be told.</Empty>
         ) : (
           <div className="card-list">
             {channels.data.map(c => (
@@ -98,22 +104,17 @@ export default function Alerts() {
                   <div className="item-title">
                     <strong>{c.name}</strong>
                     <StatusPill tone="accent">{channelTypeLabel(c.type)}</StatusPill>
-                    {!c.enabled && <StatusPill>Off</StatusPill>}
-                    {c.lastSentAt !== null && (c.lastOk
-                      ? <StatusPill tone="success" title={formatDate(c.lastSentAt)}>Delivered</StatusPill>
-                      : <StatusPill tone="danger" title={formatDate(c.lastSentAt)}>Failing</StatusPill>)}
+                    <ChannelPill c={c} />
                   </div>
                   <code className="muted">{c.description}</code>
-                  {c.lastSentAt !== null && (c.lastOk
-                    ? <span className="hint" title={formatDate(c.lastSentAt)}>Last message {relativeTime(c.lastSentAt)}</span>
-                    : <span className="error-text small-text" title={formatDate(c.lastSentAt)}>{c.lastError}</span>)}
                 </div>
                 <div className="row-actions">
-                  <button className="secondary small" disabled={action.busyKey === c.id} onClick={() => void action.run(() => testAlertChannel(c.id), { key: c.id })}>
-                    {action.busyKey === c.id ? 'Sending…' : 'Send test'}
-                  </button>
                   <button className="secondary small" onClick={() => setEditing(c)}>Edit</button>
-                  <button className="danger small" onClick={() => void remove(c)}>Remove</button>
+                  <MoreMenu items={[
+                    { label: action.busyKey === c.id ? 'Sending…' : 'Send test', disabled: action.busyKey === c.id,
+                      onClick: () => void action.run(() => testAlertChannel(c.id), { key: c.id }) },
+                    { label: 'Remove…', danger: true, onClick: () => void remove(c) },
+                  ]} />
                 </div>
               </div>
             ))}
@@ -121,14 +122,14 @@ export default function Alerts() {
         )}
       </div>
 
-      {settings.data && <RulesForm settings={settings.data} onSaved={settings.setData} />}
-
       {resolved.length > 0 && (
-        <div className="section">
-          <h2>Fixed in the last 7 days</h2>
-          <div className="card-list">{resolved.map(i => <IncidentRow key={i.id} incident={i} />)}</div>
-        </div>
+        <details className="section">
+          <summary className="muted">Fixed in the last 7 days ({resolved.length})</summary>
+          <div className="card-list section">{resolved.map(i => <IncidentRow key={i.id} incident={i} />)}</div>
+        </details>
       )}
+
+      {settings.data && <RulesForm settings={settings.data} onSaved={settings.setData} />}
     </>
   )
 }
@@ -138,7 +139,8 @@ function ChannelForm({ existing, emailAvailable, onSaved, onCancel }: { existing
   const [enabled, setEnabled] = useState(existing?.enabled ?? true)
   return (
     <SettingsForm<AlertChannelType>
-      title={existing ? `Edit ${existing.name}` : 'Add a channel'}
+      title={existing ? `Edit ${existing.name}` : 'Add channel'}
+      addLabel="Add channel"
       types={CHANNEL_TYPES.filter(t => t.type !== 'Email' || emailAvailable || existing?.type === 'Email')}
       fields={CHANNEL_FIELDS}
       defaults={CHANNEL_DEFAULTS}
@@ -188,26 +190,25 @@ function RulesForm({ settings, onSaved }: { settings: AlertSettings; onSaved: (s
   }
 
   return (
-    <form className="card section" onSubmit={save}>
-      <h2>When to alert</h2>
-      <p className="hint">
-        A device is overdue when it has not synced a folder successfully for the longer of the two times below. Leave a
-        field empty for the server's default.
-      </p>
-      <div className="form-row">
-        {RULES.map(r => (
-          <label key={r.key}>
-            {r.label}
-            <input type="number" inputMode="decimal" step={r.step} min={r.min} max={r.max} value={rules[r.key]}
-              placeholder={`${settings.defaults[r.key]} (default)`}
-              onChange={e => { setRules(v => ({ ...v, [r.key]: e.target.value })); setSaved(false) }} />
-            <span className="hint">{r.unit}</span>
-          </label>
-        ))}
-      </div>
-      {saved && <p className="success-msg">Saved. The next check uses these rules.</p>}
-      <ErrorMessage error={action.error} />
-      <div className="actions"><button type="submit" disabled={action.busy}>Save rules</button></div>
-    </form>
+    <details className="section advanced">
+      <summary>Advanced: when to alert</summary>
+      <form onSubmit={save}>
+        <p className="hint">A device is overdue after the longer of the first two. Empty fields use the server's default.</p>
+        <div className="form-row">
+          {RULES.map(r => (
+            <label key={r.key}>
+              {r.label}
+              <input type="number" inputMode="decimal" step={r.step} min={r.min} max={r.max} value={rules[r.key]}
+                placeholder={`${settings.defaults[r.key]} (default)`}
+                onChange={e => { setRules(v => ({ ...v, [r.key]: e.target.value })); setSaved(false) }} />
+              <span className="hint">{r.unit}</span>
+            </label>
+          ))}
+        </div>
+        {saved && <p className="success-msg">Saved. The next check uses these rules.</p>}
+        <ErrorMessage error={action.error} />
+        <div className="actions"><button type="submit" disabled={action.busy}>Save</button></div>
+      </form>
+    </details>
   )
 }

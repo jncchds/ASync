@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 import { readSetting, useTheme, writeSetting, type Theme } from '../hooks/useTheme'
-import { CreditsLine } from './Credits'
 import VersionPill from './VersionPill'
 
 const COLLAPSED_KEY = 'sidebarCollapsed'
@@ -67,7 +66,6 @@ export default function Sidebar({ children, bottomChildren }: SidebarProps) {
             <span className="s-icon">{themeIcon}</span>
             <span className="s-label">{themeLabel}</span>
           </button>
-          <CreditsLine className="sidebar-credits" />
         </div>
       </aside>
       {!collapsed && <div className="sidebar-backdrop" onClick={() => setCollapsed(true)} aria-hidden />}
@@ -75,11 +73,13 @@ export default function Sidebar({ children, bottomChildren }: SidebarProps) {
   )
 }
 
-export function SidebarLink({ to, icon, label }: { to: string; icon: string; label: string }) {
+/** A page link; `count` (open problems on Alerts) shows as a red badge, also on the collapsed rail. */
+export function SidebarLink({ to, icon, label, count = 0 }: { to: string; icon: string; label: string; count?: number }) {
   return (
-    <NavLink to={to} className={({ isActive }) => `sidebar-btn${isActive ? ' active' : ''}`} title={label}>
+    <NavLink to={to} className={({ isActive }) => `sidebar-btn${isActive ? ' active' : ''}`} title={count > 0 ? `${label}: ${count} open` : label}>
       <span className="s-icon">{icon}</span>
       <span className="s-label">{label}</span>
+      {count > 0 && <span className="s-count">{count}</span>}
     </NavLink>
   )
 }

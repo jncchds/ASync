@@ -15,7 +15,6 @@ interface Props {
   folder: Folder
   /** Bumped by the page when a device reports a sync, so the listing follows the storage. */
   refresh: number
-  onClose: () => void
 }
 
 type Tab = 'files' | 'versions' | 'trash'
@@ -29,7 +28,7 @@ const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
  * The files of a Mirror/TwoWay folder as they are on the storage, with each file's earlier versions and the trash.
  * Restores go through the folder's lease (refused while a device syncs) and the devices then pull the result.
  */
-export default function PlainFileBrowser({ folder, refresh, onClose }: Props) {
+export default function PlainFileBrowser({ folder, refresh }: Props) {
   const dialogs = useDialogs()
   const [tab, setTab] = useState<Tab>('files')
   const [dir, setDir] = useState<PlainDirectory | null>(null)
@@ -175,11 +174,7 @@ export default function PlainFileBrowser({ folder, refresh, onClose }: Props) {
   )
 
   return (
-    <div className="card section plain-browser">
-      <div className="header">
-        <h2>📂 Files of {folder.name}</h2>
-        <button type="button" className="secondary small" onClick={onClose}>Close</button>
-      </div>
+    <div className="panel plain-browser">
 
       <div className="tabs" role="tablist">
         {(['files', 'versions', 'trash'] as Tab[]).map(t => (

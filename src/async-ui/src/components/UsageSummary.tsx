@@ -17,7 +17,7 @@ export function QuotaMeter({ quota, label }: { quota: QuotaStatus; label: string
   )
 }
 
-export function QuotaPill({ quota }: { quota: QuotaStatus }) {
+function QuotaPill({ quota }: { quota: QuotaStatus }) {
   if (quota.state === 'Over') return <StatusPill tone="danger">⚠ Quota full</StatusPill>
   if (quota.state === 'Warning') return <StatusPill tone="warning">Nearly full</StatusPill>
   return null
@@ -28,13 +28,13 @@ export function QuotaPill({ quota }: { quota: QuotaStatus }) {
  * and a button to count again. Counting lists every folder on its storage, so it runs in the background on the server
  * (every few hours, or when asked) and never on a page load.
  */
-export default function UsageSummary({ usage, onScan }: { usage: Usage; onScan?: () => void }) {
+export default function UsageSummary({ usage, all, onScan }: { usage: Usage; all: boolean; onScan?: () => void }) {
   const [asked, setAsked] = useState(false)
   const scanAction = useAction(onScan)
   const limited = usage.backends.filter(b => b.quota.quotaBytes !== null)
   const queued = usage.scanQueued || asked
 
-  const scan = () => scanAction.run(async () => { await requestUsageScan(); setAsked(true) })
+  const scan = () => scanAction.run(async () => { await requestUsageScan(all); setAsked(true) })
 
   return (
     <section className="card usage-summary">
@@ -47,7 +47,7 @@ export default function UsageSummary({ usage, onScan }: { usage: Usage; onScan?:
           <span className="usage-figure">{quotaText(usage.total)}</span>
         </div>
         <button className="secondary small" disabled={queued} onClick={() => void scan()}
-          title="Lists your folders on their storage again. Deleted files count from then on.">
+          title={all ? 'Lists every user’s folders on their storage again.' : 'Lists your folders on their storage again. Deleted files count from then on.'}>
           {queued ? 'Counting…' : 'Count again'}
         </button>
       </div>

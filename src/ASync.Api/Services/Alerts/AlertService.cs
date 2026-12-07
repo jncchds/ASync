@@ -20,7 +20,7 @@ public sealed record ServerStarted(DateTime At);
 /// </summary>
 public class AlertService(
     IAlertRepository alerts, IUserRepository users, IAlertSender sender, IDataProtectionProvider dataProtection, AlertOptions options,
-    SmtpOptions smtp, PushSettings push, IConfiguration configuration, TimeProvider clock)
+    SmtpOptions smtp, IConfiguration configuration, TimeProvider clock)
 {
     public const string SettingsPurpose = "ASync.AlertChannel.Settings.v1";
 
@@ -45,7 +45,7 @@ public class AlertService(
         TimeSpan.FromHours(s?.ReminderHours ?? options.ReminderHours));
 
     public AlertSettingsDto ToDto(AlertSettings? s) => new(
-        s?.GraceFactor, s?.MinimumGraceHours, s?.FailureThreshold, s?.ReminderHours, options.ToDto(), smtp.Configured, push.Mode.ToString());
+        s?.GraceFactor, s?.MinimumGraceHours, s?.FailureThreshold, s?.ReminderHours, options.ToDto(), smtp.Configured);
 
     public async Task<ServiceResult<AlertSettings>> SaveSettingsAsync(int userId, SaveAlertSettingsRequest req)
     {

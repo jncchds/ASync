@@ -128,18 +128,14 @@ public class ApiAddFoldersTests(ApiWorld world) : IClassFixture<ApiWorld>
         for (var i = 0; i < 50 && !events.Contains(SyncEvents.ConfigChanged); i++) await Task.Delay(100);
         Assert.Contains(SyncEvents.ConfigChanged, events);
 
-        // Alice's folder, with only the phone attached, marked where it came from; the phone syncs it.
+        // Alice's folder, with only the phone attached; the phone syncs it.
         using (var get = await world.SendAsync(HttpMethod.Get, $"api/folders/{created}", world.AliceToken))
         {
             var folder = (await get.Content.ReadFromJsonAsync<FolderDto>(ApiWorld.Json))!;
-            Assert.Equal("alice-phone", folder.AddedFromDevice);
             Assert.Equal([phone], folder.Devices.Select(d => d.DeviceId));
         }
         using (var mine = await world.SendAsync(HttpMethod.Get, "api/sync/folders", phoneToken))
             Assert.Contains(created, (await mine.Content.ReadFromJsonAsync<List<DeviceFolderDto>>(ApiWorld.Json))!.Select(f => f.FolderId));
-        // Folders made in the web UI say nothing.
-        using (var docs = await world.SendAsync(HttpMethod.Get, $"api/folders/{world.AliceFolder}", world.AliceToken))
-            Assert.Null((await docs.Content.ReadFromJsonAsync<FolderDto>(ApiWorld.Json))!.AddedFromDevice);
 
         // The same rules as the web UI: overlapping roots, someone else's back-end, Mirror without a direction,
         // end-to-end Mirror, no local path.

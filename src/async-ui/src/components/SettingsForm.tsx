@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useAction } from '../hooks/useAction'
+import { Dialog } from './ui/Dialog'
 import { ErrorMessage } from './ui/Feedback'
 
 export type FieldValue = string | number | boolean
@@ -22,6 +23,8 @@ export interface TestOutcome { ok: boolean; message: ReactNode; fill?: Record<st
 
 interface Props<T extends string> {
   title: string
+  /** The primary button when adding ("Add storage", "Add channel"). */
+  addLabel: string
   /** The types to choose from (only when adding). */
   types: SettingsType<T>[]
   fields: Record<T, SettingsField[]>
@@ -44,7 +47,7 @@ interface Props<T extends string> {
  * placeholder for secrets kept on the server, a test before saving, and save.
  */
 export default function SettingsForm<T extends string>(props: Props<T>) {
-  const { title, types, fields, defaults, existing, namePlaceholder, note, children, testLabel, onTest, onSave, onCancel } = props
+  const { title, addLabel, types, fields, defaults, existing, namePlaceholder, note, children, testLabel, onTest, onSave, onCancel } = props
   const [type, setType] = useState<T>(existing?.type ?? types[0].type)
   const [name, setName] = useState(existing?.name ?? '')
   const [values, setValues] = useState<Record<string, FieldValue>>(() => existing
@@ -78,20 +81,14 @@ export default function SettingsForm<T extends string>(props: Props<T>) {
     if (fill.length > 0) setValues(v => ({ ...v, ...Object.fromEntries(fill) }))
   }, { fallback: 'The test could not run.' })
 
-  const save = (e: React.FormEvent) => {
-    e.preventDefault()
-    void action.run(() => onSave(name.trim(), settings()), { fallback: 'Could not save.' })
-  }
+  const save = () => void action.run(() => onSave(name.trim(), settings()), { fallback: 'Could not save.' })
 
   return (
-    <form className="card section" onSubmit={save}>
-      <div className="header">
-        <h2>{title}</h2>
-        <button type="button" className="secondary small" onClick={onCancel}>Cancel</button>
-      </div>
-
+    <Dialog title={title} wide onSubmit={save} onClose={onCancel}
+      extra={<button type="button" className="secondary" disabled={action.busy} onClick={() => void runTest()}>{testLabel}</button>}
+      actions={<button type="submit" disabled={action.busy}>{existing ? 'Save' : addLabel}</button>}>
       {!existing && (
-        <div className="type-picker">
+        <div className="type-picker compact">
           {types.map(t => (
             <button type="button" key={t.type} className={`choice${t.type === type ? ' selected' : ''}`} onClick={() => chooseType(t.type)}>
               <strong>{t.label}</strong>
@@ -140,11 +137,6 @@ export default function SettingsForm<T extends string>(props: Props<T>) {
 
       {test && <p className={test.ok ? 'success-msg' : 'error-msg'}>{test.message}</p>}
       <ErrorMessage error={action.error} />
-
-      <div className="actions">
-        <button type="button" className="secondary" disabled={action.busy} onClick={() => void runTest()}>{testLabel}</button>
-        <button type="submit" disabled={action.busy}>{existing ? 'Save' : 'Add'}</button>
-      </div>
-    </form>
+    </Dialog>
   )
 }

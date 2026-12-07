@@ -1,24 +1,38 @@
 import type {
-  CollectionCounts, CollectionSelection, DevicePlatform, FolderKind, MediaSelection, SyncMode,
+  CollectionCounts, CollectionSelection, DevicePlatform, FolderKind, MediaSelection, Retention, SyncMode,
 } from '../api'
 import { plural } from './format'
 
-export const MODES: { mode: SyncMode; label: string; blurb: string }[] = [
-  { mode: 'Backup', label: 'Backup', blurb: 'Snapshots you can go back to, with retention rules' },
-  { mode: 'TwoWay', label: 'Two-way sync', blurb: 'Changes flow both ways; clashing edits keep both copies' },
-  { mode: 'Mirror', label: 'Mirror', blurb: 'One-way copy; each device uploads or downloads' },
+const MODE_LABELS: Record<SyncMode, string> = { Backup: 'Backup', TwoWay: 'Two-way sync', Mirror: 'Mirror' }
+const KIND_LABELS: Record<FolderKind, string> = { Files: 'Files', Photos: 'Photos & videos', Contacts: 'Contacts', Calendars: 'Calendars' }
+
+/** The folder form's one picker: what a folder is (a mode for files, or what a phone backs up). */
+export const FOLDER_TYPES: { mode: SyncMode; kind: FolderKind; label: string; blurb: string }[] = [
+  { mode: 'Backup', kind: 'Files', label: 'Backup', blurb: 'Snapshots you can go back to' },
+  { mode: 'TwoWay', kind: 'Files', label: 'Two-way sync', blurb: 'Changes flow both ways' },
+  { mode: 'Mirror', kind: 'Files', label: 'Mirror', blurb: 'One-way copy' },
+  { mode: 'Backup', kind: 'Photos', label: 'Photos & videos', blurb: "A phone's photo library" },
+  { mode: 'Backup', kind: 'Contacts', label: 'Contacts', blurb: "A phone's contacts" },
+  { mode: 'Backup', kind: 'Calendars', label: 'Calendars', blurb: "A phone's calendars" },
 ]
 
-export const modeLabel = (m: SyncMode) => MODES.find(x => x.mode === m)?.label ?? m
+/** "Backup", "Two-way sync", "Backup · Photos & videos". */
+export const folderTypeLabel = (mode: SyncMode, kind: FolderKind) =>
+  kind === 'Files' ? MODE_LABELS[mode] : `${MODE_LABELS[mode]} · ${KIND_LABELS[kind]}`
 
-export const KINDS: { kind: FolderKind; label: string }[] = [
-  { kind: 'Files', label: 'Files' },
-  { kind: 'Photos', label: 'Photos & videos' },
-  { kind: 'Contacts', label: 'Contacts' },
-  { kind: 'Calendars', label: 'Calendars' },
+/** The snapshots a Backup folder keeps: three presets, or Custom (the seven numbers). */
+export const RETENTION_PRESETS: { id: string; label: string; retention: Retention }[] = [
+  { id: 'default', label: 'Default: all of the last day, 7 daily, 4 weekly, 12 monthly',
+    retention: { withinHours: 24, last: 0, hourly: 0, daily: 7, weekly: 4, monthly: 12, yearly: 0 } },
+  { id: 'more', label: 'Keep more: all of the last 2 days, 30 daily, 12 weekly, 24 monthly, 5 yearly',
+    retention: { withinHours: 48, last: 0, hourly: 0, daily: 30, weekly: 12, monthly: 24, yearly: 5 } },
+  { id: 'less', label: 'Keep less: all of the last day, 7 daily, 4 weekly',
+    retention: { withinHours: 24, last: 0, hourly: 0, daily: 7, weekly: 4, monthly: 0, yearly: 0 } },
 ]
 
-export const kindLabel = (k: FolderKind) => KINDS.find(x => x.kind === k)?.label ?? k
+/** The preset these rules match, or null (Custom). */
+export const retentionPreset = (r: Retention) => RETENTION_PRESETS.find(p =>
+  (Object.keys(p.retention) as (keyof Retention)[]).every(k => (r[k] ?? null) === p.retention[k]))?.id ?? null
 
 /** Devices with a photo library ASync can back up (the server refuses the others for Photos folders). */
 export const hasPhotoLibrary = (d: { platform: DevicePlatform }) => d.platform === 'Android' || d.platform === 'IOS'

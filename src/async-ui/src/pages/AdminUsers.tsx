@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { createUser, getUsers, requestUsageScan, setUserPassword, setUserQuota, setUserRole, type AdminUser } from '../api'
-import DeleteUserPanel from '../components/DeleteUserPanel'
+import { createUser, getUsers, setUserPassword, setUserQuota, setUserRole, type AdminUser } from '../api'
+import DeleteUserDialog from '../components/DeleteUserDialog'
 import PurgeList from '../components/PurgeList'
 import { QuotaMeter } from '../components/UsageSummary'
+import { Dialog } from '../components/ui/Dialog'
 import { ErrorMessage, Loading } from '../components/ui/Feedback'
+import { MoreMenu } from '../components/ui/MoreMenu'
 import { StatusPill } from '../components/ui/StatusPill'
 import { useAction } from '../hooks/useAction'
 import { useAuth } from '../hooks/useAuth'
@@ -28,7 +30,8 @@ export default function AdminUsers() {
   const { user: me } = useAuth()
   const dialogs = useDialogs()
   const users = useResource(getUsers, ['usage.changed'])
-  const [deleting, setDeleting] = useState<number | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [deleting, setDeleting] = useState<AdminUser | null>(null)
   const [notice, setNotice] = useState('')
   const action = useAction(users.reload)
 
@@ -45,26 +48,21 @@ export default function AdminUsers() {
     if (quota !== undefined) await action.run(() => setUserQuota(u.id, quota))
   }
 
-  const recount = async () => {
-    setNotice('')
-    if (await action.run(() => requestUsageScan(true))) setNotice('Counting everyone\'s storage in the background; reload in a minute.')
-  }
-
-  const deletingUser = deleting !== null ? users.data?.find(u => u.id === deleting) : undefined
   const adminCount = users.data?.filter(u => u.isAdmin).length ?? 0
 
   return (
     <>
       <div className="header">
         <h1>Users</h1>
-        <button className="secondary small" onClick={() => void recount()} title="Lists every folder on its storage again (in the background).">Count storage again</button>
+        <button onClick={() => setAdding(true)}>Add user</button>
       </div>
       <ErrorMessage error={users.error || action.error} />
       {notice && <p className="success-msg">{notice}</p>}
 
-      {deletingUser && (
-        <DeleteUserPanel key={deletingUser.id} user={deletingUser} onCancel={() => setDeleting(null)} onDeleted={started => {
-          setNotice(`${deletingUser.username} was deleted.${started > 0 ? ' Their stored data is being removed (see below).' : ''}`)
+      {adding && <AddUserDialog onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void users.reload() }} />}
+      {deleting && (
+        <DeleteUserDialog key={deleting.id} user={deleting} onCancel={() => setDeleting(null)} onDeleted={started => {
+          setNotice(`${deleting.username} was deleted.${started > 0 ? ' Their stored data is being removed (see below).' : ''}`)
           setDeleting(null)
           void users.reload()
         }} />
@@ -73,32 +71,29 @@ export default function AdminUsers() {
       {users.data === null ? <Loading /> : (
         <div className="table-wrap">
           <table className="stack">
-            <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Sign-in</th><th>Storage</th><th>Created</th><th></th></tr></thead>
+            <thead><tr><th>User</th><th>Role</th><th>Storage</th><th>Created</th><th></th></tr></thead>
             <tbody>
               {users.data.map(u => (
                 <tr key={u.id}>
-                  <td className="title-cell"><span>{u.username}{u.id === me?.id && <span className="muted"> (you)</span>}</span></td>
-                  <td data-label="Name"><span>{u.displayName}</span></td>
-                  <td data-label="Role"><StatusPill tone={u.isAdmin ? 'accent' : 'neutral'}>{u.isAdmin ? 'Admin' : 'User'}</StatusPill></td>
-                  <td data-label="Sign-in">
+                  <td className="title-cell">
+                    <span>{u.username}{u.id === me?.id && <span className="muted"> (you)</span>}<span className="hint row-sub">{u.displayName}</span></span>
+                  </td>
+                  <td data-label="Role">
                     <span className="pills">
-                      {u.hasPassword && <StatusPill>Password</StatusPill>}
-                      {u.hasOidc && <StatusPill>SSO</StatusPill>}
-                      {!u.hasPassword && !u.hasOidc && <span className="muted">—</span>}
+                      <StatusPill tone={u.isAdmin ? 'accent' : 'neutral'}>{u.isAdmin ? 'Admin' : 'User'}</StatusPill>
+                      {u.hasOidc && <StatusPill title="Signs in with single sign-on">SSO</StatusPill>}
                     </span>
                   </td>
                   <td data-label="Storage"><UserStorage u={u} /></td>
                   <td data-label="Created" className="muted nowrap"><span title={formatDate(u.createdAt)}>{formatDay(u.createdAt)}</span></td>
-                  <td className="actions-cell wrapping">
+                  <td className="actions-cell">
                     <div className="row-actions">
                       <button className="secondary small" onClick={() => void resetPassword(u)}>Set password</button>
                       <button className="secondary small" onClick={() => void setQuota(u)}>Quota</button>
-                      {u.id !== me?.id && (
-                        <button className="secondary small" onClick={() => void action.run(() => setUserRole(u.id, !u.isAdmin))}>{u.isAdmin ? 'Make user' : 'Make admin'}</button>
-                      )}
-                      {u.id !== me?.id && !(u.isAdmin && adminCount <= 1) && (
-                        <button className="danger small" onClick={() => { setNotice(''); setDeleting(u.id) }}>Delete</button>
-                      )}
+                      <MoreMenu items={[
+                        u.id !== me?.id && { label: u.isAdmin ? 'Make user' : 'Make admin', onClick: () => void action.run(() => setUserRole(u.id, !u.isAdmin)) },
+                        u.id !== me?.id && !(u.isAdmin && adminCount <= 1) && { label: 'Delete…', danger: true, onClick: () => { setNotice(''); setDeleting(u) } },
+                      ]} />
                     </div>
                   </td>
                 </tr>
@@ -109,39 +104,27 @@ export default function AdminUsers() {
       )}
 
       <PurgeList />
-
-      <NewUserForm onCreated={users.reload} />
     </>
   )
 }
 
-function NewUserForm({ onCreated }: { onCreated: () => Promise<void> }) {
+function AddUserDialog({ onAdded, onClose }: { onAdded: () => void; onClose: () => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
-  const action = useAction(onCreated)
+  const action = useAction()
 
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (await action.run(() => createUser(username.trim(), password, isAdmin), { fallback: 'Could not create the user.' })) {
-      setUsername('')
-      setPassword('')
-      setIsAdmin(false)
-    }
+  const add = async () => {
+    if (await action.run(() => createUser(username.trim(), password, isAdmin), { fallback: 'Could not add the user.' })) onAdded()
   }
 
   return (
-    <section className="card section">
-      <h2>New user</h2>
-      <form onSubmit={create}>
-        <div className="form-row">
-          <label>Username<input value={username} onChange={e => setUsername(e.target.value)} required maxLength={100} /></label>
-          <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} autoComplete="new-password" /></label>
-        </div>
-        <label className="checkbox"><input type="checkbox" checked={isAdmin} onChange={e => setIsAdmin(e.target.checked)} /> Admin</label>
-        <ErrorMessage error={action.error} />
-        <button type="submit" disabled={action.busy}>Create user</button>
-      </form>
-    </section>
+    <Dialog title="Add user" onSubmit={() => void add()} onClose={onClose}
+      actions={<button type="submit" disabled={action.busy}>Add user</button>}>
+      <label>Username<input value={username} onChange={e => setUsername(e.target.value)} required maxLength={100} autoFocus /></label>
+      <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} autoComplete="new-password" /></label>
+      <label className="checkbox"><input type="checkbox" checked={isAdmin} onChange={e => setIsAdmin(e.target.checked)} /> Admin</label>
+      <ErrorMessage error={action.error} />
+    </Dialog>
   )
 }

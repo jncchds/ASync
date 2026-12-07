@@ -11,6 +11,7 @@ import ConflictNotice from './ConflictNotice'
 import DeviceFolderPicker from './DeviceFolderPicker'
 import IgnoreTree from './IgnoreTree'
 import SelectionFields from './SelectionFields'
+import { Dialog } from './ui/Dialog'
 import { Empty, ErrorMessage } from './ui/Feedback'
 
 interface Props {
@@ -26,7 +27,7 @@ interface Props {
   onReload: () => void
 }
 
-/** Adds a device to a folder, or changes where and how it syncs there. */
+/** Adds a device to a folder, or changes where and how it syncs there (a dialog; preset and ignores under Advanced). */
 export default function FolderDeviceForm({ folder, devices, existing, movingFrom, onSaved, onCancel, onReload }: Props) {
   const photos = folder.kind === 'Photos'
   const pim = folder.kind === 'Contacts' || folder.kind === 'Calendars' ? folder.kind : null
@@ -101,8 +102,7 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
     }
   }
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const save = async () => {
     if (photos && !media.all && (media.albums ?? []).length === 0) { action.setError('Choose at least one album, or back up all photos and videos.'); return }
     if (pim && !collections.all && (collections.collections ?? []).length === 0) {
       action.setError(pim === 'Contacts' ? 'Choose at least one account, or back up all contacts.' : 'Choose at least one calendar, or back up all calendars.')
@@ -127,7 +127,7 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
       if (movingFrom) {
         try { await detachFolderDevice(folder.id, movingFrom.deviceId) } catch (err) {
           // The new device is in; only the removed one's row is left.
-          action.setError(`The device was added, but ${movingFrom.deviceName} could not be taken out of the folder (${errorMessage(err, 'no answer')}). Cancel, then use its Remove.`)
+          action.setError(`The device was added, but ${movingFrom.deviceName} could not be taken out of the folder (${errorMessage(err, 'no answer')}). Cancel, then remove it from its row.`)
           return
         }
       }
@@ -136,24 +136,26 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
     if (saved) onSaved()
   }
 
+  const title = existing ? `${existing.deviceName} in ${folder.name}` : movingFrom ? `Move ${movingFrom.deviceName}'s settings` : `Add a device to ${folder.name}`
+
   if (!existing && available.length === 0)
     return (
-      <div className="panel">
+      <Dialog title={title} onClose={onCancel}>
         <Empty>
           {phonesOnly
             ? `All your phones are already in this folder (only phones back up their ${photos ? 'photos' : pim === 'Contacts' ? 'contacts' : 'calendars'}). Add a phone on the Devices page.`
             : 'All your devices are already in this folder. Add more devices on the Devices page.'}
         </Empty>
-        <div><button type="button" className="secondary small" onClick={onCancel}>Close</button></div>
-      </div>
+      </Dialog>
     )
 
   return (
-    <form className="panel" onSubmit={save}>
+    <Dialog title={title} wide onSubmit={() => void save()} onClose={onCancel}
+      actions={<button type="submit" disabled={action.busy}>{existing ? 'Save' : movingFrom ? 'Move here' : 'Add device'}</button>}>
       {movingFrom && (
         <p className="hint">
-          Moving the settings of <strong>{movingFrom.deviceName}</strong>, which was removed from your account, to the device you choose.
-          Once it is added, {movingFrom.deviceName} leaves the folder. The folder's stored data stays as it is.
+          {movingFrom.deviceName} was removed from your account. The device you choose gets its settings, and {movingFrom.deviceName} leaves
+          the folder. The stored data stays as it is.
         </p>
       )}
       <div className="form-row">
@@ -166,28 +168,6 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
               : available.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         </label>
-        {!phonesOnly && presets.length > 0 && (
-          <label className="preset-field">
-            Preset
-            <select value={presetId} onChange={e => void applyPreset(e.target.value)} disabled={!deviceId || presetBusy}>
-              <option value="">None: choose the folder yourself</option>
-              {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            {presetId && <span className="hint">{presets.find(p => p.id === presetId)?.description}</span>}
-            {presetBusy && <span className="hint">Asking {deviceName} where that is{browse === 'Wakeable' ? ' (waking it first)' : ''}…</span>}
-            {presetCards.length > 0 && (
-              <span className="preset-cards">
-                <span className="hint">Which one?</span>
-                {presetCards.map(c => (
-                  <button key={c.path} type="button" className={`secondary small${localPath === c.path ? ' active' : ''}`} onClick={() => setLocalPath(c.path)}>
-                    {c.label}
-                  </button>
-                ))}
-              </span>
-            )}
-            {presetNote && <span className="hint">{presetNote}</span>}
-          </label>
-        )}
         {!phonesOnly && <label className="path-field">
           Folder on the device
           <span className="input-with-button">
@@ -212,28 +192,6 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
           </label>
         )}
       </div>
-      {!phonesOnly && deviceId && (
-        <div className="ignore-section">
-          <span className="input-with-button">
-            <span className="hint grow">
-              {excludes.length === 0 ? `Nothing is ignored on ${deviceName} besides the folder's excludes.`
-                : `Ignored on ${deviceName}: ${excludes.slice(0, 5).join('  ')}${excludes.length > 5 ? `  … ${excludes.length - 5} more` : ''}`}
-            </span>
-            <button type="button" className="secondary small" onClick={() => setIgnoring(i => !i)} aria-expanded={ignoring}>
-              {ignoring ? 'Hide' : 'Choose what to ignore…'}
-            </button>
-          </span>
-          {ignoring && (
-            <IgnoreTree key={deviceId} deviceId={deviceId} deviceName={deviceName} root={canBrowse(browse) ? localPath : ''}
-              folderExcludes={folder.excludes} value={excludes} onChange={setExcludes} waking={browse === 'Wakeable'} />
-          )}
-          {ignoring && browse && !canBrowse(browse) && <span className="hint">{BROWSE_HINTS[browse]} Type patterns instead.</span>}
-        </div>
-      )}
-      {phonesOnly && deviceId && (
-        <SelectionFields key={deviceId} kind={photos ? 'Photos' : pim!} deviceId={deviceId} deviceName={deviceName} waking={browse === 'Wakeable'}
-          media={media} onMedia={setMedia} collections={collections} onCollections={setCollections} />
-      )}
       {!phonesOnly && browsing && deviceId && (
         <DeviceFolderPicker
           key={deviceId}
@@ -245,13 +203,17 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
           onClose={() => setBrowsing(false)}
         />
       )}
+      {phonesOnly && deviceId && (
+        <SelectionFields key={deviceId} kind={photos ? 'Photos' : pim!} deviceId={deviceId} deviceName={deviceName} waking={browse === 'Wakeable'}
+          media={media} onMedia={setMedia} collections={collections} onCollections={setCollections} />
+      )}
       <label className="checkbox">
         <input type="checkbox" checked={paused} onChange={e => setPaused(e.target.checked)} /> Paused
       </label>
-      <fieldset className="fieldset">
+      <fieldset className="fieldset" title="Scheduled runs, file changes and wake-ups wait for these; Sync now does not. Computers honour the power rules, and metered networks on Linux.">
         <legend>Run by itself only</legend>
         <label className="checkbox">
-          <input type="checkbox" checked={unmeteredOnly} onChange={e => setUnmeteredOnly(e.target.checked)} /> On Wi-Fi (not on mobile data or a metered hotspot)
+          <input type="checkbox" checked={unmeteredOnly} onChange={e => setUnmeteredOnly(e.target.checked)} /> On Wi-Fi
         </label>
         <label className="checkbox">
           <input type="checkbox" checked={chargingOnly} onChange={e => setChargingOnly(e.target.checked)} /> While charging
@@ -259,17 +221,54 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
         <label className="checkbox">
           <input type="checkbox" checked={batteryNotLow} onChange={e => setBatteryNotLow(e.target.checked)} /> When the battery is not low
         </label>
-        <p className="hint">
-          Scheduled runs, file changes and wake-ups wait for these; Sync now on the device does not. Phones honour all three;
-          computers the power rules, and metered networks on Linux (NetworkManager).
-        </p>
       </fieldset>
+      {!phonesOnly && deviceId && (
+        <details className="advanced" open={ignoring || presetId !== '' || undefined}>
+          <summary>Advanced</summary>
+          {presets.length > 0 && (
+            <div className="form-row">
+              <label className="preset-field">
+                Preset
+                <select value={presetId} onChange={e => void applyPreset(e.target.value)} disabled={!deviceId || presetBusy}>
+                  <option value="">None: choose the folder yourself</option>
+                  {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                {presetId && <span className="hint">{presets.find(p => p.id === presetId)?.description}</span>}
+                {presetBusy && <span className="hint">Asking {deviceName} where that is{browse === 'Wakeable' ? ' (waking it first)' : ''}…</span>}
+                {presetCards.length > 0 && (
+                  <span className="preset-cards">
+                    <span className="hint">Which one?</span>
+                    {presetCards.map(c => (
+                      <button key={c.path} type="button" className={`secondary small${localPath === c.path ? ' active' : ''}`} onClick={() => setLocalPath(c.path)}>
+                        {c.label}
+                      </button>
+                    ))}
+                  </span>
+                )}
+                {presetNote && <span className="hint">{presetNote}</span>}
+              </label>
+            </div>
+          )}
+          <div className="ignore-section">
+            <span className="input-with-button">
+              <span className="hint grow">
+                {excludes.length === 0 ? `Nothing is ignored on ${deviceName} besides the folder's excludes.`
+                  : `Ignored on ${deviceName}: ${excludes.slice(0, 5).join('  ')}${excludes.length > 5 ? `  … ${excludes.length - 5} more` : ''}`}
+              </span>
+              <button type="button" className="secondary small" onClick={() => setIgnoring(i => !i)} aria-expanded={ignoring}>
+                {ignoring ? 'Hide' : 'Choose what to ignore…'}
+              </button>
+            </span>
+            {ignoring && (
+              <IgnoreTree key={deviceId} deviceId={deviceId} deviceName={deviceName} root={canBrowse(browse) ? localPath : ''}
+                folderExcludes={folder.excludes} value={excludes} onChange={setExcludes} waking={browse === 'Wakeable'} />
+            )}
+            {ignoring && browse && !canBrowse(browse) && <span className="hint">{BROWSE_HINTS[browse]} Type patterns instead.</span>}
+          </div>
+        </details>
+      )}
       {conflict && <ConflictNotice onReload={onReload} />}
       <ErrorMessage error={action.error} />
-      <div className="actions">
-        <button type="submit" className="small" disabled={action.busy}>{existing ? 'Save' : movingFrom ? 'Move here' : 'Add device'}</button>
-        <button type="button" className="secondary small" onClick={onCancel}>Cancel</button>
-      </div>
-    </form>
+    </Dialog>
   )
 }
