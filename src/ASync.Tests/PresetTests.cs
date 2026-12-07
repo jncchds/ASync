@@ -79,7 +79,7 @@ public class PresetTests
         [
             new("Internal storage", "/storage/emulated/0", BrowsePlaceKind.Storage),
             new("SanDisk", "/storage/1234-ABCD", BrowsePlaceKind.Storage, Removable: true),
-            new("USB drive", "/storage/9999-0000", BrowsePlaceKind.Storage), // an older device: no Removable flag
+            new("USB drive", "/storage/9999-0000", BrowsePlaceKind.Storage, Removable: true),
             new("DCIM", "/storage/emulated/0/DCIM", BrowsePlaceKind.Pictures),
         ];
         Assert.Equal(["/storage/emulated/0"], FolderPresets.Resolve(FolderPresets.All.Single(p => p.Id == "android-internal"), phone).Select(r => r.Path));

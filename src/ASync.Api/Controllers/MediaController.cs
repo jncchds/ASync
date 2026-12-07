@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace ASync.Api.Controllers;
 
 /// <summary>
-/// A device reporting its photo albums (names and counts) after a Photos backup (task 19), so the web UI's album picker has a list
+/// A device reporting its photo albums (names and counts) after a Photos backup, so the web UI's album picker has a list
 /// while the phone is offline. See <see cref="DeviceMediaService"/>.
 /// </summary>
 [ApiController]

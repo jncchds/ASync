@@ -9,7 +9,7 @@ using ASync.Contracts;
 namespace ASync.Api.Services.Push;
 
 /// <summary>
-/// Token-based APNs credentials (<c>Push__Mode=Direct</c>, task 22): the <c>.p8</c> signing key of an Apple Developer account,
+/// Token-based APNs credentials (<c>Push__Mode=Direct</c>): the <c>.p8</c> signing key of an Apple Developer account,
 /// its Key ID, the Team ID, and the app's bundle id (the push topic). Only for self-hosters who build and sign the iOS app
 /// under their own bundle id (or for us): APNs accepts pushes only from the key of whoever publishes the app.
 /// </summary>

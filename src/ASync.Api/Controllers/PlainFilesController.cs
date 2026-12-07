@@ -93,12 +93,6 @@ public class PlainFilesController : ControllerBase
             }
         }, ct);
 
-    /// <summary>Downloads a file (a current one, a version or a trashed one), or a current directory as a ZIP.</summary>
-    [HttpGet("download")]
-    public Task<IActionResult> Download(int id, [FromQuery] PlainSource source, [FromQuery] string? path, [FromQuery] string? stamp,
-        [FromQuery] bool zip, CancellationToken ct) =>
-        DownloadAsync(User.UserId(), id, new PlainDownloadLinkRequest(source, path, stamp, zip), ct);
-
     /// <summary>A link valid for a few minutes that downloads without an Authorization header (see the snapshot browser).</summary>
     [HttpPost("download-link")]
     public Task<IActionResult> DownloadLink(int id, [FromBody] PlainDownloadLinkRequest req, CancellationToken ct) =>
@@ -122,7 +116,7 @@ public class PlainFilesController : ControllerBase
         return DownloadAsync(grant.UserId, grant.FolderId, new PlainDownloadLinkRequest(grant.Source, grant.Path, grant.Stamp, grant.Zip), ct);
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+    // ── Helpers ──────────────────────────────────────────────────────────────
 
     private Task<IActionResult> DownloadAsync(int userId, int id, PlainDownloadLinkRequest req, CancellationToken ct) =>
         WithFolderAsync(id, userId, async folder =>

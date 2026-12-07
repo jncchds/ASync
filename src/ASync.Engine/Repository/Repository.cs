@@ -44,7 +44,7 @@ public sealed class Repository
         Chunker = new FastCdc(config.Chunker);
     }
 
-    // ── Create and open ───────────────────────────────────────────────────────
+    // ── Create and open ──────────────────────────────────────────────────────
 
     public static async Task<bool> ExistsAsync(IStorageBackend backend, CancellationToken ct = default) =>
         await backend.ExistsAsync("config", ct);
@@ -108,7 +108,7 @@ public sealed class Repository
         throw new WrongKeyException();
     }
 
-    // ── Key files ─────────────────────────────────────────────────────────────
+    // ── Key files ────────────────────────────────────────────────────────────
 
     public static async Task<string> AddKeyFileAsync(IStorageBackend backend, KeyFile keyFile, CancellationToken ct = default)
     {
@@ -140,9 +140,7 @@ public sealed class Repository
         await Backend.DeleteAsync($"keys/{id}", ct);
     }
 
-    // ── Index ─────────────────────────────────────────────────────────────────
-
-    public int BlobCount { get { lock (_gate) return _index.Count; } }
+    // ── Index ────────────────────────────────────────────────────────────────
 
     public async Task LoadIndexAsync(CancellationToken ct = default)
     {
@@ -192,7 +190,7 @@ public sealed class Repository
 
     internal IReadOnlyDictionary<BlobId, BlobLocation> IndexSnapshot() { lock (_gate) return new Dictionary<BlobId, BlobLocation>(_index); }
 
-    // ── Blobs ─────────────────────────────────────────────────────────────────
+    // ── Blobs ────────────────────────────────────────────────────────────────
 
     /// <summary>
     /// Stores a blob unless one with the same content already exists (deduplication). Returns its id and the number
@@ -277,7 +275,7 @@ public sealed class Repository
         return id;
     }
 
-    // ── Trees ─────────────────────────────────────────────────────────────────
+    // ── Trees ────────────────────────────────────────────────────────────────
 
     public async Task<BlobId> SaveTreeAsync(Tree tree, CancellationToken ct = default)
     {
@@ -289,7 +287,7 @@ public sealed class Repository
         JsonSerializer.Deserialize(await ReadBlobAsync(id, ct), EngineJson.Default.Tree)
         ?? throw new InvalidDataException($"Tree {id.Short} is empty.");
 
-    // ── Snapshots ─────────────────────────────────────────────────────────────
+    // ── Snapshots ────────────────────────────────────────────────────────────
 
     public static string NewSnapshotId() => Guid.CreateVersion7().ToString("N");
 
@@ -330,7 +328,7 @@ public sealed class Repository
     /// <summary>Forgets a snapshot. Its data stays until a prune removes what no other snapshot uses.</summary>
     public Task DeleteSnapshotAsync(string id, CancellationToken ct = default) => Backend.DeleteAsync($"snapshots/{id}", ct);
 
-    // ── Locks ─────────────────────────────────────────────────────────────────
+    // ── Locks ────────────────────────────────────────────────────────────────
 
     /// <summary>Locks not refreshed for this long belong to crashed processes and are ignored.</summary>
     public static readonly TimeSpan LockStaleAfter = TimeSpan.FromMinutes(30);
@@ -366,7 +364,7 @@ public sealed class Repository
     internal Task WriteLockAsync(string path, LockFile file, CancellationToken ct) =>
         WriteEncryptedAsync(path, file, EngineJson.Default.LockFile, "lock", ct);
 
-    // ── Encrypted JSON objects ────────────────────────────────────────────────
+    // ── Encrypted JSON objects ───────────────────────────────────────────────
 
     private async Task WriteEncryptedAsync<T>(string path, T value, JsonTypeInfo<T> type, string kind, CancellationToken ct)
     {

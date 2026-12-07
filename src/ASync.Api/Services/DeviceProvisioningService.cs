@@ -30,7 +30,7 @@ public class DeviceProvisioningService(
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    // ── Enrollment codes ──────────────────────────────────────────────────────
+    // ── Enrollment codes ─────────────────────────────────────────────────────
 
     public async Task<EnrollmentCreatedDto> CreateEnrollmentAsync(int userId, CreateEnrollmentRequest req, string publicUrl)
     {
@@ -78,7 +78,7 @@ public class DeviceProvisioningService(
         return ServiceResult<EnrolledDto>.Ok(new EnrolledDto(device.Id, token.UserId, token.User.Username));
     }
 
-    // ── Device-code flow ──────────────────────────────────────────────────────
+    // ── Device-code flow ─────────────────────────────────────────────────────
 
     public async Task<ServiceResult<DeviceCodeDto>> StartDeviceCodeAsync(DeviceCodeRequest req, string publicUrl)
     {
@@ -159,7 +159,7 @@ public class DeviceProvisioningService(
             : new DeviceCodePollDto(DeviceCodeStatus.Approved, new EnrolledDto(device.Id, device.UserId, device.User.Username));
     }
 
-    // ── Device sign-in ────────────────────────────────────────────────────────
+    // ── Device sign-in ───────────────────────────────────────────────────────
 
     /// <summary>
     /// Always succeeds (even for unknown devices) so the endpoint does not reveal which device ids exist; the
@@ -201,7 +201,7 @@ public class DeviceProvisioningService(
         return new DeviceTokenDto(token.Token, token.ExpiresAt, device.Id, device.Name);
     }
 
-    // ── Reclaiming a device after a reinstall ─────────────────────────────────
+    // ── Reclaiming a device after a reinstall ────────────────────────────────
 
     /// <summary>
     /// <paramref name="reinstallId"/> (an active device of the person, a new installation of the app) takes the place of
@@ -253,12 +253,10 @@ public class DeviceProvisioningService(
         return ServiceResult<(Device, Device)>.Ok((reclaimed, reinstall));
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    public static DeviceDto ToDto(Device d) => ToDto(d, null);
+    // ── Helpers ──────────────────────────────────────────────────────────────
 
     /// <summary>With its push registration (<see cref="Push.PushService.ToDto"/>) when <paramref name="push"/> is given.</summary>
-    public static DeviceDto ToDto(Device d, Push.PushService? push) =>
+    public static DeviceDto ToDto(Device d, Push.PushService? push = null) =>
         new(d.Id, d.Name, d.Platform, d.AppVersion, d.CreatedAt, d.LastSeenAt, d.RevokedAt, push?.ToDto(d), MayAddFolders: d.MayAddFolders, ReplacedById: d.ReplacedById);
 
     private Device NewDevice(int userId, string name, DevicePlatform platform, string publicKey, string? appVersion, bool mayAddFolders) => new()

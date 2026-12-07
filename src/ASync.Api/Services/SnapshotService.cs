@@ -118,7 +118,7 @@ public sealed class SnapshotBrowser(Repo repository)
 }
 
 /// <summary>
-/// A Contacts or Calendars snapshot's account or calendar directory as one file (task 20): its vCards one after the other (a .vcf may
+/// A Contacts or Calendars snapshot's account or calendar directory as one file: its vCards one after the other (a .vcf may
 /// hold many), or its events in one VCALENDAR (each zone's VTIMEZONE once, then every VEVENT, named after calendar.json). What an
 /// address book or calendar app imports in one go. The files are written as they are stored; nothing is re-encoded.
 /// </summary>
@@ -307,7 +307,7 @@ public sealed class SnapshotService(FolderBackendCache backends, IDataProtection
                 _entries.TryRemove(new KeyValuePair<int, Entry>(id, entry));
     }
 
-    // ── Download links ────────────────────────────────────────────────────────
+    // ── Download links ───────────────────────────────────────────────────────
 
     private ITimeLimitedDataProtector Tickets => dataProtection.CreateProtector("ASync.SnapshotDownload.v1").ToTimeLimitedDataProtector();
 

@@ -16,7 +16,7 @@ namespace ASync.Api.Services;
 /// Folders and their devices. Rules:
 /// <list type="bullet">
 /// <item>Mode, encryption, kind, back-end and root path are fixed once created (the data on storage depends on them).</item>
-/// <item>End-to-end encryption, and the Photos/Contacts/Calendars kinds, are Backup-only for now.</item>
+/// <item>End-to-end encryption, and the Photos/Contacts/Calendars kinds, are Backup-only.</item>
 /// <item>Two folders never overlap on one back-end (neither root contains the other).</item>
 /// <item>A Transport Backup folder gets its repository at creation, with a server-held key and a recovery key that is
 ///   shown to the person once (so the backups survive losing this server's database). An end-to-end one waits for its
@@ -37,7 +37,7 @@ public class FolderService(
     private IDataProtector Protector => dataProtection.CreateProtector(RepositoryKeyPurpose);
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    // ── Views ─────────────────────────────────────────────────────────────────
+    // ── Views ────────────────────────────────────────────────────────────────
 
     public static RetentionDto Retention(Folder f) =>
         JsonSerializer.Deserialize<RetentionDto>(f.RetentionJson, JsonSerializerOptions.Web) ?? new RetentionDto();
@@ -77,7 +77,7 @@ public class FolderService(
         kind == FolderKind.Photos && m.MediaPhotos is int photos ? new MediaCountsDto(photos, m.MediaVideos ?? 0, m.MediaBytes ?? 0) : null;
 
     /// <summary>
-    /// A Contacts or Calendars membership's selection (task 20), kept in the same column as a Photos folder's media selection
+    /// A Contacts or Calendars membership's selection, kept in the same column as a Photos folder's media selection
     /// (<see cref="FolderDevice.MediaSelectionJson"/>: the folder's kind says which shape it holds); null for other kinds.
     /// </summary>
     public static CollectionSelectionDto? Collections(FolderKind kind, FolderDevice m) =>
@@ -138,7 +138,7 @@ public class FolderService(
         return null;
     }
 
-    /// <summary>A device's own ignore patterns (task 27); null keeps them. Photos, Contacts and Calendars folders have none.</summary>
+    /// <summary>A device's own ignore patterns; null keeps them. Photos, Contacts and Calendars folders have none.</summary>
     private static string? ApplyExcludes(Folder folder, FolderDevice m, string[]? excludes)
     {
         if (folder.Kind is FolderKind.Photos or FolderKind.Contacts or FolderKind.Calendars)
@@ -166,13 +166,13 @@ public class FolderService(
         (m.UnmeteredOnly, m.ChargingOnly, m.BatteryNotLow) = (conditions.UnmeteredOnly, conditions.ChargingOnly, conditions.BatteryNotLow);
     }
 
-    // ── Create, update, delete ────────────────────────────────────────────────
+    // ── Create, update, delete ───────────────────────────────────────────────
 
     /// <summary>A new folder, and the recovery key of the repository made for it (shown to the person once; null when none was made).</summary>
     public record CreatedFolder(Folder Folder, string? RecoveryKey);
 
     /// <summary>
-    /// The device that creates a folder itself (task 18): attached at once at <paramref name="LocalPath"/>, in the same
+    /// The device that creates a folder itself: attached at once at <paramref name="LocalPath"/>, in the same
     /// save as the folder, and named as where the folder came from.
     /// </summary>
     public record FirstDevice(Device Device, string LocalPath, MirrorDirection? Direction, MediaSelectionDto? Media = null,
@@ -208,7 +208,7 @@ public class FolderService(
         if (root.Split('/')[0] == ".async") return ServiceResult<CreatedFolder>.Fail("That directory name is reserved.");
         if (ValidateCommon(req) is { } invalid) return ServiceResult<CreatedFolder>.Fail(invalid);
         if (req.Encryption == FolderEncryption.EndToEnd && req.Mode != SyncMode.Backup)
-            return ServiceResult<CreatedFolder>.Fail("End-to-end encryption is available for Backup folders for now.");
+            return ServiceResult<CreatedFolder>.Fail("End-to-end encryption is available for Backup folders.");
         if (req.Kind != FolderKind.Files && req.Mode != SyncMode.Backup)
             return ServiceResult<CreatedFolder>.Fail("Photos, contacts and calendars are backed up (Backup mode).");
         var adoptWith = string.IsNullOrWhiteSpace(req.RecoveryKey) ? null : req.RecoveryKey.Trim();
@@ -464,7 +464,7 @@ public class FolderService(
     private static bool Overlaps(string a, string b) =>
         a == b || a.StartsWith(b + "/", StringComparison.Ordinal) || b.StartsWith(a + "/", StringComparison.Ordinal);
 
-    // ── Devices ───────────────────────────────────────────────────────────────
+    // ── Devices ──────────────────────────────────────────────────────────────
 
     public async Task<ServiceResult<Folder>> AttachDeviceAsync(Folder folder, AttachDeviceRequest req)
     {
@@ -531,7 +531,7 @@ public class FolderService(
         return null;
     }
 
-    // ── Devices adding folders themselves (task 18) ───────────────────────────
+    // ── Devices adding folders themselves ────────────────────────────────────
 
     /// <summary>What a device whose "May add folders" is off is told (403).</summary>
     public const string DeviceMayNotAddFolders =
@@ -601,7 +601,7 @@ public class FolderService(
         await notifier.ToUserAsync(membership.Folder!.UserId, SyncEvents.FolderStatus, membership.FolderId, membership.DeviceId);
     }
 
-    // ── Maintenance (prune, check) ────────────────────────────────────────────
+    // ── Maintenance (prune, check) ───────────────────────────────────────────
 
     public const string ServerActor = "server";
 

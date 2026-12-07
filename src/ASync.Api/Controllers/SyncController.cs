@@ -57,7 +57,7 @@ public class SyncController : ControllerBase
             .ToList();
     }
 
-    // ── Adding folders from the device (task 18) ──────────────────────────────
+    // ── Adding folders from the device ───────────────────────────────────────
     // Only with the device's "May add folders" (the person switches it on the Devices page); 403 otherwise. Always for
     // the device's owner and this device itself: never another device, a storage back-end's settings or the account.
 
@@ -139,7 +139,7 @@ public class SyncController : ControllerBase
     }
 
     /// <summary>
-    /// The folder's change log after <paramref name="since"/> (task 26; Mirror and TwoWay folders): what the storage gateway changed,
+    /// The folder's change log after <paramref name="since"/> (Mirror and TwoWay folders): what the storage gateway changed,
     /// so the device need not list the whole storage. Without <paramref name="since"/>: only where the log is now.
     /// </summary>
     [HttpGet("{id:int}/changes")]
@@ -151,7 +151,7 @@ public class SyncController : ControllerBase
         return await log.ReadAsync(folder, since, limit ?? FolderChangeLog.PageLimit);
     }
 
-    // ── Leases (Mirror/TwoWay) ────────────────────────────────────────────────
+    // ── Leases (Mirror/TwoWay) ───────────────────────────────────────────────
 
     [HttpPost("{id:int}/lease")]
     public async Task<ActionResult<LeaseDto>> Acquire(int id)
@@ -178,7 +178,7 @@ public class SyncController : ControllerBase
         return NoContent();
     }
 
-    // ── Repositories (Backup) ─────────────────────────────────────────────────
+    // ── Repositories (Backup) ────────────────────────────────────────────────
 
     /// <summary>The key that opens a Transport-encrypted repository. End-to-end repositories have none (404).</summary>
     [HttpGet("{id:int}/repository-key")]
@@ -189,7 +189,7 @@ public class SyncController : ControllerBase
         return new RepositoryKeyDto(Convert.ToBase64String(_service.ServerKey(m.Folder)));
     }
 
-    // ── Maintenance (Backup) ──────────────────────────────────────────────────
+    // ── Maintenance (Backup) ─────────────────────────────────────────────────
 
     /// <summary>
     /// Which prune or check this device should run now (end-to-end folders: only devices hold the key). With

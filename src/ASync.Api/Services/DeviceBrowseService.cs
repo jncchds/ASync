@@ -12,12 +12,9 @@ public interface IDeviceBrowseChannel
 {
     Task<BrowseReply> BrowseAsync(string connectionId, BrowseRequest request, CancellationToken ct);
 
-    /// <summary>Asks for the device's photo albums (task 19, <see cref="DeviceMediaService"/>).</summary>
     Task<MediaAlbumsReply> AlbumsAsync(string connectionId, MediaAlbumsRequest request, CancellationToken ct);
 
-    /// <summary>Asks for the device's contact accounts or calendars (task 20, <see cref="DeviceCollectionsService"/>).</summary>
-    Task<CollectionsReply> CollectionsAsync(string connectionId, CollectionsRequest request, CancellationToken ct) =>
-        throw new NotSupportedException("This channel cannot ask for contact accounts or calendars.");
+    Task<CollectionsReply> CollectionsAsync(string connectionId, CollectionsRequest request, CancellationToken ct);
 }
 
 public sealed class HubDeviceBrowseChannel(IHubContext<SyncHub> hub) : IDeviceBrowseChannel
@@ -68,11 +65,10 @@ public sealed class DeviceBrowseService(IDeviceRepository devices, DeviceConnect
     public BrowseAvailability Availability(Device device)
     {
         if (device.RevokedAt is not null) return BrowseAvailability.Revoked;
-        if (connections.Latest(device.Id) is not { } connection)
+        if (connections.Latest(device.Id) is not { Browse: { } browse })
             return waker.CanWake(device) ? BrowseAvailability.Wakeable : BrowseAvailability.Offline;
-        return connection.Browse switch
+        return browse switch
         {
-            null => BrowseAvailability.Unsupported,
             { Allowed: false } => BrowseAvailability.TurnedOff,
             { NeedsAllFilesAccess: true } => BrowseAvailability.NoAllFilesAccess,
             _ => BrowseAvailability.Available,
@@ -84,7 +80,6 @@ public sealed class DeviceBrowseService(IDeviceRepository devices, DeviceConnect
         BrowseAvailability.Offline => $"\"{name}\" is offline: browsing needs the device online, with its app or agent running. Type the path instead.",
         BrowseAvailability.TurnedOff => $"Browsing folders from the web is turned off on \"{name}\" (in its settings). Type the path instead, or turn it on there.",
         BrowseAvailability.NoAllFilesAccess => $"\"{name}\" has no All files access: choose the folder in the app, or turn on All files access.",
-        BrowseAvailability.Unsupported => $"\"{name}\" runs an older ASync that cannot be browsed. Update it, or type the path.",
         BrowseAvailability.Revoked => $"\"{name}\" was removed from your account.",
         BrowseAvailability.Wakeable =>
             $"\"{name}\" did not wake up within {BrowseLimits.WakeWait.TotalSeconds:0} seconds (a wake-up was sent through UnifiedPush). Open ASync on it and try again, or type the path.",

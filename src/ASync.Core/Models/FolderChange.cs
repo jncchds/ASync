@@ -1,7 +1,7 @@
 namespace ASync.Core.Models;
 
 /// <summary>
-/// One entry of a plain folder's change log (task 26): a path the storage gateway wrote, deleted or moved (a device's sync, the
+/// One entry of a plain folder's change log: a path the storage gateway wrote, deleted or moved (a device's sync, the
 /// Android documents provider, the iOS File Provider, a restore in the web UI). <see cref="Id"/> is the sequence devices ask
 /// "changes since" with: it grows over all folders, so it also grows within each. Old entries are trimmed (see
 /// <see cref="Folder.ChangesTrimmedThrough"/>); writes made straight to the storage, outside ASync, are not in it.

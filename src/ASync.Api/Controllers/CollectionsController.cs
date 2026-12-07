@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace ASync.Api.Controllers;
 
 /// <summary>
-/// A device reporting its contact accounts or calendars (names and counts) after a backup (task 20), so the web UI's selection has a
+/// A device reporting its contact accounts or calendars (names and counts) after a backup, so the web UI's selection has a
 /// list while the phone is offline. See <see cref="DeviceCollectionsService"/>.
 /// </summary>
 [ApiController]

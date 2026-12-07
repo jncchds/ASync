@@ -26,6 +26,12 @@ public class DeviceBrowseServiceTests
             return Albums(request, ct);
         }
 
+        public Func<CollectionsRequest, CancellationToken, Task<CollectionsReply>> Collections { get; set; } =
+            (_, _) => Task.FromResult(new CollectionsReply([], MediaAccess.Full));
+
+        public Task<CollectionsReply> CollectionsAsync(string connectionId, CollectionsRequest request, CancellationToken ct) =>
+            Collections(request, ct);
+
         public Func<BrowseRequest, CancellationToken, Task<BrowseReply>> Answer { get; set; } =
             (r, _) => Task.FromResult(new BrowseReply(new BrowseListing(r.Path ?? "/home/me", "/home", [], [], 0, [])));
         public readonly List<(string Connection, BrowseRequest Request)> Calls = [];
@@ -158,7 +164,7 @@ public class DeviceBrowseServiceTests
     }
 
     [Fact]
-    public async Task AnOlderAgent_ThatReportedNothing_IsUnsupported()
+    public async Task AConnectionThatReportedNothingYet_IsOffline()
     {
         var w = new World();
         w.Online(null);
@@ -166,8 +172,7 @@ public class DeviceBrowseServiceTests
         var outcome = await w.Browse();
 
         Assert.Equal(StatusCodes.Status409Conflict, outcome.Status);
-        Assert.Contains("older ASync", outcome.Message);
-        Assert.Equal(BrowseAvailability.Unsupported, w.Service.Availability(w.Laptop));
+        Assert.Equal(BrowseAvailability.Offline, w.Service.Availability(w.Laptop));
     }
 
     [Fact]

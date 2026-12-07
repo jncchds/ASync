@@ -7,8 +7,8 @@ using ASync.Core.Models;
 namespace ASync.Api.Services;
 
 /// <summary>
-/// A device's photo albums for the web UI's media selection (<c>GET /api/devices/{id}/albums</c>, task 19). The owner's online
-/// device is asked over its hub connection (the client result <c>albums</c>, like task 17's browsing, under the same "Allow browsing
+/// A device's photo albums for the web UI's media selection (<c>GET /api/devices/{id}/albums</c>). The owner's online
+/// device is asked over its hub connection (the client result <c>albums</c>, like browsing, under the same "Allow browsing
 /// from the web" setting); an asleep phone is woken first. Whatever it answers is kept on the device row (names and counts only),
 /// and when it cannot be asked the last list is returned with why it is not live. Devices also report their list after a backup
 /// (<see cref="ReportAsync"/>), so a phone that is never online while the web UI is open still has one.
@@ -41,10 +41,8 @@ public sealed class DeviceMediaService(IDeviceRepository devices, DeviceConnecti
             logger.LogInformation("Device {DeviceId} is asleep: woken for its albums ({Outcome}).", deviceId, wake.Message);
             await connections.WaitForReportAsync(deviceId, WakeWait, ct);
         }
-        if (connections.Latest(deviceId) is not { } connection)
+        if (connections.Latest(deviceId) is not { Browse: { } state } connection)
             return Stored(device, $"\"{device.Name}\" is offline: these are the albums it reported last. Open ASync on it to see the current list.");
-        if (connection.Browse is not { } state || state.Media is null)
-            return Stored(device, $"\"{device.Name}\" runs an older ASync that cannot list its albums. Update it.");
         if (!state.Allowed)
             return Stored(device, $"Browsing from the web is turned off on \"{device.Name}\" (in its settings), so it does not list its albums. Turn it on there, or back up all photos.");
         if (state.Media == MediaAccess.Unsupported)

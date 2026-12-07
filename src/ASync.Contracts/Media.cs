@@ -1,6 +1,6 @@
 namespace ASync.Contracts;
 
-// ── Photos and videos (task 19) ───────────────────────────────────────────────
+// ── Photos and videos ────────────────────────────────────────────────────────
 //
 // A Backup folder of Kind = Photos backs up a device's photo library instead of a directory. Each device in it has a
 // media selection (all photos and videos, or chosen albums, plus filters) in place of a local path. The device reads its

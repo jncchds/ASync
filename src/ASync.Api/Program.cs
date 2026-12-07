@@ -22,7 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Load optional local overrides (not committed to Git)
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
-// ── Database ──────────────────────────────────────────────────────────────────
+// ── Database ─────────────────────────────────────────────────────────────────
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? "Host=localhost;Port=5432;Database=async;Username=async;Password=async";
 
@@ -33,12 +33,12 @@ if (SecretsCommand.Matches(args))
 // AddDbContextFactory registers IDbContextFactory<AppDbContext> (Singleton) and also AppDbContext as Scoped.
 builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseNpgsql(connectionString));
 
-// Key ring in the database: OIDC correlation cookies (and storage back-end credentials from M1) survive restarts.
+// Key ring in the database: OIDC correlation cookies (and storage back-end credentials) survive restarts.
 builder.Services.AddDataProtection()
     .SetApplicationName("ASync")
     .PersistKeysToDbContext<AppDbContext>();
 
-// ── Core services ─────────────────────────────────────────────────────────────
+// ── Core services ────────────────────────────────────────────────────────────
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
@@ -66,7 +66,7 @@ builder.Services.AddSingleton<MaintenanceClaims>();
 builder.Services.AddScoped<FolderMaintenanceService>();
 builder.Services.AddHostedService<MaintenanceScheduler>();
 
-// ── Storage usage, quotas and back-end health ─────────────────────────────────
+// ── Storage usage, quotas and back-end health ────────────────────────────────
 builder.Services.AddScoped<IUsageRepository, UsageRepository>();
 builder.Services.AddSingleton<UsageOptions>();
 builder.Services.AddSingleton<UsageScanSignal>();
@@ -76,14 +76,14 @@ builder.Services.AddSingleton<HealthOptions>();
 builder.Services.AddScoped<StorageHealthService>();
 builder.Services.AddHostedService<StorageHealthScheduler>();
 
-// ── Deleting folders and users (purging stored data in the background) ────────
+// ── Deleting folders and users (purging stored data in the background) ───────
 builder.Services.AddScoped<IPurgeJobRepository, PurgeJobRepository>();
 builder.Services.AddScoped<PurgeService>();
 builder.Services.AddScoped<AccountDeletionService>();
 builder.Services.AddSingleton<PurgeSignal>();
 builder.Services.AddHostedService<PurgeWorker>();
 
-// ── Alerts (overdue detection; webhook, ntfy, e-mail) and push mode ───────────
+// ── Alerts (overdue detection; webhook, ntfy, e-mail) and push mode ──────────
 // Alerts need no push: they work from what devices report. Push__Mode: UnifiedPush (default), Direct (also APNs with
 // Push__Apns__*) or None; see PushSettings.
 var pushSettings = PushSettings.FromConfiguration(builder.Configuration);
@@ -115,7 +115,7 @@ builder.Services.AddScoped<AlertService>();
 builder.Services.AddScoped<AlertMonitor>();
 builder.Services.AddHostedService<AlertScheduler>();
 
-// ── Auth ──────────────────────────────────────────────────────────────────────
+// ── Auth ─────────────────────────────────────────────────────────────────────
 // People: a short-lived JWT access token in page memory, refreshed with an httpOnly cookie sent only to /api/auth
 // (see JwtTokenService). Devices: the same kind of access token, obtained by signing a challenge with the device's
 // key (see DeviceProvisioningService). The signing key is resolved per request because it is only known once the
@@ -214,7 +214,7 @@ if (builder.Configuration.GetValue<bool>("TrustForwardedHeaders"))
     });
 }
 
-// ── SignalR (/hubs/sync: notifications; devices also answer browse requests) ──
+// ── SignalR (/hubs/sync: notifications; devices also answer browse requests) ───
 builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = ASync.Contracts.BrowseLimits.MaxReplyBytes) // a device's directory listing
     .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.AddSingleton<ISyncNotifier, SyncNotifier>();
@@ -225,8 +225,8 @@ builder.Services.AddScoped<DeviceBrowseService>();
 builder.Services.AddScoped<DeviceMediaService>();
 builder.Services.AddScoped<DeviceCollectionsService>();
 
-// ── API ───────────────────────────────────────────────────────────────────────
-// Enums travel as strings, in controllers and (from M2) SignalR alike.
+// ── API ──────────────────────────────────────────────────────────────────────
+// Enums travel as strings, in controllers and SignalR alike.
 builder.Services.AddControllers()
     .AddJsonOptions(o =>
     {
@@ -235,12 +235,12 @@ builder.Services.AddControllers()
         o.JsonSerializerOptions.AllowOutOfOrderMetadataProperties = true;
     });
 
-// ── Health (for container orchestration / uptime checks) ──────────────────────
+// ── Health (for container orchestration / uptime checks) ─────────────────────
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();
 
-// ── Migrations on startup ─────────────────────────────────────────────────────
+// ── Migrations on startup ────────────────────────────────────────────────────
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

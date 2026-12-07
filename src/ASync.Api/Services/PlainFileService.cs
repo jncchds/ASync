@@ -299,7 +299,7 @@ public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseSer
         {
             leases.Release(folder.Id, lease.LeaseId);
         }
-        // Before the devices hear of it: what they read from the change log must already have it (task 26).
+        // Before the devices hear of it: what they read from the change log must already have it.
         if (scopes is not null)
         {
             await using var scope = scopes.CreateAsyncScope(); // a singleton: the log (and its database context) is per scope
@@ -319,7 +319,7 @@ public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseSer
             : $"{string.Join(", ", uploaders)} upload{(uploaders.Count == 1 ? "s" : "")} this folder as a mirror: on {(uploaders.Count == 1 ? "its" : "their")} next run the storage is made equal to {(uploaders.Count == 1 ? "that device's" : "their")} local folder, which replaces or deletes what was restored. Copy the restored files onto that device to keep them.";
     }
 
-    // ── Download links ────────────────────────────────────────────────────────
+    // ── Download links ───────────────────────────────────────────────────────
 
     private ITimeLimitedDataProtector Tickets => dataProtection.CreateProtector("ASync.PlainDownload.v1").ToTimeLimitedDataProtector();
 

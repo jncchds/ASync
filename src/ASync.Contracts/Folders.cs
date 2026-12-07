@@ -32,7 +32,7 @@ public record FolderDto(
     int FullRescanHours = ChangeDelayDefaults.FullRescanHours);
 
 /// <summary>
-/// The wait after local changes (task 26; TwoWay and Mirror Upload folders): a run starts once no file changed for the quiet
+/// The wait after local changes (TwoWay and Mirror Upload folders): a run starts once no file changed for the quiet
 /// period, but no later than the cap after the first change not synced yet. The defaults are the behaviour before the setting
 /// (a 5-second debounce) plus a cap, so a folder whose files change without pause still syncs every 10 minutes.
 /// </summary>
@@ -50,7 +50,7 @@ public static class ChangeDelayDefaults
     public static readonly int[] Presets = [QuietSeconds, 60, 300, 900, 1800];
 
     /// <summary>
-    /// Hours between full rescans of a folder that follows recorded changes (task 26): twice a day. A full walk of 100,000 files
+    /// Hours between full rescans of a folder that follows recorded changes: twice a day. A full walk of 100,000 files
     /// costs seconds to a few minutes, so twice a day is no wear and little battery (phones do it only on the charger and Wi-Fi),
     /// and whatever change tracking missed (a write straight to the storage, a change while the watcher was broken) is seen
     /// within half a day.
@@ -122,14 +122,14 @@ public record RecoveryKeyDto(string RecoveryKey, DateTime CreatedAt, string Stor
 /// <summary>Attach a device, or change its settings. <paramref name="Conditions"/>: null keeps them (none for a new device).
 /// <paramref name="Media"/>: Photos folders only, which photos and videos the device backs up (instead of a local path; null keeps it,
 /// everything for a new device). <paramref name="Collections"/>: the same for Contacts and Calendars folders (accounts, calendars).
-/// <paramref name="Excludes"/>: what this device ignores in the folder besides the folder's own excludes (task 27; null keeps them).</summary>
+/// <paramref name="Excludes"/>: what this device ignores in the folder besides the folder's own excludes (null keeps them).</summary>
 public record AttachDeviceRequest(Guid DeviceId, string LocalPath, MirrorDirection? Direction = null, bool Paused = false, long? ExpectedRevision = null,
     RunConditionsDto? Conditions = null, MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null, string[]? Excludes = null);
 
-// ── What devices see ──────────────────────────────────────────────────────────
+// ── What devices see ─────────────────────────────────────────────────────────
 
 /// <summary>A folder as one device sees it: the folder's settings plus this device's own. <paramref name="DeviceExcludes"/>: what this
-/// device ignores besides the folder's <paramref name="Excludes"/> (task 27; see <see cref="ExcludeRules.Combine"/>).</summary>
+/// device ignores besides the folder's <paramref name="Excludes"/> (see <see cref="ExcludeRules.Combine"/>).</summary>
 public record DeviceFolderDto(
     int FolderId, string Name, SyncMode Mode, FolderEncryption Encryption, FolderKind Kind,
     int IntervalMinutes, string[] Excludes, RetentionDto Retention, int VersionsKeepDays, int TrashKeepDays,
@@ -176,7 +176,7 @@ public record LeaseDto(string LeaseId, DateTime ExpiresAt);
 /// <summary>For Transport-encrypted repositories: the key that opens the server key file (base64, 32 bytes).</summary>
 public record RepositoryKeyDto(string ServerKey);
 
-// ── Folders a device adds itself (task 18; the device's "May add folders") ──────
+// ── Folders a device adds itself (the device's "May add folders") ────────────
 
 /// <summary>A storage back-end the device's owner may put folders on: what the device may know of it (no settings, no secrets).</summary>
 public record DeviceStorageOptionDto(int Id, string Name, StorageBackendType Type, bool Shared);
@@ -207,7 +207,7 @@ public record DeviceFolderCreatedDto(DeviceFolderDto Folder, string? RecoveryKey
 public record DeviceJoinFolderRequest(string LocalPath, MirrorDirection? Direction = null, long? ExpectedRevision = null, MediaSelectionDto? Media = null,
     CollectionSelectionDto? Collections = null, string[]? Excludes = null);
 
-// ── Change feed of plain folders (task 26; GET /api/sync/folders/{id}/changes?since=N) ──
+// ── Change feed of plain folders (GET /api/sync/folders/{id}/changes?since=N) ───
 
 /// <summary>One path the storage gateway changed. <paramref name="DeviceId"/>: whose request it was (null: the server, e.g. a web restore).</summary>
 public record FolderChangeDto(long Seq, string Path, Guid? DeviceId);
@@ -220,14 +220,14 @@ public record FolderChangeDto(long Seq, string Path, Guid? DeviceId);
 /// </summary>
 public record FolderChangesDto(long Next, long Cursor, bool Complete, bool Trimmed, List<FolderChangeDto> Changes);
 
-// ── Storage gateway ───────────────────────────────────────────────────────────
+// ── Storage gateway ──────────────────────────────────────────────────────────
 
 /// <summary>An entry of a folder's storage, as the gateway returns it.</summary>
 public record StorageEntryDto(string Path, bool IsDirectory, long Size, DateTimeOffset? LastModified);
 
 public record StorageMoveRequest(string From, string To);
 
-// ── Resumable uploads through the gateway (/api/sync/folders/{id}/storage/uploads) ──
+// ── Resumable uploads through the gateway (/api/sync/folders/{id}/storage/uploads) ───
 // POST uploads {path, size, mtime} starts one, or continues the device's upload of the same path, size and mtime.
 // PUT uploads/{id}/parts/{n} (body = exactly that part, X-Content-SHA256 = its hex SHA-256) stores a part;
 // POST uploads/{id}/complete puts the file in place atomically; DELETE uploads/{id} abandons it. An unknown or
@@ -238,7 +238,7 @@ public record StartUploadRequest(string Path, long Size, long? Mtime);
 /// <summary>Parts are numbered from 0; all are <paramref name="PartSize"/> bytes but the last. <paramref name="ReceivedParts"/> need not be sent again.</summary>
 public record UploadSessionDto(Guid Id, int PartSize, int PartCount, IReadOnlyList<int> ReceivedParts);
 
-// ── Live events (SignalR /hubs/sync, method "event") ──────────────────────────
+// ── Live events (SignalR /hubs/sync, method "event") ─────────────────────────
 
 /// <summary>Every hub message: a per-process sequence number, an event name and its arguments.</summary>
 public record SyncEvent(long Seq, string Name, object?[] Args);

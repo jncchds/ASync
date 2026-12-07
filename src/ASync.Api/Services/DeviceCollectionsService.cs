@@ -7,8 +7,8 @@ using ASync.Core.Models;
 namespace ASync.Api.Services;
 
 /// <summary>
-/// A device's contact accounts or calendars for the web UI's selection (<c>GET /api/devices/{id}/collections?kind=…</c>, task 20): the
-/// same mechanism as task 19's albums (<see cref="DeviceMediaService"/>). The owner's online device is asked over its hub connection
+/// A device's contact accounts or calendars for the web UI's selection (<c>GET /api/devices/{id}/collections?kind=…</c>): the
+/// same mechanism as the albums (<see cref="DeviceMediaService"/>). The owner's online device is asked over its hub connection
 /// (the client result <c>collections</c>, under "Allow browsing folders from the web"); an asleep phone is woken first. What it answers
 /// is kept on the device row (names and counts only, <see cref="Device.CollectionListsJson"/>); when it cannot be asked the last list
 /// is returned with why it is not live. Devices also report their list after each backup (<see cref="ReportAsync"/>).
@@ -53,11 +53,9 @@ public sealed class DeviceCollectionsService(IDeviceRepository devices, DeviceCo
             logger.LogInformation("Device {DeviceId} is asleep: woken for its {Kind} ({Outcome}).", deviceId, kind, wake.Message);
             await connections.WaitForReportAsync(deviceId, WakeWait, ct);
         }
-        if (connections.Latest(deviceId) is not { } connection)
+        if (connections.Latest(deviceId) is not { Browse: { } state } connection)
             return Last(device, kind, $"\"{device.Name}\" is offline: these are the {noun} it reported last. Open ASync on it to see the current list.");
-        var access = kind == FolderKind.Contacts ? connection.Browse?.Contacts : connection.Browse?.Calendars;
-        if (connection.Browse is not { } state || access is null)
-            return Last(device, kind, $"\"{device.Name}\" runs an older ASync that cannot list its {noun}. Update it.");
+        var access = kind == FolderKind.Contacts ? state.Contacts : state.Calendars;
         if (!state.Allowed)
             return Last(device, kind, $"Browsing from the web is turned off on \"{device.Name}\" (in its settings), so it does not list its {noun}. " +
                                       $"Turn it on there, or back up {(kind == FolderKind.Contacts ? "all contacts" : "all calendars")}.");

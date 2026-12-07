@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace ASync.Contracts;
 
-// ── Folder presets and ignore rules of one device (task 27) ───────────────────
+// ── Folder presets and ignore rules of one device ────────────────────────────
 //
 // A preset fills where a folder lives on a device (a starting point plus a subfolder: the person's home, a phone's internal
 // storage or SD card) and what that device ignores there (its own exclude patterns, kept with its membership: see
@@ -135,9 +135,8 @@ public static class FolderPresets
         _ => [.. All.Where(p => p.Platforms.Contains(platform))],
     };
 
-    /// <summary>Whether a starting point is a phone's removable volume (older devices do not say: any volume not under /storage/emulated).</summary>
-    public static bool IsRemovable(BrowsePlace place) =>
-        place.Kind == BrowsePlaceKind.Storage && (place.Removable || !place.Path.StartsWith("/storage/emulated", StringComparison.Ordinal));
+    /// <summary>Whether a starting point is a phone's removable volume.</summary>
+    public static bool IsRemovable(BrowsePlace place) => place.Kind == BrowsePlaceKind.Storage && place.Removable;
 
     /// <summary>
     /// Where a preset's folder is on a device with these starting points: none when the device has no such root (no SD card),

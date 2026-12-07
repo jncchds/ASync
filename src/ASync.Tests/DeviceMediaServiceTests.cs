@@ -75,7 +75,7 @@ public class DeviceMediaServiceTests
     }
 
     [Fact]
-    public async Task ASlowOrFailingAnswer_AnOlderApp_AndSomeoneElse()
+    public async Task ASlowOrFailingAnswer_NoLibrary_AndSomeoneElse()
     {
         var w = new World();
         w.Online(new DeviceBrowseState(true, Media: MediaAccess.Full));
@@ -87,9 +87,9 @@ public class DeviceMediaServiceTests
         Assert.Equal("allow access", (await w.Albums())!.Message);
         Assert.Null(w.Phone.MediaAlbumsAt); // refusals store nothing
 
-        var old = new World();
-        old.Online(new DeviceBrowseState(true)); // no Media: an app from before photo backups
-        Assert.Contains("older ASync", (await old.Albums())!.Message);
-        Assert.Null(await old.Albums(user: 999));
+        var none = new World();
+        none.Online(new DeviceBrowseState(true)); // no photo library it can read
+        Assert.Contains("no photo library", (await none.Albums())!.Message);
+        Assert.Null(await none.Albums(user: 999));
     }
 }

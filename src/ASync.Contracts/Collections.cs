@@ -1,6 +1,6 @@
 namespace ASync.Contracts;
 
-// ── Contacts and calendars (task 20) ──────────────────────────────────────────
+// ── Contacts and calendars ───────────────────────────────────────────────────
 //
 // A Backup folder of Kind = Contacts or Calendars backs up a phone's address book or calendars instead of a directory. Each device
 // in it has a collection selection (everything, or chosen contact accounts / calendars, plus "events since" for calendars) in place

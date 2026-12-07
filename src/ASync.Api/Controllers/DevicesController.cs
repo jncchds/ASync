@@ -39,14 +39,14 @@ public class DevicesController : ControllerBase
     private DeviceDto Dto(ASync.Core.Models.Device d) => DeviceProvisioningService.ToDto(d, _push) with { Browse = _browse.Availability(d) };
 
     /// <summary>
-    /// Folder presets (task 27) for a device's system: its own, or all of them for <c>Unknown</c> and <c>Cli</c> (the system is not
+    /// Folder presets for a device's system: its own, or all of them for <c>Unknown</c> and <c>Cli</c> (the system is not
     /// known) and without <paramref name="platform"/>. The web UI resolves the root on the device through its browse places.
     /// </summary>
     [HttpGet("presets")]
     public ActionResult<IReadOnlyList<FolderPresetDto>> Presets([FromQuery] DevicePlatform? platform) =>
         Ok(platform is { } p ? FolderPresets.For(p) : FolderPresets.All);
 
-    // ── Browsing a device's folders (the folder form's picker) ────────────────
+    // ── Browsing a device's folders (the folder form's picker) ───────────────
 
     /// <summary>
     /// Lists a directory of the owner's online device (its home without <paramref name="path"/>): the device answers over
@@ -71,7 +71,7 @@ public class DevicesController : ControllerBase
     }
 
     /// <summary>
-    /// The device's photo albums with counts (task 19, the Photos folder's media selection): asked live when the device is online (an
+    /// The device's photo albums with counts (the Photos folder's media selection): asked live when the device is online (an
     /// asleep phone is woken), otherwise the last list it reported, with <c>live: false</c> and why. Someone else's device: 404.
     /// </summary>
     [HttpGet("{id:guid}/albums")]
@@ -80,7 +80,7 @@ public class DevicesController : ControllerBase
         await media.AlbumsAsync(User.UserId(), id, HttpContext.RequestAborted) is { } albums ? albums : NotFound(new { message = "Device not found." });
 
     /// <summary>
-    /// The device's contact accounts or calendars with counts (task 20, a Contacts or Calendars folder's selection): live like the
+    /// The device's contact accounts or calendars with counts (a Contacts or Calendars folder's selection): live like the
     /// albums, else the last list it reported. Someone else's device: 404.
     /// </summary>
     [HttpGet("{id:guid}/collections")]
@@ -96,7 +96,7 @@ public class DevicesController : ControllerBase
     private ActionResult<BrowseListing> Answer(BrowseOutcome outcome) =>
         outcome.Listing is { } listing ? listing : StatusCode(outcome.Status, new { message = outcome.Message });
 
-    /// <summary>Renames the device, or switches whether it may add folders itself (task 18); both optional.</summary>
+    /// <summary>Renames the device, or switches whether it may add folders itself; both optional.</summary>
     [HttpPatch("{id:guid}")]
     public async Task<ActionResult<DeviceDto>> Update(Guid id, [FromBody] UpdateDeviceRequest req, [FromServices] ISyncNotifier notifier)
     {
@@ -171,7 +171,7 @@ public class DevicesController : ControllerBase
         return Dto(reclaimed);
     }
 
-    // ── Enrollment codes ──────────────────────────────────────────────────────
+    // ── Enrollment codes ─────────────────────────────────────────────────────
 
     [HttpGet("enrollments")]
     public async Task<ActionResult<List<EnrollmentDto>>> GetEnrollments() =>
@@ -193,7 +193,7 @@ public class DevicesController : ControllerBase
         return NoContent();
     }
 
-    // ── Approving a headless device (device-code flow) ────────────────────────
+    // ── Approving a headless device (device-code flow) ───────────────────────
 
     [HttpGet("approvals/{userCode}")]
     public async Task<ActionResult<PendingDeviceDto>> GetPending(string userCode) =>

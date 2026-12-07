@@ -41,7 +41,7 @@ public class FoldersController : ControllerBase
             .ToList();
     }
 
-    /// <summary>The devices' live state the server only keeps in memory: local changes waiting for the quiet period (task 26).</summary>
+    /// <summary>The devices' live state the server only keeps in memory: local changes waiting for the quiet period.</summary>
     private static FolderDto WithLive(FolderDto dto, Hubs.DeviceConnections? live) => live is null ? dto :
         dto with { Devices = [.. dto.Devices.Select(d => d with { ChangesWaitingUntil = live.ChangesWaiting(d.DeviceId, dto.Id) })] };
 
@@ -101,7 +101,7 @@ public class FoldersController : ControllerBase
     /// <summary>
     /// Stops syncing the folder everywhere (204). The data on storage and on devices stays, unless <paramref name="purge"/>
     /// is set with <paramref name="confirm"/> = the folder's name: then the folder's root on its storage is emptied by a
-    /// background job (202 with the job; follow it on <c>GET /api/purges/{id}</c>). Refused (409) while a device is
+    /// background job (202 with the job; it shows in <c>GET /api/purges</c>). Refused (409) while a device is
     /// syncing it or its repository is locked, and when another folder's data lies in or around that directory.
     /// </summary>
     [HttpDelete("{id:int}")]
@@ -134,7 +134,7 @@ public class FoldersController : ControllerBase
 
         await _service.DeleteAsync(folder, job);
         signal.Notify();
-        return Accepted($"/api/purges/{job.Id}", PurgeService.ToDto(job));
+        return Accepted(PurgeService.ToDto(job));
     }
 
     /// <summary>Adds a device to the folder, or changes its settings there.</summary>

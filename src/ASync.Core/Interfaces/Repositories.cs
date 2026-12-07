@@ -119,7 +119,7 @@ public interface IFolderRepository
     Task RemoveDeviceAsync(FolderDevice membership);
 }
 
-/// <summary>Plain folders' change logs (task 26, <see cref="FolderChange"/>).</summary>
+/// <summary>Plain folders' change logs (<see cref="FolderChange"/>).</summary>
 public interface IFolderChangeRepository
 {
     /// <summary>Appends one entry per path (in this order), all with the same time and device.</summary>

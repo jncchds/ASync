@@ -58,24 +58,6 @@ public class SnapshotsController : ControllerBase
         WithFolderAsync(id, User.UserId(), snapshotId, async folder => Ok(await _snapshots.ReadAsync(folder, () => _folderService.ServerKey(folder), snapshotId,
             async b => await b.ListDirectoryAsync(await b.LoadSnapshotAsync(snapshotId, ct), path ?? "", ct), ct)), ct);
 
-    /// <summary>Downloads one file of a snapshot.</summary>
-    [HttpGet("{snapshotId}/file")]
-    public Task<IActionResult> File(int id, string snapshotId, [FromQuery] string path, CancellationToken ct) =>
-        DownloadAsync(User.UserId(), id, snapshotId, path ?? "", zip: false, ct);
-
-    /// <summary>Downloads a directory of a snapshot as a ZIP (<paramref name="path"/> "" = everything).</summary>
-    [HttpGet("{snapshotId}/zip")]
-    public Task<IActionResult> Zip(int id, string snapshotId, [FromQuery] string? path, CancellationToken ct) =>
-        DownloadAsync(User.UserId(), id, snapshotId, path ?? "", zip: true, ct);
-
-    /// <summary>
-    /// A Contacts or Calendars folder's account or calendar directory as one file (task 20): <c>&lt;name&gt;.vcf</c> with every contact, or
-    /// <c>&lt;name&gt;.ics</c> with every event, to import anywhere in one go.
-    /// </summary>
-    [HttpGet("{snapshotId}/merged")]
-    public Task<IActionResult> Merged(int id, string snapshotId, [FromQuery] string path, CancellationToken ct) =>
-        DownloadAsync(User.UserId(), id, snapshotId, path ?? "", zip: true, ct, merge: true);
-
     /// <summary>
     /// A link valid for a few minutes that downloads without an Authorization header, so the browser streams the
     /// download to disk itself. It grants only that file or directory.
@@ -103,7 +85,7 @@ public class SnapshotsController : ControllerBase
         return DownloadAsync(grant.UserId, grant.FolderId, grant.SnapshotId, grant.Path, grant.Zip, ct, grant.Merge);
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+    // ── Helpers ──────────────────────────────────────────────────────────────
 
     private Task<IActionResult> DownloadAsync(int userId, int id, string snapshotId, string path, bool zip, CancellationToken ct, bool merge = false) =>
         WithFolderAsync(id, userId, snapshotId, async folder =>
