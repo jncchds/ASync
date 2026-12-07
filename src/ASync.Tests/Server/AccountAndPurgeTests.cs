@@ -286,6 +286,19 @@ public class PurgeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Progress_is_saved_and_tells_the_requester()
+    {
+        var job = _purges.NewJob(await CreateAsync("docs", "docs"), Alice, "alice");
+        (long Files, long Bytes)? saved = null;
+
+        await _purges.ReportProgressAsync(job, 12, 3400, (f, b) => { saved = (f, b); return Task.CompletedTask; });
+
+        Assert.Equal((12L, 3400L), saved);
+        var sent = Assert.Single(_notifier.ToUsers, e => e.Name == SyncEvents.PurgeChanged);
+        Assert.Equal(job.Id, sent.Args.Single());
+    }
+
+    [Fact]
     public async Task A_purge_waits_while_a_device_holds_the_lease()
     {
         var docs = await CreateAsync("docs", "docs");
