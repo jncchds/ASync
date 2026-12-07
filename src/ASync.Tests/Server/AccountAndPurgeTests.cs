@@ -422,6 +422,8 @@ public class PurgeTests : IAsyncLifetime
         Assert.Equal(Alice, job.RequestedByUserId);
         Assert.Equal(Bob, job.OwnerUserId);
         Assert.Single(result.Value!.Purges);
+        // The admin's list of purges shows the new job at once.
+        Assert.Equal(job.Id, Assert.Single(_notifier.ToUsers, e => e.Name == SyncEvents.PurgeChanged).Args.Single());
     }
 
     [Fact]

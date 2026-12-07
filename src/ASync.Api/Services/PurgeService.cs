@@ -216,6 +216,9 @@ public class PurgeService(
         }
     }
 
+    /// <summary>Tells the requester's web UI that a job was queued, so its list of purges shows it at once.</summary>
+    public Task QueuedAsync(PurgeJob job) => notifier.ToUserAsync(job.RequestedByUserId, SyncEvents.PurgeChanged, job.Id);
+
     /// <summary>Saves the running totals and tells the requester's web UI, so its list of purges follows without polling.</summary>
     internal async Task ReportProgressAsync(PurgeJob job, long files, long bytes, Func<long, long, Task> save)
     {

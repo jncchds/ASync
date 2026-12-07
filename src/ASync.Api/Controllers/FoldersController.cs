@@ -120,6 +120,7 @@ public class FoldersController(IFolderRepository folders, FolderService service,
 
         await service.DeleteAsync(folder, job);
         signal.Notify();
+        await purges.QueuedAsync(job);
         return Accepted(PurgeService.ToDto(job));
     }
 
