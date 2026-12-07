@@ -90,7 +90,7 @@ After implementing, screenshot the real view at the same widths in both themes a
 
 ## Waking the orchestrator
 Do this when you finish, and also when you stop because you're blocked. The orchestrator is the session named **"ASync"** (id `350c2166`, session id `350c2166-7902-4d4f-8014-c3f81fe62499`), with cwd `/mnt/git/ASync`.
-1. Send your report to it with SendMessage. Many sessions are named "ASync", so take its row from ListAgents and use the name plus its `[ref]`. The ref was `765f5e` when this file was written. You can also reply to the `from` address of the orchestrator's messages to you.
+1. Send your report to it with SendMessage. Many sessions are named "ASync", so take its row from ListAgents and use the name plus its `[ref]`. The ref changes when the session restarts (`765f5e`, then `406d4e`); find the row by id `350c2166` with `claude agents --json`. You can also reply to the `from` address of the orchestrator's messages to you.
 2. Check that it's alive: `claude agents --json | jq -c '.[] | select(.id=="350c2166") | {state}'`.
    - It counts as not running if it's missing, if its state isn't working, idle or blocked, or if the SendMessage failed.
    - Only in that case, resume it with your report as its next prompt: `~/.claude/skills/start-code-session/start.sh /mnt/git/ASync --resume 350c2166-7902-4d4f-8014-c3f81fe62499 "Report from <your session name>: <your report>"`.
