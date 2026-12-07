@@ -1,0 +1,27 @@
+---
+name: cleanup-orchestration
+description: "ASync cleanup series C1–C7 (minimal app, plain code, UI unification) — how it runs, the user's decisions, progress"
+metadata:
+  node_type: memory
+  type: feedback
+  originSessionId: 350c2166-7902-4d4f-8014-c3f81fe62499
+  modified: 2026-12-07T14:28:02.639Z
+---
+
+Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, session id 350c2166-7902-4d4f-8014-c3f81fe62499). It runs from worktree `.claude/worktrees/cleanup` on the integration branch `cleanup`, which is pushed to origin. Task branches `task/cNN-*` merge into `cleanup`; `cleanup` goes into local `main` (never push main). Records live in `docs/orchestration/cleanup/` (plan, briefs/common.md, briefs/task-cNN.md, reports/).
+
+**The user's decisions (2026-12-07):**
+- The app should be as minimal as possible, with code that is plain in structure.
+- Remove clutter freely; workers decide and report what they removed.
+- Compatibility only with the current code state. Drop the older-client, agent and server shims and the old-install migrations. Keep the repository format and the EF migration chain.
+- Keep the app automation channels: the smoke tests use them on the shipped packages.
+
+**Why:** the user's request was "code improvements, UI unification, ease of use, removal of deprecated parts".
+
+**How to apply:**
+- Follow the orchestrate-tasks skill and [[orchestrated-task-flow]].
+- C4 and C6 go mockups first.
+- There is one iOS CI run in C7 only.
+
+**Progress:**
+- 2026-12-07: plan approved; docs committed on `cleanup`; C1 (server cleanup) brief written.
