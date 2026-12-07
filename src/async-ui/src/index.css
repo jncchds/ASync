@@ -4,74 +4,32 @@
  * Layout and components follow the family look (abook / nopds: sidebar app shell, flat cards, pills, Inter);
  * the palette is ASync's own: lilac-white by day, deep plum at night, with a fuchsia accent.
  * Every colour in the app comes from these tokens; components never hard-code one.
- * useTheme sets data-theme on <html> ("system" resolves to light or dark); the media query covers the
- * moment before the script runs.
+ * Each token holds its light and dark value (light-dark()); color-scheme picks one. useTheme sets data-theme on <html>
+ * ("system" resolves to light or dark); before the script runs, the OS setting decides.
  */
 :root {
-  --bg: #faf5fb;
-  --surface: #ffffff;
-  --surface-2: #f4eaf6;
-  --border: #e9d8ed;
-  --text: #2a1530;
-  --text-muted: #77607d;
-  --input-bg: #fdf9fd;
-  --accent: #a21caf;
-  --accent-hover: #86198f;
+  --bg: light-dark(#faf5fb, #130c17);
+  --surface: light-dark(#ffffff, #1d1323);
+  --surface-2: light-dark(#f4eaf6, #281b30);
+  --border: light-dark(#e9d8ed, #392841);
+  --text: light-dark(#2a1530, #f2e8f4);
+  --text-muted: light-dark(#77607d, #b39fba);
+  --input-bg: light-dark(#fdf9fd, #160e1b);
+  --accent: light-dark(#a21caf, #c026d3);
+  --accent-hover: light-dark(#86198f, #d946ef);
   --accent-contrast: #ffffff;
-  --accent-faint: #a21caf14;
-  --accent-soft: #a21caf29;
-  --success: #15803d;
-  --warning: #b45309;
-  --danger: #c8233f;
+  --accent-faint: light-dark(#a21caf14, #c026d324);
+  --accent-soft: light-dark(#a21caf29, #c026d340);
+  --success: light-dark(#15803d, #5fd49a);
+  --warning: light-dark(#b45309, #f3b65a);
+  --danger: light-dark(#c8233f, #ff7a85);
   --qr-bg: #ffffff;
-  --qr-fg: #2a1530;
-  --shadow: #2a153033;
-  color-scheme: light;
+  --qr-fg: light-dark(#2a1530, #130c17);
+  --shadow: light-dark(#2a153033, #00000080);
+  color-scheme: light dark;
 }
-
-:root[data-theme="dark"] {
-  --bg: #130c17;
-  --surface: #1d1323;
-  --surface-2: #281b30;
-  --border: #392841;
-  --text: #f2e8f4;
-  --text-muted: #b39fba;
-  --input-bg: #160e1b;
-  --accent: #c026d3;
-  --accent-hover: #d946ef;
-  --accent-contrast: #ffffff;
-  --accent-faint: #c026d324;
-  --accent-soft: #c026d340;
-  --success: #5fd49a;
-  --warning: #f3b65a;
-  --danger: #ff7a85;
-  --qr-bg: #ffffff;
-  --qr-fg: #130c17;
-  --shadow: #00000080;
-  color-scheme: dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --bg: #130c17;
-    --surface: #1d1323;
-    --surface-2: #281b30;
-    --border: #392841;
-    --text: #f2e8f4;
-    --text-muted: #b39fba;
-    --input-bg: #160e1b;
-    --accent: #c026d3;
-    --accent-hover: #d946ef;
-    --accent-faint: #c026d324;
-    --accent-soft: #c026d340;
-    --success: #5fd49a;
-    --warning: #f3b65a;
-    --danger: #ff7a85;
-    --qr-fg: #130c17;
-    --shadow: #00000080;
-    color-scheme: dark;
-  }
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 /* Faint backgrounds and borders derived from the semantic colours, so they follow the theme too. */
 :root {
@@ -135,26 +93,47 @@ label.checkbox input { width: auto; margin: 0; flex-shrink: 0; }
 .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 0 1rem; }
 .form-row.compact { grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); }
 .form-row .full { grid-column: 1 / -1; }
-.field-hint { display: block; font-size: 0.75rem; margin-top: 0.2rem; }
 .inline-form { display: flex; gap: 0.5rem; align-items: center; max-width: 420px; }
 .inline-form input { margin: 0; min-width: 0; }
 .fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem 0.9rem 0; margin-bottom: 0.75rem; min-width: 0; }
 .fieldset legend { font-size: 0.85rem; padding: 0 0.35rem; }
-.subform { width: 100%; padding: 0.9rem; border: 1px dashed var(--border); border-radius: 8px; background: var(--surface-2); }
-
-/* Choice cards (folder mode, storage type) */
-.type-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 0.6rem; margin-bottom: 1rem; }
-.type-option {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; text-align: left; padding: 0.7rem 0.8rem;
-  background: var(--input-bg); color: var(--text); border: 1px solid var(--border); font-weight: 500;
+/* A box inside a card: a sub-form, a picker, a list to tick. */
+.panel {
+  width: 100%; display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; margin-bottom: 0.75rem;
+  border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; background: var(--surface-2);
 }
-.type-option:hover { background: var(--accent-faint); color: var(--text); border-color: var(--accent-soft); }
-.type-option.selected { border-color: var(--accent); background: var(--accent-faint); box-shadow: inset 0 0 0 1px var(--accent); }
-.type-option span { font-size: 0.8rem; font-weight: 400; }
+.panel > :last-child { margin-bottom: 0; }
+.panel .inline-form { max-width: none; flex-wrap: wrap; }
+.panel .inline-form input { flex: 1 1 160px; }
+/* A bordered list that scrolls (folders on a device, albums, the ignore tree). */
+.scroll-list {
+  list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; min-width: 0;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+}
+.scroll-list.busy { opacity: 0.6; }
+.scroll-list > li { border-bottom: 1px solid var(--border); min-width: 0; }
+.scroll-list > li:last-child { border-bottom: none; }
+.scroll-list label.checkbox { padding: 0.4rem 0.6rem; margin: 0; cursor: pointer; }
+.scroll-list label.checkbox:hover { background: var(--accent-faint); }
+
+/* Selectable cards: folder mode, storage and channel type, a snapshot. */
+.type-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 0.6rem; margin-bottom: 1rem; }
+.choice {
+  width: 100%; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0.15rem; text-align: left;
+  padding: 0.6rem 0.75rem; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); font-weight: 500;
+}
+.choice:hover { background: var(--accent-faint); color: var(--text); border-color: var(--accent-soft); }
+.choice.selected { border-color: var(--accent); background: var(--accent-faint); box-shadow: inset 0 0 0 1px var(--accent); }
+.choice span { font-size: 0.8rem; font-weight: 400; }
 
 /* ── Text and messages ── */
 .muted { color: var(--text-muted); }
-.hint { color: var(--text-muted); font-size: 0.875rem; margin-bottom: 0.75rem; }
+/* Quiet explanatory text: a paragraph, a line under a field or a table value, or a note beside a control. */
+.hint { color: var(--text-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+p.hint { font-size: 0.875rem; margin-bottom: 0.75rem; }
+label > .hint, td .hint, .row-sub { display: block; margin-top: 0.15rem; }
+.row-sub { font-weight: 400; }
+.hint.grow { flex: 1 1 auto; align-self: center; }
 .small-text { font-size: 0.85rem; }
 .success-text { color: var(--success); }
 .error-text { color: var(--danger); }
@@ -170,7 +149,6 @@ label.checkbox input { width: auto; margin: 0; flex-shrink: 0; }
 .delete-panel ul.removes { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; }
 .delete-panel ul.removes li { overflow-wrap: anywhere; }
 .delete-panel .purge-option { margin: 0.75rem 0; padding: 0.75rem; border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-faint); }
-.delete-panel .purge-option input[type="text"] { width: 100%; }
 .empty { color: var(--text-muted); padding: 1rem 0; }
 .loading { text-align: center; padding: 3rem; color: var(--text-muted); }
 .banner { padding: 0.6rem 1rem; font-size: 0.875rem; }
@@ -362,40 +340,23 @@ pre.command {
 .folder { display: flex; flex-direction: column; gap: 0.85rem; }
 .folder-devices { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; min-width: 0; }
 .status-line { display: block; }
-.status-msg { display: block; color: var(--text-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 
 /* ── Snapshot browser ── */
 .snapshot-browser { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .snapshot-list { list-style: none; display: flex; flex-direction: column; gap: 0.35rem; max-height: 560px; overflow-y: auto; }
-.snapshot-item {
-  width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; text-align: left; padding: 0.5rem 0.7rem;
-  background: var(--input-bg); color: var(--text); border: 1px solid var(--border); font-weight: 500;
-}
-.snapshot-item:hover { background: var(--accent-faint); color: var(--text); }
-.snapshot-item.selected { border-color: var(--accent); background: var(--accent-faint); }
-.snapshot-item span { font-size: 0.78rem; font-weight: 400; }
-.snapshot-item .snap-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; width: 100%; font-size: 0.875rem; font-weight: 600; }
+.choice .snap-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; width: 100%; font-size: 0.875rem; font-weight: 600; }
 .snapshot-tree { min-width: 0; display: flex; flex-direction: column; gap: 0.6rem; }
 .tree-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .crumbs { font-size: 0.9rem; overflow-wrap: anywhere; min-width: 0; }
 
-/* ── Photos folders: the device's media selection and album picker (task 19) ── */
+/* ── What a phone backs up: photos, contacts, calendars ── */
 .media-fields .choice-row { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin-bottom: 0.5rem; }
-.album-picker {
-  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 0.6rem;
-  display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.75rem; min-width: 0;
-}
 .album-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.album-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
-.album-list li { border-bottom: 1px solid var(--border); min-width: 0; }
-.album-list li:last-child { border-bottom: none; }
-.album-list label.checkbox { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; margin: 0; cursor: pointer; }
-.album-list label.checkbox:hover { background: var(--accent-faint); }
 .album-name { overflow-wrap: break-word; min-width: 6em; flex: 1 1 8em; }
-.album-list .small-text { flex: 0 1 auto; text-align: right; }
+.album-counts { flex: 0 1 auto; text-align: right; }
 .album-counts > span { white-space: nowrap; }
 .media-filters { margin-top: 0.25rem; }
-/* Contacts and calendars (task 20): a calendar's colour, an account under its name. */
+/* A calendar's colour, an account under its name. */
 .calendar-dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; flex: 0 0 auto; border: 1px solid var(--border); }
 .collection-details { display: block; font-size: 0.82rem; color: var(--text-muted); overflow-wrap: anywhere; }
 
@@ -404,10 +365,6 @@ pre.command {
 .input-with-button { display: flex; gap: 0.4rem; align-items: stretch; min-width: 0; }
 .input-with-button input { flex: 1 1 auto; min-width: 0; }
 .input-with-button button { flex: 0 0 auto; }
-.picker {
-  display: flex; flex-direction: column; gap: 0.6rem; min-width: 0;
-  border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; background: var(--surface-2);
-}
 .picker-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
 .picker-head h3 { font-size: 0.95rem; overflow-wrap: anywhere; min-width: 0; }
 .picker-places { display: flex; flex-wrap: wrap; gap: 0.35rem; }
@@ -417,13 +374,6 @@ pre.command {
   display: block; font-size: 0.78rem; color: var(--text-muted); background: var(--input-bg); border: 1px solid var(--border);
   border-radius: 6px; padding: 0.3rem 0.5rem; overflow-wrap: anywhere;
 }
-.picker-list {
-  list-style: none; max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px;
-  background: var(--surface); min-width: 0;
-}
-.picker-list.busy { opacity: 0.6; }
-.picker-list li { border-bottom: 1px solid var(--border); min-width: 0; }
-.picker-list li:last-child { border-bottom: none; }
 .picker-dir {
   width: 100%; display: flex; gap: 0.4rem; align-items: center; justify-content: flex-start; text-align: left; padding: 0.4rem 0.6rem;
   background: transparent; color: var(--text); border: none; border-radius: 0; font-weight: 500;
@@ -434,20 +384,17 @@ pre.command {
 .picker-name { overflow-wrap: anywhere; min-width: 0; }
 .picker-empty { padding: 0.5rem 0.6rem; font-size: 0.85rem; }
 .picker-options { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
-.picker .inline-form { max-width: none; flex-wrap: wrap; }
-.picker .inline-form input { flex: 1 1 160px; }
 
-/* ── What a device ignores (task 27): presets and the ignore tree ── */
+/* ── What a device ignores: presets and the ignore tree ── */
 .preset-field select { width: 100%; }
 .preset-cards { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
 .ignore-section { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-.ignore-tree {
-  display: flex; flex-direction: column; gap: 0.6rem; min-width: 0;
-  border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; background: var(--surface-2);
-}
 .ignore-list { list-style: none; min-width: 0; }
-.ignore-root { max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 0.2rem 0; }
-.ignore-row { display: flex; align-items: center; gap: 0.3rem; padding-top: 0.15rem; padding-bottom: 0.15rem; min-width: 0; }
+.scroll-list.ignore-list { max-height: 360px; padding: 0.2rem 0; }
+.scroll-list.ignore-list > li { border-bottom: none; }
+/* Each level of the tree one step further in. */
+.ignore-list .ignore-list { padding-left: 1.2rem; }
+.ignore-row { display: flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0 0.15rem 0.3rem; min-width: 0; }
 .ignore-row:hover { background: var(--accent-faint); }
 .ignore-row.ignored .picker-name { color: var(--text-muted); text-decoration: line-through; }
 .ignore-twisty {
@@ -474,9 +421,19 @@ button.ignore-twisty:hover { background: var(--accent-faint); color: var(--text)
 .tab.selected { color: var(--accent); border-bottom-color: var(--accent); }
 .plain-browser > .notice, .plain-browser > div > .notice { margin-bottom: 0.75rem; }
 .plain-browser .notice p + .actions { margin-top: 0.5rem; }
-.history-panel { display: flex; flex-direction: column; gap: 0.5rem; }
 .trash-group { display: flex; flex-direction: column; gap: 0.4rem; }
 button.secondary.active { border-color: var(--accent); color: var(--accent); }
+
+/* ── Dialogs (confirm, prompt) ── */
+.dialog {
+  margin: auto; width: min(440px, calc(100vw - 2rem)); padding: 1.25rem; border-radius: 10px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: 0 12px 32px var(--shadow);
+}
+.dialog::backdrop { background: var(--shadow); }
+.dialog h2 { overflow-wrap: anywhere; }
+.dialog-message { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.9rem; overflow-wrap: anywhere; }
+.dialog-message p + p { margin-top: 0.5rem; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.25rem; }
 
 @media (max-width: 760px) {
   .snapshot-browser { grid-template-columns: minmax(0, 1fr); }
