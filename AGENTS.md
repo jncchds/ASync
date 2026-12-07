@@ -239,7 +239,7 @@ Implemented (task 18, adding folders from the apps; migration `DevicesAddFolders
   false for every device from before the migration (the person switches it on, see "Adding folders from the apps").
 - **Folder.CreatedByDeviceId** (Guid?, no foreign key: devices are revoked, not deleted, and the note outlives a removed
   device) and **CreatedByDeviceName** (up to 100 characters, the name then): where a folder made by a device came from;
-  null for folders made in the web UI. `FolderDto.AddedFromDevice` carries the name.
+  null for folders made in the web UI. Only the server keeps it (no DTO carries it since C4).
 
 Implemented (task 27, presets and per-device ignore rules; migration `DeviceExcludes`; see "Folder presets and ignore rules"):
 
@@ -519,8 +519,8 @@ The repository format is unchanged: a Transport repository simply gets a second 
 - **At creation** (`FolderService.CreateAsync` → `CreateOrAdoptRepositoryAsync`) the repository is made with a
   server key file and a recovery key file. `POST /api/folders` returns the key once, in `FolderDto.RecoveryKey`
   (`Cache-Control: no-store`); every other answer leaves it null. The server keeps only
-  `Folder.RecoveryKeyCreatedAt`. The web UI shows it in `RecoveryKeyPanel` with a Copy button and the offline
-  restore command, and asks before the panel is closed.
+  `Folder.RecoveryKeyCreatedAt`. The web UI shows it in `RecoveryKeyDialog` with a Copy button and the offline
+  restore command, and asks before the dialog is closed.
 - **Later** (`POST /api/folders/{id}/recovery-key {password | confirm}` → `FolderService.IssueRecoveryKeyAsync`):
   the server cannot show the old key (it never had it), so it makes a new one. It opens the repository with
   its server key, adds the new recovery key file, then deletes the previous recovery key files, so exactly one
@@ -1106,19 +1106,20 @@ shorter; the first pass 30 s after start):
 (`QuotaStatusDto`: used, quota, state from `Quotas__WarnPercent`).
 
 **Web UI:** a "Storage used" card (total against the quota with a meter, each shared back-end's limit, when it was
-counted, "Count again") on the Folders and Storage pages; each folder's size (with versions and trash, or the
-deduplicated data and snapshots); each back-end's use and health (tested automatically, failures in a row); a
-Storage column and a Quota button on the Users page, and a Quota button on shared back-ends for admins.
+counted, "Count again", which for admins counts everyone's) on the Storage page only; each folder's size on its card
+(with versions and trash, or the deduplicated data and snapshots); each back-end's use as one line and its health as a
+pill (relative time and error in the tooltip); a Storage column and a Quota button on the Users page, and *⋯ → Quota…*
+on shared back-ends for admins.
 
 ## Web UI style
 
 The UI belongs to the owner's app family (abook, nopds, …): same layout and components, its own palette.
 - **Shell:** `layouts/AppLayout.tsx` + `components/Sidebar.tsx`, after abook's sidebar. Top: ☰ toggle, app name,
   version pill (`__APP_VERSION__`, `components/VersionPill.tsx`: a link to the GitHub repository, also on the sign-in
-  card and in the apps' top bar). Middle: emoji `NavLink`s (Folders, Devices, Storage, Users for admins).
-  Bottom: the user's name, sign-out, the theme switch (light → dark → system) and the credits line ("by CHDS · built
-  with Claude", `components/Credits.tsx`, as in ANalyze; also under the sign-in card, and in full as the Account page's
-  Credits card and the apps' Settings → About). Collapsed it is a 48 px icon
+  card and in the apps' top bar). Middle: emoji `NavLink`s (Folders, Devices, Storage, Alerts with a red count of open
+  problems, Users for admins). Bottom: the user's name, sign-out and the theme switch (light → dark → system). The
+  credits line ("by CHDS · built with Claude", `components/Credits.tsx`) is only under the sign-in card; in full they are
+  the Account page's Credits card and the apps' Settings → About. Collapsed it is a 48 px icon
   rail. Under 768 px it starts collapsed and the expanded sidebar is an overlay drawer with a backdrop. The
   document never scrolls: `.app-main` does, so nothing can widen the page.
 - **Tokens** (`src/index.css`, nopds's names in plain CSS): `--bg --surface --surface-2 --border --text
@@ -1134,7 +1135,8 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
 - **Patterns:** flat `.card`s; `.panel` for a box inside a card (sub-forms, pickers); `.scroll-list` for a bordered list
   that scrolls; `.choice` for selectable cards (types, snapshots); `.hint` for quiet text (a paragraph, or a line under a
   field or table value); `.pill` + `pill-accent|success|warning|danger` for badges, always through `StatusPill`;
-  `.dialog` for the in-page dialogs; buttons (primary, `.secondary`, `.danger`, `.small`, `.link`). Inline styles only
+  `.dialog` for the in-page dialogs; `MoreMenu` (⋯) for a card's or row's rare actions; `details.advanced` for rarely
+  changed form settings; buttons (primary, `.secondary`, `.danger`, `.small`, `.link`). Inline styles only
   for computed values (a meter's width, a calendar's colour). Tables sit in `.table-wrap` (scrolls inside the card if still
   too wide); long values use `td.wrap`. `table.stack` + `data-label` on cells turns rows into labelled cards
   below 700 px. Every page must fit 390 px with no horizontal scroll.
@@ -1148,7 +1150,7 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
 - **`api.ts`**: the API only (axios, session refresh, one function per endpoint, the DTO types). Types used only
   inside it are not exported. Labels, defaults and other UI helpers live in `utils/`.
 - **`utils/`**: `format.ts` (`formatBytes`, `formatDate` date and time, `formatDay` date only, `relativeTime`,
-  `plural(n, one, many?)`), `folders.ts` (modes, kinds, what a phone backs up), `devices.ts` (`BROWSE_LABELS`/`HINTS`,
+  `plural(n, one, many?)`), `folders.ts` (`FOLDER_TYPES`, `folderTypeLabel`, `RETENTION_PRESETS`, what a phone backs up), `devices.ts` (`BROWSE_HINTS`,
   `canBrowse`, `wakingText`), `storage.ts` (storage types and fields, `parseQuota`, `askQuota`), `alerts.ts` (kinds,
   `alertTone`, channel types and fields), `presets.ts`, `links.ts` (`REPOSITORY_URL` and the credits' links).
 - **`hooks/`**: `useResource(fetcher, events, fallback)` loads on mount, again on the named SignalR events and after a
@@ -1157,35 +1159,45 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
   `useDialogs()` gives `confirm(options)` and `prompt(options)` as promises. `useSyncEvents(onEvent?)` returns the live
   state; every caller shares one hub connection, opened while anything listens, and gets a synthetic `reconnected` after
   a reconnect. Nothing polls: a page that needs fresh data names the event that says so.
-- **`components/ui/`**: `Dialog` (native `<dialog>`), `ConfirmDialog` (`danger`, `typeToConfirm`), `PromptDialog`
+- **One panel convention:** create, edit and delete open in a `Dialog` (`wide` for the big forms); the footer has an
+  optional `extra` on the left (Test, Copy), then Cancel, then the primary button, labelled *Add …*, *Save* or the verb.
+  Rare and destructive actions go in the row's `MoreMenu` (fixed-position, destructive items last after a divider);
+  rarely changed settings sit in `<details className="advanced">`. Each fact is shown once: usage only on Storage,
+  problems only on Alerts (plus the sidebar count), credits on Account and sign-in, the version pill in the sidebar.
+- **Code splitting:** every page but Login is `React.lazy` (`App.tsx`, one `Suspense` in `AppLayout`); `qrcode.react`
+  and `@microsoft/signalr` are loaded with `import()` when first needed. No chunk may pass Vite's 500 kB warning.
+- **`components/ui/`**: `Dialog` (native `<dialog>`), `ConfirmDialog` (`danger`), `MoreMenu`, `PromptDialog`
   (`type` text/number/password, `validate`), rendered one at a time by `DialogProvider` (around the routes in `App.tsx`);
   `StatusPill` (`tone`: neutral, accent, success, warning, danger); `Loading`, `Empty`, `ErrorMessage`. Pages never call
   `window.confirm`/`prompt` or build pills, loading or error markup by hand.
-- **Shared pieces**: `SettingsForm` (a typed settings form with Test: storage back-ends and alert channels, each page
-  adds its own extras), `SelectionFields` (what a phone backs up: albums, accounts or calendars), `FileTable` + `Crumbs`
-  (both file browsers), `PurgeOption` (delete the stored data too), `ConflictNotice` (a save answered 409).
+- **Shared pieces**: `SettingsForm` (a typed settings form in a wide dialog, Test in the footer: storage back-ends and
+  alert channels, each page adds its own extras), `SelectionFields` (what a phone backs up: albums, accounts or calendars), `FileTable` + `Crumbs`
+  (both file browsers), `PurgeOption` (delete the stored data too, with the type-the-name check),
+  `DeleteFolderDialog`, `DeleteUserDialog`, `AddDeviceDialog`, `RecoveryKeyDialog`, `ConflictNotice` (a save answered 409).
 
 ## Web UI: folders and snapshot browsing (M2)
 
 **Folders page** (`src/async-ui/src/pages/Folders.tsx`, the default page after sign-in):
-- Lists folders with mode, encryption, kind, storage and root, and per device its local path, direction, paused
-  flag and last sync result.
-- Create and edit with `FolderForm`. Fixed fields (mode, encryption, kind, storage, root) are read-only when
-  editing. Edits send `ExpectedRevision`, and a 409 shows "changed meanwhile" with a Reload button that rebuilds
+- Lists folders as cards: at most two pills (type with encryption; one health state: Not set up yet, Verify failed,
+  Freeing space failed, No recovery key, Verified, Not verified yet), storage, path, interval and size; per device its
+  local path, direction, one state pill (removed / alert / paused), a Conditions pill and the last sync result. Card
+  actions: Snapshots/Files, Edit, ⋯ (Recovery key…, Delete folder…); a device row's ⋯ has Remove from folder….
+- Create and edit with `FolderForm` (a wide dialog): one type picker (`FOLDER_TYPES`) when creating; Name and Sync
+  every always; storage, directory and encryption only when creating (the edit dialog shows them as its sub line).
+  Everything else is under Advanced, retention as presets (`RETENTION_PRESETS`) or Custom. Edits send `ExpectedRevision`, and a 409 shows "changed meanwhile" with a Reload button that rebuilds
   the form from the latest folder.
-- Devices are attached, edited and detached with `FolderDeviceForm`, which uses the same revision check.
-- End-to-end folders whose repository is not ready show the `async-cli init-encryption --folder N` hint.
+- Devices are attached, edited and detached with `FolderDeviceForm` (a dialog; preset and ignore tree under Advanced),
+  which uses the same revision check.
+- End-to-end folders whose repository is not ready show the *Not set up yet* pill (no CLI notice).
 - Transport Backup folders have a *Snapshots* button, Mirror and TwoWay folders a *Files* button (see "Web UI:
-  files, versions and trash of plain folders"); both open their browser above the list.
-- Transport Backup folders have a *Recovery key* button (`RecoveryKeyPanel`: password or SSO confirm, then the
-  key once with Copy and the offline restore command); a new folder's key opens the same panel right after
-  creation. Folders without a key (`recoveryKeyCreatedAt` null) show a notice. `FolderForm` offers "take them
+  files, versions and trash of plain folders"); both open their browser inside the folder's card.
+- Transport Backup folders have *⋯ → Recovery key…* (`RecoveryKeyDialog`: password or SSO confirm, then the
+  key once with Copy and the offline restore command); a new folder's key opens the same dialog right after
+  creation. Folders without a key (`recoveryKeyCreatedAt` null) show the *No recovery key* pill. `FolderForm` offers "take them
   over" with a recovery-key field when creating a Transport Backup folder.
-- Backup folders show two pills for the last prune and the last check (`MaintenancePill`): green with the
-  relative time, red when it failed, grey when it has not run or is switched off. The tooltip has the time,
-  who ran it, the message and the schedule. A failed check also gets a red notice (`.notice.danger`) with the
-  message and the `async-cli check --read-data 100` command; a failed prune gets a yellow one.
-- `FolderForm` has a "Housekeeping" group for Backup folders: days between prunes, days between checks, and
+- Backup folders fold the last prune and check into the health pill; its tooltip has the times, who ran them and
+  the messages.
+- `FolderForm`'s Advanced section has the housekeeping fields for Backup folders: days between prunes, days between checks, and
   the percentage of data a check reads back.
 - **Live updates:** `useSyncEvents` connects to `/hubs/sync` (`@microsoft/signalr`). The token comes from
   `getAccessToken`, sent as `access_token` in the query. On `config.changed`, `folder.status` and after every
@@ -1237,7 +1249,7 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
 ## Web UI: browsing a device's folders (task 17)
 
 People attach a device to a folder by its local path. Typing `C:\Users\me\Documents` or `/storage/emulated/0/DCIM` from
-memory is error-prone, so the device-folder form (`FolderDeviceForm`) has *Browse…*: a picker in which the **device
+memory is error-prone, so the device-folder dialog (`FolderDeviceForm`) has *Browse…*: a picker in which the **device
 itself** lists its directories, live, through the server. Typing stays possible (offline devices).
 
 **Protocol: SignalR client results** (`ISingleClientProxy.InvokeAsync<BrowseReply>("browse", BrowseRequest)`), chosen
@@ -1333,9 +1345,8 @@ LocalSystem) lists names anywhere on the machine; that is the account the owner 
 when it does not exist): starting points as buttons, ← Back (its own history), ↑ Up (the listing's parent), breadcrumbs,
 the path, the list (folders open on click; unreadable ones 🔒, links ↪ with their target, files greyed with their size;
 hidden entries behind "Show hidden (N)", files behind "Show files"), "… and N more", *New folder here…*, *Use this
-folder* (fills the path field), Cancel. An unavailable device (409/502/504) shows the server's message with "you can
-still type the folder's path". The Devices page shows a browsing pill under *Last seen* (`BROWSE_LABELS` in `utils/devices.ts`, hint as tooltip) and reloads
-on `device.status`.
+folder* (fills the path field). It is a `div` with its own Enter handling, as it sits inside the dialog's form. An unavailable device (409/502/504) shows the server's message with "you can
+still type the folder's path". The Devices page has no Browse… of its own (C4): browsing happens only to pick a folder. It reloads on `device.status`.
 
 **Tests:** `ASync.Tests`: `BrowsePathsTests` (both path styles, names), `DeviceBrowserTests` (order, sizes, files off,
 the entry and size limits, symlinks listed and a linked path resolved, an unreadable subdirectory marked and an unreadable
@@ -1440,8 +1451,8 @@ AddFolderPage`, opened by the dashboard's *New folder…* and *Add to a folder�
   `leave-folder`; a refusal stays on the card with the agent's message, success closes it and the card goes with the next
   status. A document-tree (`content://`) folder gives its permission back (`IStorageAccess.ReleaseTree`).
 
-**Web UI:** the Devices page has an *Adds folders* column (a checkbox per device, "Allowed"/"Off", a tooltip) with one
-line of explanation above the table; the Folders page shows "added from <device>" among a folder's details (tooltip: when).
+**Web UI:** the switch is *May add folders from its app* in the device's *⋯ → Details…* dialog (C4; it was a column).
+Where a folder came from is no longer shown.
 
 **Also (task 17's open item):** the browsing starting points of an agent no longer include its own config directory
 (`DesktopBrowseScope.HiddenPlaces`, set by `AgentRuntime` to the store's root): the Docker image's `/config` volume (the
