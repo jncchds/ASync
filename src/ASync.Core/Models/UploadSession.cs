@@ -4,7 +4,7 @@ namespace ASync.Core.Models;
 /// A resumable upload through the storage gateway: a device sends a large file in parts, each stored on the folder's
 /// back-end as it arrives (<c>IPartUploadBackend</c>) and recorded here, and completes it when all are there. One per
 /// device and path: starting again with the same size and modification time continues it (after an interruption, an
-/// agent or server restart); anything else replaces it. Idle sessions are aborted by <c>CleanupService</c>. See
+/// agent or server restart); anything else replaces it. Idle sessions are aborted by <c>CleanupScheduler</c>. See
 /// AGENTS.md "Large files".
 /// </summary>
 public class UploadSession

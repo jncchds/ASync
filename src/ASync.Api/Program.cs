@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using ASync.Api;
 using ASync.Api.Auth;
 using ASync.Api.HostedServices;
+using ASync.Api.Options;
 using ASync.Api.Hubs;
 using ASync.Api.Services;
 using ASync.Api.Services.Alerts;
@@ -62,9 +63,10 @@ builder.Services.AddScoped<IUploadSessionRepository, UploadSessionRepository>();
 builder.Services.AddScoped<IFolderChangeRepository, FolderChangeRepository>();
 builder.Services.AddScoped<FolderChangeLog>();
 builder.Services.AddScoped<UploadService>();
-builder.Services.AddHostedService<CleanupService>();
+builder.Services.AddHostedService<CleanupScheduler>();
 builder.Services.AddSingleton<MaintenanceClaims>();
 builder.Services.AddScoped<FolderMaintenanceService>();
+builder.Services.AddSingleton<MaintenanceOptions>();
 builder.Services.AddHostedService<MaintenanceScheduler>();
 
 // ── Storage usage, quotas and back-end health ────────────────────────────────
