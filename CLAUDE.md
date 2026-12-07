@@ -84,8 +84,8 @@ Key patterns:
   refresh token. See AGENTS.md "Device provisioning".
 - **Codes and secrets are stored hashed.** Use `Codes.HashCode` for codes people type and
   `Codes.HashSecret` for machine secrets.
-- **Controllers** follow abook's style: constructor-injected `_fields`, errors returned as
-  `{ message }`, DTOs from `ASync.Contracts`.
+- **Controllers** use primary constructors, return service outcomes with `ServiceResult.ToActionResult()`, look up
+  owned rows with `User.Owned`, answer errors as `{ message }` and take DTOs from `ASync.Contracts`.
 - **Engine format is permanent:** FastCDC parameters/gear table, blob ids, object layout and `EngineJson`
   shapes are what existing repositories contain. Change them only with a new `RepositoryConfig.Version` and a
   reader for the old one.
