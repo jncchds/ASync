@@ -402,8 +402,8 @@ pre.command {
   font-size: 0.8rem; line-height: 1;
 }
 button.ignore-twisty:hover { background: var(--accent-faint); color: var(--text); }
-.ignore-label { display: flex; align-items: center; gap: 0.4rem; min-width: 0; font-weight: 400; cursor: pointer; }
-.ignore-label input { margin: 0; }
+.ignore-label { display: flex; align-items: center; gap: 0.4rem; min-width: 0; flex: 1 1 auto; margin: 0; font-weight: 400; color: var(--text); cursor: pointer; }
+.ignore-label input { margin: 0; width: auto; flex-shrink: 0; }
 .ignore-why, .ignore-size { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; padding-right: 0.5rem; }
 .ignore-note { padding: 0.3rem 0.6rem; font-size: 0.85rem; color: var(--text-muted); }
 .ignore-patterns { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }

@@ -122,7 +122,7 @@ export default function PlainFileBrowser({ folder, refresh, onClose }: Props) {
 
   const emptyTrash = async (files: number) => {
     if (!await dialogs.confirm({
-      title: 'Empty the trash?', message: `${plural(files, 'file')} are deleted for good.`, confirmLabel: 'Empty trash', danger: true,
+      title: 'Empty the trash?', message: `${plural(files, 'file')} ${files === 1 ? 'is' : 'are'} deleted for good.`, confirmLabel: 'Empty trash', danger: true,
     })) return
     setDone(null)
     await action.run(async () => {
