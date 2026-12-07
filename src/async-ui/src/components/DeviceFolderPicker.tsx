@@ -9,7 +9,8 @@ interface Props {
   waking?: boolean
   /** Where to start: the path typed in the form, else the device's home. */
   initialPath?: string
-  onPick: (path: string) => void
+  /** Choosing a folder for a form; absent = only looking around (the Devices page's Browse…). */
+  onPick?: (path: string) => void
   onClose: () => void
 }
 
@@ -105,9 +106,9 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
   const hiddenCount = listing ? listing.entries.filter(e => e.hidden).length : 0
 
   return (
-    <div className="picker" role="dialog" aria-label={`Choose a folder on ${deviceName}`}>
+    <div className="picker" role="dialog" aria-label={onPick ? `Choose a folder on ${deviceName}` : `Files on ${deviceName}`}>
       <div className="picker-head">
-        <h3>Choose a folder on {deviceName}</h3>
+        <h3>{onPick ? <>Choose a folder on {deviceName}</> : <>Files on {deviceName}</>}</h3>
         <button type="button" className="secondary small" onClick={onClose}>Close</button>
       </div>
 
@@ -143,7 +144,7 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
       {error && (
         <div className={`notice${unavailable ? '' : ' danger'}`}>
           <p>{error}</p>
-          {unavailable && <p className="hint">You can still type the folder's path in the form.</p>}
+          {unavailable && onPick && <p className="hint">You can still type the folder's path in the form.</p>}
           {!unavailable && listing === null && (
             <div className="actions"><button type="button" className="secondary small" onClick={() => open(undefined, false)}>Start at home</button></div>
           )}
@@ -180,9 +181,9 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
             </form>
           ) : null}
           <div className="actions">
-            <button type="button" className="small" onClick={() => onPick(listing.path)} disabled={loading}>Use this folder</button>
+            {onPick && <button type="button" className="small" onClick={() => onPick(listing.path)} disabled={loading}>Use this folder</button>}
             {!creating && <button type="button" className="secondary small" onClick={() => setCreating(true)} disabled={loading}>New folder here…</button>}
-            <button type="button" className="secondary small" onClick={onClose}>Cancel</button>
+            <button type="button" className="secondary small" onClick={onClose}>{onPick ? 'Cancel' : 'Close'}</button>
           </div>
         </>
       )}

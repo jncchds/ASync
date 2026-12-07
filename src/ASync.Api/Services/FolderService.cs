@@ -470,8 +470,10 @@ public class FolderService(
     {
         if (req.ExpectedRevision is long expected && expected != folder.Revision) return ServiceResult<Folder>.Fail(Conflict);
         var device = await devices.GetAsync(req.DeviceId);
-        if (device is null || device.UserId != folder.UserId || device.RevokedAt is not null)
-            return ServiceResult<Folder>.Fail("Choose one of your devices.");
+        if (device is null || device.UserId != folder.UserId) return ServiceResult<Folder>.Fail("Choose one of your devices.");
+        if (device.RevokedAt is not null)
+            return ServiceResult<Folder>.Fail($"\"{device.Name}\" was removed from your account, so its settings cannot change. "
+                + "Use Move to… to give them to another device, or remove it from this folder.");
         if (ValidateMembership(folder.Kind, folder.Mode, req.LocalPath, req.Direction) is { } invalid) return ServiceResult<Folder>.Fail(invalid);
 
         var membership = folder.Devices.FirstOrDefault(d => d.DeviceId == req.DeviceId);

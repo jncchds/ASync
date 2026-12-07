@@ -322,7 +322,10 @@ code lives in `Services/DeviceProvisioningService.cs` (API: `DevicesController` 
    - `DELETE /api/devices/{id}` sets `RevokedAt`.
    - `JwtBearerEvents.OnTokenValidated` checks `IsActiveAsync` for every device token, so a revoked device's
      current token stops working immediately, not after up to 15 minutes.
-   - Revoked rows are kept and shown as "Removed devices".
+   - Revoked rows are kept and shown as "Removed devices". Their folder memberships stay too (adding a computer or phone
+     again makes a new device): the Folders page marks them *Removed device* and offers *Move to…* (the add-device form
+     filled from the removed one's path, direction, ignore list, selections and conditions; once the new device is attached
+     the removed one is detached) instead of *Edit*, which the server refuses for a revoked device with a message saying so.
    - The device's live-updates connections are closed (`DeviceConnections.Abort`), after sending it
      `device.revoked`: an aborted connection is not always noticed at once (the client would only see it after
      its 30-second server timeout), so the agent checks its sign-in as soon as the event arrives and stops.
@@ -584,7 +587,10 @@ the folder's root on its back-end, inside the owner's area when the back-end is 
   the right to reconcile a Mirror or TwoWay folder.
 - **Live events:** SignalR `/hubs/sync` sends `SyncEvent {seq, name, args}` on the method `event`, only
   through `ISyncNotifier`. Devices join `device:<id>` and people join `user:<id>`. The events are
-  `config.changed`, `folder.changed` (folderId, originDeviceId), `folder.status`, `device.revoked` (to the
+  `config.changed`, `folder.changed` (folderId, originDeviceId), `folder.status`, `folder.sync` (folderId, to one device:
+  its owner pressed *Sync now* for it on the Folders page, `POST /api/folders/{id}/devices/{deviceId}/sync`; the agent runs
+  the folder as a person's request, run conditions not applying; an offline device is woken by push when it can be, else 409;
+  a paused or removed one is 409; rate-limited with browsing), `device.revoked` (to the
   device being removed), `alerts.changed` (to people, when incidents open, change or close) and `device.status`
   (deviceId, to its owner: it connected, disconnected or reported a new browsing state). Task 26 adds the device-only hub
   method `ReportChangesWaiting(folderId, until?)` (local changes wait for the quiet period until then, or none wait any

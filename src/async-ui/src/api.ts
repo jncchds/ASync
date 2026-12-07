@@ -694,7 +694,10 @@ export const deleteFolder = (id: number, purge = false, confirm?: string) =>
 export const issueRecoveryKey = (id: number, req: { password?: string; confirm?: boolean }) =>
   api.post<RecoveryKey>(`/folders/${id}/recovery-key`, req).then(r => r.data)
 export const attachFolderDevice = (id: number, req: AttachDevice) => api.put<Folder>(`/folders/${id}/devices`, req).then(r => r.data)
-export const detachFolderDevice = (id: number, deviceId: string) => api.delete<Folder>(`/folders/${id}/devices/${deviceId}`).then(r => r.data)
+/** Sync now for one device of a folder: the server tells it (or wakes it); resolves with what happened, for people. */
+export const syncFolderDeviceNow = (id: number, deviceId: string) =>
+  api.post<{ message: string }>(`/folders/${id}/devices/${deviceId}/sync`).then(r => r.data.message)
+export const detachFolderDevice =(id: number, deviceId: string) => api.delete<Folder>(`/folders/${id}/devices/${deviceId}`).then(r => r.data)
 
 /** True for a 409: someone changed the folder since it was loaded. */
 export const isConflict = (err: unknown) => axios.isAxiosError(err) && err.response?.status === 409

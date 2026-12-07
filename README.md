@@ -77,6 +77,13 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     until then their runs look only at what changed.
   - **Browse…** next to the local folder picks it on the device itself instead of typing the path: see
     [Choosing a device's folder from the web](#choosing-a-devices-folder-from-the-web).
+  - **Sync now** next to a device in a folder asks that device to sync the folder at once (its *Run by itself only*
+    conditions do not apply). An offline phone with wake-ups is woken; otherwise it syncs when it next connects.
+  - **A removed device** (removing a computer or phone and adding it again makes a new device) stays in its folders, marked
+    *Removed device*, and no longer syncs. **Move to…** gives its folder path, ignore list and settings to another device
+    (the same name is chosen first) and takes the removed one out of the folder; **Remove** just takes it out.
+  - **One folder, one place per device:** a device syncs one local folder per ASync folder. A phone's internal storage and
+    its SD card are two places, so sync them as two folders (the *Android: SD card …* presets find the card's path).
   - Folders can also be created from the apps, which then show *added from <device>*: see
     [Adding folders from the apps](#adding-folders-from-the-apps).
   - **Photos & videos** folders back up a phone's photo library, all of it or chosen albums: see
@@ -163,6 +170,7 @@ picker in which the device itself lists its folders, live:
   Links are shown with where they point but not opened; folders the device cannot read have a 🔒. A very full folder
   shows its first 2000 entries and "… and N more".
 - **New folder here…** creates a folder on the device; **Use this folder** puts its path into the form.
+- **Browse…** on the Devices page opens the same view just to look through an online device's files.
 - **When it cannot work:** the device must be online, with its app or agent running (it answers within 10 seconds).
   A phone that Android put to sleep is woken first when it has [wake-ups](#background-sync-on-android) (UnifiedPush):
   the picker says "Waking…" and that can take up to 30 seconds. A phone needs

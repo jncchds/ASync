@@ -1,5 +1,18 @@
 # Release notes
 
+## v0.1.10 — 2026-12-07
+
+- fix(web): **a removed device in a folder** (removing a computer or phone and adding it again makes a new device) no
+  longer offers an *Edit* that fails with "Choose one of your devices.". It is marked *Removed device*, and **Move to…**
+  gives its folder path, ignore list and settings to another device (the one with the same name first), then takes the
+  removed one out of the folder. The server's message for such an edit now says what happened and what to do.
+- feat(web): **Sync now** next to each device in a folder: a connected device syncs it at once (new hub event
+  `folder.sync`, run conditions not applying, as the device's own Sync now); an offline phone with wake-ups is woken;
+  otherwise the row says it is offline. Paused devices are not asked.
+- feat(web): **Browse…** on the Devices page looks through an online device's files (the folder picker without *Use this
+  folder*).
+- docs: one folder per place on a device: a phone's internal storage and its SD card are two folders.
+
 ## v0.1.9 — 2026-12-07
 
 - ci(ios): the photos smoke test also accepts "No changes since snapshot …" after a photo leaves the album (the change

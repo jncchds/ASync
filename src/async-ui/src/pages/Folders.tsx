@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  collectionCountText, describeCollections, describeMedia, detachFolderDevice, ALL_COLLECTIONS, errorMessage, EVERYTHING, getAlertIncidents, getDevices, getFolders, getStorageBackends, getUsage,
+  collectionCountText, describeCollections, describeMedia, detachFolderDevice, syncFolderDeviceNow, ALL_COLLECTIONS, errorMessage, EVERYTHING, getAlertIncidents, getDevices, getFolders, getStorageBackends, getUsage,
   type AlertIncident, type Device, type PurgeJob, type Folder, type FolderDevice, type FolderUsage, type MaintenanceStatus, type StorageBackend,
   type Usage,
 } from '../api'
@@ -56,7 +56,8 @@ function MaintenancePill({ status, intervalDays, done, failed, never, off }: {
 }
 
 /** Which device form is open: adding one to a folder, or editing one device's settings there. */
-type DeviceEdit = { folderId: number; deviceId?: string }
+/** Editing a device's settings (deviceId), adding one, or moving a removed device's settings to another (movingFrom). */
+type DeviceEdit = { folderId: number; deviceId?: string; movingFrom?: string }
 
 /** Synced and backed-up folders: what they are, where they are stored, and which devices sync them. */
 export default function Folders() {
@@ -118,6 +119,18 @@ export default function Folders() {
     if (recoveryFor?.folderId === f.id) setRecoveryFor(null)
     if (purge) setPurges(n => n + 1)
     await load()
+  }
+
+  /** Sync now for one device: what the server said, shown in that device's row ("folderId:deviceId"). */
+  const [syncNote, setSyncNote] = useState<{ key: string; ok: boolean; text: string } | null>(null)
+  const [syncing, setSyncing] = useState<string | null>(null)
+  const syncNow = async (f: Folder, d: FolderDevice) => {
+    const key = `${f.id}:${d.deviceId}`
+    setSyncing(key)
+    setSyncNote(null)
+    try { setSyncNote({ key, ok: true, text: await syncFolderDeviceNow(f.id, d.deviceId) }) }
+    catch (err) { setSyncNote({ key, ok: false, text: errorMessage(err, 'Could not reach the device.') }) }
+    finally { setSyncing(null) }
   }
 
   const detach = async (f: Folder, d: FolderDevice) => {
@@ -281,10 +294,15 @@ export default function Folders() {
                       <table className="stack">
                         <thead><tr><th>Device</th><th>{f.kind !== 'Files' ? 'Backs up' : 'Folder on the device'}</th>{f.mode === 'Mirror' && <th>Direction</th>}<th>Last sync</th><th></th></tr></thead>
                         <tbody>
-                          {f.devices.map(d => (
+                          {f.devices.map(d => {
+                            // Removed on the Devices page (adding a computer or phone again makes a new device): it no longer syncs.
+                            const gone = !devices.some(x => x.id === d.deviceId)
+                            return (
                             <tr key={d.deviceId}>
                               <td className="title-cell">
-                                <span>{d.deviceName}{d.paused && <> <span className="pill pill-warning">Paused</span></>}
+                                <span>{d.deviceName}{gone && <> <span className="pill pill-danger"
+                                  title="This device was removed from your account and no longer syncs. Move its settings to another device, or remove it here.">Removed device</span></>}
+                                  {d.paused && <> <span className="pill pill-warning">Paused</span></>}
                                   {d.conditions?.unmeteredOnly && <> <span className="pill" title="Runs by itself only on Wi-Fi (unmetered networks)">Wi-Fi only</span></>}
                                   {d.conditions?.chargingOnly && <> <span className="pill" title="Runs by itself only while charging">Charging</span></>}
                                   {d.conditions?.batteryNotLow && <> <span className="pill" title="Does not run by itself on a low battery">Battery not low</span></>}
@@ -334,25 +352,39 @@ export default function Folders() {
                                     <span className="pill">Changes waiting</span> syncs {relativeTime(d.changesWaitingUntil)}
                                   </span>
                                 )}
+                                {syncNote?.key === `${f.id}:${d.deviceId}` && (
+                                  <span className={`status-msg ${syncNote.ok ? 'success-text' : 'error-text'}`}>{syncNote.text}</span>
+                                )}
                               </td>
                               <td className="actions-cell">
                                 <div className="row-actions">
-                                  <button className="secondary small" onClick={() => setDeviceEdit({ folderId: f.id, deviceId: d.deviceId })}>Edit</button>
+                                  {gone
+                                    ? <button className="secondary small" onClick={() => setDeviceEdit({ folderId: f.id, movingFrom: d.deviceId })}
+                                        title={`Give another device ${d.deviceName}'s folder path, ignore list and settings; ${d.deviceName} leaves the folder`}>Move to…</button>
+                                    : <>
+                                        <button className="secondary small" onClick={() => syncNow(f, d)} disabled={syncing === `${f.id}:${d.deviceId}` || d.paused}
+                                          title={d.paused ? 'Paused on this device: resume it first' : `Ask ${d.deviceName} to sync this folder now (its run conditions do not apply)`}>
+                                          {syncing === `${f.id}:${d.deviceId}` ? 'Asking…' : 'Sync now'}
+                                        </button>
+                                        <button className="secondary small" onClick={() => setDeviceEdit({ folderId: f.id, deviceId: d.deviceId })}>Edit</button>
+                                      </>}
                                   <button className="danger small" onClick={() => detach(f, d)}>Remove</button>
                                 </div>
                               </td>
                             </tr>
-                          ))}
+                            )
+                          })}
                         </tbody>
                       </table>
                     </div>
                   )}
                   {deviceEdit?.folderId === f.id ? (
                     <FolderDeviceForm
-                      key={`${deviceEdit.deviceId ?? 'new'}-${generation}`}
+                      key={`${deviceEdit.deviceId ?? deviceEdit.movingFrom ?? 'new'}-${generation}`}
                       folder={f}
                       devices={devices}
                       existing={f.devices.find(d => d.deviceId === deviceEdit.deviceId)}
+                      movingFrom={f.devices.find(d => d.deviceId === deviceEdit.movingFrom)}
                       onSaved={() => { setDeviceEdit(null); load() }}
                       onCancel={() => setDeviceEdit(null)}
                       onReload={reload}

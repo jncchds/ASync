@@ -6,6 +6,7 @@ import {
 } from '../api'
 import { useSyncEvents, type SyncEvent } from '../hooks/useSyncEvents'
 import AddDevicePanel from '../components/AddDevicePanel'
+import DeviceFolderPicker from '../components/DeviceFolderPicker'
 import { formatDate, PLATFORM_LABELS, relativeTime } from '../utils/format'
 
 export default function Devices() {
@@ -15,6 +16,8 @@ export default function Devices() {
   const [approveCode, setApproveCode] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  /** The device whose files are open (Browse…). */
+  const [browsing, setBrowsing] = useState<string | null>(null)
   const navigate = useNavigate()
 
   const load = useCallback(() => Promise.all([getDevices(), getEnrollments()])
@@ -145,6 +148,16 @@ export default function Devices() {
                   </td>
                   <td className="actions-cell stacked">
                     <div className="row-actions">
+                      {(() => {
+                        // Older servers send no availability: let the device's answer say why it cannot be browsed.
+                        const can = !d.browse || d.browse === 'Available' || d.browse === 'Wakeable'
+                        return (
+                          <button className="secondary small" onClick={() => setBrowsing(b => b === d.id ? null : d.id)} disabled={!can}
+                            title={can ? `Look through the files on ${d.name}` : BROWSE_HINTS[d.browse!]} aria-expanded={browsing === d.id}>
+                            Browse…
+                          </button>
+                        )
+                      })()}
                       <button className="secondary small" onClick={() => rename(d)}>Rename</button>
                       <button className="danger small" onClick={() => revoke(d)}>Remove</button>
                     </div>
@@ -155,6 +168,15 @@ export default function Devices() {
           </table>
         </div>
       )}
+
+      {(() => {
+        const d = active.find(x => x.id === browsing)
+        return d && (
+          <section className="card section">
+            <DeviceFolderPicker key={d.id} deviceId={d.id} deviceName={d.name} waking={d.browse === 'Wakeable'} onClose={() => setBrowsing(null)} />
+          </section>
+        )
+      })()}
 
       <section className="card section">
         <h2>Approve a server or CLI device</h2>

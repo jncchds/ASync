@@ -823,6 +823,14 @@ public sealed class SyncAgent : IAsyncDisposable
                 case SyncEvents.ConfigChanged:
                     await ReloadAsync(ct);
                     break;
+                case SyncEvents.SyncNow when e.Args.Length > 0 && int.TryParse(e.Args[0]?.ToString(), out var syncId):
+                    // Sync now from the web UI: a person's request (run conditions do not apply), not awaited here.
+                    if (_workers.ContainsKey(syncId))
+                    {
+                        _logger.LogInformation("Sync now requested from the web UI.");
+                        _ = RequestRunAsync(syncId, ct: ct).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    }
+                    break;
                 case SyncEvents.FolderChanged when e.Args.Length > 0 && int.TryParse(e.Args[0]?.ToString(), out var folderId):
                     RaiseRemoteChanged(folderId);
                     if (_workers.TryGetValue(folderId, out var worker) && worker.Folder.Mode != SyncMode.Backup

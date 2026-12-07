@@ -251,6 +251,11 @@ public static class SyncEvents
     public const string FolderChanged = "folder.changed";
     /// <summary>Args: folderId, deviceId (absent for server maintenance). A sync, prune or check finished (for web UIs).</summary>
     public const string FolderStatus = "folder.status";
+    /// <summary>
+    /// Args: folderId. Sent to one device: its owner pressed Sync now for it in the web UI. It runs the folder as its own
+    /// Sync now does (run conditions do not apply). Agents that do not know it ignore it.
+    /// </summary>
+    public const string SyncNow = "folder.sync";
     /// <summary>No args. Sent to a device as it is removed from the account: it should check its sign-in and stop.</summary>
     public const string DeviceRevoked = "device.revoked";
     /// <summary>No args. Alert incidents of the person opened, changed or closed: fetch <c>GET /api/alerts/incidents</c> again.</summary>

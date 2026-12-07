@@ -1,5 +1,6 @@
 using ASync.Api.Auth;
 using ASync.Api.HostedServices;
+using ASync.Api.Hubs;
 using ASync.Api.Services;
 using ASync.Contracts;
 using ASync.Core.Interfaces;
@@ -151,6 +152,36 @@ public class FoldersController : ControllerBase
         var folder = await _folders.GetAsync(id);
         if (folder is null || folder.UserId != User.UserId()) return NotFound();
         return Outcome(await _service.DetachDeviceAsync(folder, deviceId));
+    }
+
+    /// <summary>
+    /// Sync now for one device of the folder: a connected device gets <see cref="SyncEvents.SyncNow"/>; one that is not
+    /// is woken by push when it can be (it then syncs its folders); otherwise 409, it syncs when it next connects.
+    /// </summary>
+    [HttpPost("{id:int}/devices/{deviceId:guid}/sync")]
+    [EnableRateLimiting(RateLimits.Browse)] // the per-person budget for requests that reach devices
+    public async Task<IActionResult> SyncNow(int id, Guid deviceId, [FromServices] DeviceConnections connections,
+        [FromServices] ISyncNotifier notifier, [FromServices] Services.Push.PushService push)
+    {
+        var folder = await _folders.GetAsync(id);
+        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        var membership = folder.Devices.FirstOrDefault(d => d.DeviceId == deviceId);
+        if (membership?.Device is not { } device) return NotFound(new { message = "That device is not part of this folder." });
+        if (device.RevokedAt is not null) return Conflict(new { message = $"\"{device.Name}\" was removed from your account." });
+        if (membership.Paused) return Conflict(new { message = $"\"{folder.Name}\" is paused on {device.Name}. Resume it first." });
+
+        if (connections.IsConnected(deviceId))
+        {
+            await notifier.ToDevicesAsync([deviceId], SyncEvents.SyncNow, folder.Id);
+            return Ok(new { message = $"{device.Name} is syncing \"{folder.Name}\" now." });
+        }
+        if (push.CanWake(device))
+        {
+            var woken = await push.WakeAsync(deviceId, PushWake.Changed, force: true, HttpContext.RequestAborted);
+            if (woken.Sent && woken.Ok) return Ok(new { message = $"{device.Name} was woken up; it syncs its folders in a moment." });
+            return Conflict(new { message = $"{device.Name} is offline and could not be woken: {woken.Message}" });
+        }
+        return Conflict(new { message = $"{device.Name} is offline. It syncs \"{folder.Name}\" when it next connects." });
     }
 
     private ActionResult<FolderDto> Outcome(ServiceResult<Core.Models.Folder> result) =>

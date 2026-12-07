@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  ALL_COLLECTIONS, attachFolderDevice, BROWSE_HINTS, browseDevice, errorMessage, EVERYTHING, getFolderPresets, isConflict, type CollectionSelection,
+  ALL_COLLECTIONS, attachFolderDevice, BROWSE_HINTS, browseDevice, detachFolderDevice, errorMessage, EVERYTHING, getFolderPresets, isConflict, type CollectionSelection,
   type Device, type Folder, type FolderDevice, type FolderPreset, type MediaSelection, type MirrorDirection,
 } from '../api'
 import CollectionSelectionFields from './CollectionSelectionFields'
@@ -16,32 +16,39 @@ interface Props {
   devices: Device[]
   /** Editing this device's settings; absent = adding a device. */
   existing?: FolderDevice
+  /** Adding a device in place of this removed one: its settings are copied, and it leaves the folder once the new one is in. */
+  movingFrom?: FolderDevice
   onSaved: () => void
   onCancel: () => void
   onReload: () => void
 }
 
 /** Adds a device to a folder, or changes where and how it syncs there. */
-export default function FolderDeviceForm({ folder, devices, existing, onSaved, onCancel, onReload }: Props) {
+export default function FolderDeviceForm({ folder, devices, existing, movingFrom, onSaved, onCancel, onReload }: Props) {
   const photos = folder.kind === 'Photos'
   const pim = folder.kind === 'Contacts' || folder.kind === 'Calendars' ? folder.kind : null
   const phonesOnly = photos || pim !== null
   const available = devices.filter(d => !folder.devices.some(m => m.deviceId === d.id) && (!phonesOnly || hasPhotoLibrary(d)))
-  const [media, setMedia] = useState<MediaSelection>(existing?.media ?? EVERYTHING)
-  const [collections, setCollections] = useState<CollectionSelection>(existing?.collections ?? ALL_COLLECTIONS)
+  // The settings to start from: the device's own, or the removed device's being moved.
+  const from = existing ?? movingFrom
+  // Moving: the same computer or phone added again usually has the same name and system.
+  const successor = movingFrom && (available.find(d => d.name === movingFrom.deviceName && d.platform === movingFrom.platform)
+    ?? available.find(d => d.platform === movingFrom.platform))
+  const [media, setMedia] = useState<MediaSelection>(from?.media ?? EVERYTHING)
+  const [collections, setCollections] = useState<CollectionSelection>(from?.collections ?? ALL_COLLECTIONS)
   const [startRevision] = useState(folder.revision)
-  const [deviceId, setDeviceId] = useState(existing?.deviceId ?? available[0]?.id ?? '')
-  const [localPath, setLocalPath] = useState(existing?.localPath ?? '')
-  const [direction, setDirection] = useState<MirrorDirection>(existing?.direction ?? 'Upload')
-  const [paused, setPaused] = useState(existing?.paused ?? false)
-  const [unmeteredOnly, setUnmeteredOnly] = useState(existing?.conditions?.unmeteredOnly ?? false)
-  const [chargingOnly, setChargingOnly] = useState(existing?.conditions?.chargingOnly ?? false)
-  const [batteryNotLow, setBatteryNotLow] = useState(existing?.conditions?.batteryNotLow ?? false)
+  const [deviceId, setDeviceId] = useState(existing?.deviceId ?? successor?.id ?? available[0]?.id ?? '')
+  const [localPath, setLocalPath] = useState(from?.localPath ?? '')
+  const [direction, setDirection] = useState<MirrorDirection>(from?.direction ?? 'Upload')
+  const [paused, setPaused] = useState(from?.paused ?? false)
+  const [unmeteredOnly, setUnmeteredOnly] = useState(from?.conditions?.unmeteredOnly ?? false)
+  const [chargingOnly, setChargingOnly] = useState(from?.conditions?.chargingOnly ?? false)
+  const [batteryNotLow, setBatteryNotLow] = useState(from?.conditions?.batteryNotLow ?? false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [browsing, setBrowsing] = useState(false)
-  const [excludes, setExcludes] = useState<string[]>(existing?.excludes ?? [])
+  const [excludes, setExcludes] = useState<string[]>(from?.excludes ?? [])
   const [ignoring, setIgnoring] = useState(false)
   const [presetList, setPresetList] = useState<{ platform: string; presets: FolderPreset[] } | null>(null)
   const [presetId, setPresetId] = useState('')
@@ -111,6 +118,13 @@ export default function FolderDeviceForm({ folder, devices, existing, onSaved, o
         ...(pim ? { collections: { ...collections, collections: collections.all ? [] : collections.collections, pastDays: pim === 'Calendars' ? collections.pastDays : null } } : {}),
         ...(phonesOnly ? {} : { excludes }),
       })
+      if (movingFrom) {
+        try { await detachFolderDevice(folder.id, movingFrom.deviceId) } catch (err) {
+          // The new device is in; only the removed one's row is left.
+          setError(`The device was added, but ${movingFrom.deviceName} could not be taken out of the folder (${errorMessage(err, 'no answer')}). Cancel, then use its Remove.`)
+          return
+        }
+      }
       onSaved()
     } catch (err) {
       if (isConflict(err)) setConflict(true)
@@ -134,6 +148,12 @@ export default function FolderDeviceForm({ folder, devices, existing, onSaved, o
 
   return (
     <form className="subform" onSubmit={save}>
+      {movingFrom && (
+        <p className="hint">
+          Moving the settings of <strong>{movingFrom.deviceName}</strong>, which was removed from your account, to the device you choose.
+          Once it is added, {movingFrom.deviceName} leaves the folder. The folder's stored data stays as it is.
+        </p>
+      )}
       <div className="form-row">
         <label>
           Device
@@ -254,7 +274,7 @@ export default function FolderDeviceForm({ folder, devices, existing, onSaved, o
       )}
       {error && <p className="error-msg">{error}</p>}
       <div className="actions">
-        <button type="submit" className="small" disabled={busy}>{existing ? 'Save' : 'Add device'}</button>
+        <button type="submit" className="small" disabled={busy}>{existing ? 'Save' : movingFrom ? 'Move here' : 'Add device'}</button>
         <button type="button" className="secondary small" onClick={onCancel}>Cancel</button>
       </div>
     </form>
