@@ -52,6 +52,8 @@ builder.Services.AddScoped<IStorageBackendRepository, StorageBackendRepository>(
 builder.Services.AddScoped<StorageBackendService>();
 builder.Services.AddScoped<IFolderRepository, FolderRepository>();
 builder.Services.AddScoped<FolderService>();
+builder.Services.AddScoped<FolderMembershipService>();
+builder.Services.AddScoped<BackupRepositoryService>();
 builder.Services.AddSingleton<FolderLeaseService>();
 builder.Services.AddSingleton<FolderBackendCache>();
 builder.Services.AddHostedService<FolderBackendSweeper>();

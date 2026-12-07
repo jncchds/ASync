@@ -1,3 +1,4 @@
+using ASync.Api.Hubs;
 using ASync.Contracts;
 using ASync.Core.Interfaces;
 using ASync.Core.Models;
@@ -8,7 +9,7 @@ namespace ASync.Api.Services;
 
 /// <summary>
 /// Prunes and checks Transport-encrypted Backup folders on the server, which holds their key: directly against the
-/// back-end, not through a device. (End-to-end folders are done by their devices: <see cref="FolderService.ClaimMaintenance"/>.)
+/// back-end, not through a device. (End-to-end folders are done by their devices: <see cref="ClaimMaintenance"/>.)
 /// <list type="bullet">
 /// <item>A job is due per the folder's schedule (<see cref="MaintenanceSchedule"/>).</item>
 /// <item>One job at a time, on a connection of its own (the gateway's cached one is closed when idle).</item>
@@ -18,9 +19,57 @@ namespace ASync.Api.Services;
 /// </list>
 /// </summary>
 public class FolderMaintenanceService(
-    IFolderRepository folders, FolderService folderService, FolderBackendCache backends, SnapshotService snapshots, TimeProvider clock,
-    ILogger<FolderMaintenanceService> logger)
+    IFolderRepository folders, BackupRepositoryService repositories, FolderBackendCache backends, SnapshotService snapshots, MaintenanceClaims claims,
+    ISyncNotifier notifier, TimeProvider clock, ILogger<FolderMaintenanceService> logger)
 {
+    private DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    public const string ServerActor = "server";
+
+    /// <summary>
+    /// The prune and check a device should run now. Only end-to-end folders are handed to devices (the server
+    /// maintains Transport folders itself), and each due job goes to one device at a time.
+    /// </summary>
+    /// <param name="manual">A job run by hand (<c>async-cli prune</c>/<c>check</c>): claimed whether due or not, for any
+    /// Backup folder, unless another device holds it. The answer then says only whether that one was claimed.</param>
+    public MaintenanceClaimDto ClaimMaintenance(FolderDevice membership, MaintenanceKind? manual = null)
+    {
+        var folder = membership.Folder!;
+        if (manual is { } by)
+        {
+            var mine = folder.Mode == SyncMode.Backup && claims.TryClaim(folder.Id, by, membership.DeviceId);
+            return new MaintenanceClaimDto(mine && by == MaintenanceKind.Prune, mine && by == MaintenanceKind.Check, folder.CheckReadDataPercent);
+        }
+        bool Claim(MaintenanceKind kind) =>
+            MaintenanceSchedule.Applies(folder) && folder.Encryption == FolderEncryption.EndToEnd && !membership.Paused
+            && MaintenanceSchedule.IsDue(folder, kind, Now) && claims.TryClaim(folder.Id, kind, membership.DeviceId);
+        return new MaintenanceClaimDto(Claim(MaintenanceKind.Prune), Claim(MaintenanceKind.Check), folder.CheckReadDataPercent);
+    }
+
+    /// <summary>A device's prune or check result (scheduled, or from `async-cli prune` / `check`).</summary>
+    public async Task<ServiceResult<Folder>> ReportMaintenanceAsync(FolderDevice membership, MaintenanceReportRequest report, string deviceName)
+    {
+        var folder = membership.Folder!;
+        if (folder.Mode != SyncMode.Backup) return ServiceResult<Folder>.Fail("Only Backup folders are pruned and checked.");
+        claims.Release(folder.Id, report.Kind, membership.DeviceId);
+        if (!report.Skipped) await RecordMaintenanceAsync(folder, report.Kind, report.Ok, report.Message, deviceName);
+        return ServiceResult<Folder>.Ok(folder);
+    }
+
+    /// <summary>Stores the folder's last prune or check and tells the owner's open pages. Not a settings change: the revision stays.</summary>
+    public async Task RecordMaintenanceAsync(Folder folder, MaintenanceKind kind, bool ok, string? message, string by)
+    {
+        message = message is { Length: > 1000 } ? message[..1000] : message;
+        by = by.Length > 100 ? by[..100] : by;
+        if (kind == MaintenanceKind.Prune)
+            (folder.LastPruneAt, folder.LastPruneOk, folder.LastPruneMessage, folder.LastPruneBy) = (Now, ok, message, by);
+        else
+            (folder.LastCheckAt, folder.LastCheckOk, folder.LastCheckMessage, folder.LastCheckBy) = (Now, ok, message, by);
+        await folders.SaveAsync();
+        if (!ok) logger.LogWarning("{Kind} of folder {FolderId} by {By} failed: {Message}", kind, folder.Id, by, message);
+        await notifier.ToUserAsync(folder.UserId, SyncEvents.FolderStatus, folder.Id);
+    }
+
     /// <summary>Runs every due prune and check, one after the other. Returns how many ran (busy repositories not counted).</summary>
     public async Task<int> RunDueAsync(CancellationToken ct = default)
     {
@@ -45,7 +94,7 @@ public class FolderMaintenanceService(
         try
         {
             await using var backend = await backends.OpenDedicatedAsync(folder);
-            var repository = await Repo.OpenAsync(backend, folderService.ServerKey(folder), ct);
+            var repository = await Repo.OpenAsync(backend, repositories.ServerKey(folder), ct);
             outcome = kind == MaintenanceKind.Prune
                 ? await MaintenanceRunner.PruneAsync(repository, ct)
                 : await MaintenanceRunner.CheckAsync(repository, folder.CheckReadDataPercent, ct);
@@ -62,7 +111,7 @@ public class FolderMaintenanceService(
             return outcome;
         }
         if (kind == MaintenanceKind.Prune) snapshots.Invalidate(folder.Id);
-        await folderService.RecordMaintenanceAsync(folder, kind, outcome.Ok, outcome.Message, FolderService.ServerActor);
+        await RecordMaintenanceAsync(folder, kind, outcome.Ok, outcome.Message, ServerActor);
         if (outcome.Ok) logger.LogInformation("{Kind} of folder {FolderId}: {Message}", kind, folder.Id, outcome.Message);
         return outcome;
     }

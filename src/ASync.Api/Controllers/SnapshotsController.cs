@@ -17,7 +17,7 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/folders/{id:int}/snapshots")]
 [Authorize(Roles = Roles.Users)]
-public class SnapshotsController(IFolderRepository folders, IDeviceRepository devices, FolderService folderService, SnapshotService snapshots,
+public class SnapshotsController(IFolderRepository folders, IDeviceRepository devices, BackupRepositoryService repositories, SnapshotService snapshots,
     DownloadTickets<SnapshotDownloadTicket> tickets, ILogger<SnapshotsController> logger) : FolderFilesController(folders, logger)
 {
     protected override BrowseRefusal? CannotBrowse(Folder folder) => SnapshotService.CannotBrowse(folder);
@@ -28,7 +28,7 @@ public class SnapshotsController(IFolderRepository folders, IDeviceRepository de
     [HttpGet]
     public Task<IActionResult> List(int id, CancellationToken ct) => WithFolderAsync(id, User.UserId(), async folder =>
     {
-        var list = await snapshots.ReadAsync(folder, () => folderService.ServerKey(folder), null, b => b.Repository.ListSnapshotsAsync(ct), ct);
+        var list = await snapshots.ReadAsync(folder, () => repositories.ServerKey(folder), null, b => b.Repository.ListSnapshotsAsync(ct), ct);
         var names = (await devices.GetForUserAsync(folder.UserId)).ToDictionary(d => d.Id, d => d.Name);
         return Ok(list.OrderByDescending(s => s.Time).Select(s =>
         {
@@ -41,7 +41,7 @@ public class SnapshotsController(IFolderRepository folders, IDeviceRepository de
     /// <summary>One directory of a snapshot (<paramref name="path"/> "" = its root).</summary>
     [HttpGet("{snapshotId}/tree")]
     public Task<IActionResult> Tree(int id, string snapshotId, [FromQuery] string? path, CancellationToken ct) =>
-        WithFolderAsync(id, User.UserId(), async folder => Ok(await snapshots.ReadAsync(folder, () => folderService.ServerKey(folder), snapshotId,
+        WithFolderAsync(id, User.UserId(), async folder => Ok(await snapshots.ReadAsync(folder, () => repositories.ServerKey(folder), snapshotId,
             async b => await b.ListDirectoryAsync(await b.LoadSnapshotAsync(snapshotId, ct), path ?? "", ct), ct)), ct);
 
     /// <summary>
@@ -72,7 +72,7 @@ public class SnapshotsController(IFolderRepository folders, IDeviceRepository de
         var (path, zip, merge) = (grant.Path, grant.Zip, grant.Merge);
         if (merge && folder.Kind is not (FolderKind.Contacts or FolderKind.Calendars))
             return BadRequest(new { message = "Only a Contacts or Calendars folder's account or calendar downloads as one file." });
-        var (browser, snapshot, node) = await snapshots.ReadAsync(folder, () => folderService.ServerKey(folder), grant.SnapshotId, async b =>
+        var (browser, snapshot, node) = await snapshots.ReadAsync(folder, () => repositories.ServerKey(folder), grant.SnapshotId, async b =>
         {
             var s = await b.LoadSnapshotAsync(grant.SnapshotId, ct);
             return (b, s, await b.FindAsync(s, path, ct));

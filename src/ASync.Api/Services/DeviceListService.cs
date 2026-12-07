@@ -22,12 +22,12 @@ public sealed class DeviceListService(IDeviceRepository devices, DeviceConnectio
     /// <summary>What one kind of list differs in: its noun in messages, and why a device cannot list it.</summary>
     private sealed record ListKind(string Noun, string NotAPhone, string NoAccess, string All, Func<DeviceBrowseState, MediaAccess> Access);
 
-    private static readonly ListKind Albums = new("albums", $"has no photo library: {FolderService.NoPhotoLibrary}",
+    private static readonly ListKind Albums = new("albums", $"has no photo library: {FolderMembershipService.NoPhotoLibrary}",
         "has no photo library ASync can read", "all photos", s => s.Media);
 
     private static ListKind Collections(FolderKind kind) => kind == FolderKind.Contacts
-        ? new("contact accounts", $"is not a phone: {FolderService.NoPhoneData(kind)}", "has no contacts ASync can read", "all contacts", s => s.Contacts)
-        : new("calendars", $"is not a phone: {FolderService.NoPhoneData(kind)}", "has no calendars ASync can read", "all calendars", s => s.Calendars);
+        ? new("contact accounts", $"is not a phone: {FolderMembershipService.NoPhoneData(kind)}", "has no contacts ASync can read", "all contacts", s => s.Contacts)
+        : new("calendars", $"is not a phone: {FolderMembershipService.NoPhoneData(kind)}", "has no calendars ASync can read", "all calendars", s => s.Calendars);
 
     // ── Albums ────────────────────────────────────────────────────────────────
 
@@ -134,7 +134,7 @@ public sealed class DeviceListService(IDeviceRepository devices, DeviceConnectio
         if (device is null || device.UserId != userId) return null;
         var noun = kind.Noun;
         if (device.RevokedAt is not null) return last(device, $"\"{device.Name}\" was removed from your account.");
-        if (!FolderService.HasPhotoLibrary(device.Platform)) return last(device, $"\"{device.Name}\" {kind.NotAPhone}");
+        if (!FolderMembershipService.HasPhotoLibrary(device.Platform)) return last(device, $"\"{device.Name}\" {kind.NotAPhone}");
 
         if (connections.Latest(deviceId) is null && waker.CanWake(device))
         {

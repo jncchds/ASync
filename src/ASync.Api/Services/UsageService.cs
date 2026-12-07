@@ -100,7 +100,7 @@ public sealed class UsageScanSignal
 /// </summary>
 public class UsageService(
     IUsageRepository usage, IUserRepository users, IFolderRepository folders, IStorageBackendRepository backends, FolderBackendCache backendCache,
-    FolderService folderService, MaintenanceClaims claims, UsageOptions options, UsageScanSignal signal, TimeProvider clock,
+    BackupRepositoryService repositories, MaintenanceClaims claims, UsageOptions options, UsageScanSignal signal, TimeProvider clock,
     ILogger<UsageService> logger)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -221,7 +221,7 @@ public class UsageService(
             {
                 try
                 {
-                    var repository = await Repo.OpenAsync(backend, folderService.ServerKey(folder), ct);
+                    var repository = await Repo.OpenAsync(backend, repositories.ServerKey(folder), ct);
                     dataBytes = (await repository.StatsAsync(ct)).DataBytes;
                     snapshots = (await repository.ListSnapshotsAsync(ct)).Count;
                 }

@@ -201,7 +201,7 @@ public sealed record SnapshotDownloadTicket(int UserId, int FolderId, string Sna
 
 /// <summary>
 /// Snapshot browsing for Transport-encrypted Backup folders, which the server can open with its own key
-/// (<see cref="FolderService.ServerKey"/>). End-to-end folders are refused: only a device holds their keys.
+/// (<see cref="BackupRepositoryService.ServerKey"/>). End-to-end folders are refused: only a device holds their keys.
 /// <para>
 /// Opened repositories are kept per folder for a few idle minutes, so walking directories does not reload the index
 /// each time. The index is reloaded when a snapshot appears that was written after it was loaded (snapshots are
