@@ -1,6 +1,7 @@
 import { Outlet, useNavigate } from 'react-router-dom'
 import { authLogout } from '../api'
 import Sidebar, { SidebarBtn, SidebarDivider, SidebarLink } from '../components/Sidebar'
+import { StatusPill } from '../components/ui/StatusPill'
 import { useAuth } from '../hooks/useAuth'
 
 export default function AppLayout() {
@@ -18,7 +19,7 @@ export default function AppLayout() {
         <>
           <div className="sidebar-user hide-when-collapsed" title={user?.username}>
             <span className="s-user-name">{user?.displayName}</span>
-            {user?.isAdmin && <span className="pill pill-accent">admin</span>}
+            {user?.isAdmin && <StatusPill tone="accent">admin</StatusPill>}
           </div>
           <SidebarLink to="/account" icon="👤" label="Account" />
           <SidebarBtn icon="🚪" label="Sign out" title={`Sign out (${user?.username ?? '…'})`} onClick={signOut} />

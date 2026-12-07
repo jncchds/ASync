@@ -76,6 +76,7 @@ public class AccountDeletionService(
         await users.DeleteAsync(user, jobs);
         foreach (var folder in owned) await backendCache.ForgetAsync(folder.Id);
         if (jobs.Count > 0) signal.Notify();
+        foreach (var job in jobs) await purges.QueuedAsync(job);
         logger.LogInformation("User {UserId} ({Username}) was deleted by user {ActorId}: {Devices} device(s) revoked, {Folders} folder(s), {Purges} purge(s).",
             user.Id, user.Username, actorId, active.Count, owned.Count, jobs.Count);
         return ServiceResult<UserDeletedDto>.Ok(new UserDeletedDto(jobs.Select(PurgeService.ToDto).ToList()));

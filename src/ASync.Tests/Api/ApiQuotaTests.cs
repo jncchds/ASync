@@ -62,10 +62,11 @@ public class ApiQuotaTests(ApiWorld world) : IClassFixture<ApiWorld>
         var folders = (await (await world.SendAsync(HttpMethod.Get, "api/folders", world.AliceToken)).Content.ReadFromJsonAsync<FolderDto[]>(ApiWorld.Json))!;
         Assert.Equal((10_000L, 10_000L), (folders[0].Usage!.Bytes, folders[0].Usage!.PendingBytes));
         var users = (await (await world.SendAsync(HttpMethod.Get, "api/users", world.AliceToken)).Content.ReadFromJsonAsync<AdminUserDto[]>(ApiWorld.Json))!;
-        Assert.Equal((25_000L, 20_000L), (users.Single(u => u.Id == world.AliceId).QuotaBytes!.Value, users.Single(u => u.Id == world.AliceId).UsedBytes));
+        var alice = users.Single(u => u.Id == world.AliceId).Quota;
+        Assert.Equal((25_000L, 20_000L, QuotaState.Ok), (alice.QuotaBytes!.Value, alice.UsedBytes, alice.State));
 
         using (var clear = await world.SendAsync(HttpMethod.Put, $"api/users/{world.AliceId}/quota", world.AliceToken, new SetQuotaRequest(null)))
-            Assert.Null((await clear.Content.ReadFromJsonAsync<AdminUserDto>(ApiWorld.Json))!.QuotaBytes);
+            Assert.Null((await clear.Content.ReadFromJsonAsync<AdminUserDto>(ApiWorld.Json))!.Quota.QuotaBytes);
         using (var big = await PutFileAsync("c.bin", 50_000)) Assert.Equal(HttpStatusCode.NoContent, big.StatusCode);
     }
 

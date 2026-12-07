@@ -1,6 +1,10 @@
 import { useState } from 'react'
-import { errorMessage, issueRecoveryKey, type Folder } from '../api'
+import { issueRecoveryKey, type Folder } from '../api'
+import { useAction } from '../hooks/useAction'
 import { useAuth } from '../hooks/useAuth'
+import { useDialogs } from '../hooks/useDialogs'
+import { formatDay } from '../utils/format'
+import { ErrorMessage } from './ui/Feedback'
 
 interface Props {
   folder: Folder
@@ -16,29 +20,23 @@ interface Props {
  */
 export default function RecoveryKeyPanel({ folder, shown, onClose }: Props) {
   const { user } = useAuth()
+  const dialogs = useDialogs()
   const [key, setKey] = useState<string | null>(shown ?? null)
   const [storagePath, setStoragePath] = useState(folder.rootPath)
   const [password, setPassword] = useState('')
   const [confirmed, setConfirmed] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [error, setError] = useState('')
+  const action = useAction()
   const replacing = folder.recoveryKeyCreatedAt !== null && shown === undefined
 
-  const issue = async (e: React.FormEvent) => {
+  const issue = (e: React.FormEvent) => {
     e.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
+    void action.run(async () => {
       const made = await issueRecoveryKey(folder.id, user?.hasPassword ? { password } : { confirm: confirmed })
       setKey(made.recoveryKey)
       setStoragePath(made.storagePath)
       setPassword('')
-    } catch (err) {
-      setError(errorMessage(err, 'Could not make a recovery key.'))
-    } finally {
-      setBusy(false)
-    }
+    }, { fallback: 'Could not make a recovery key.' })
   }
 
   const copy = async () => {
@@ -47,12 +45,14 @@ export default function RecoveryKeyPanel({ folder, shown, onClose }: Props) {
       await navigator.clipboard.writeText(key)
       setCopied(true)
     } catch {
-      setError('Copying is not allowed here: select the key and copy it by hand.')
+      action.setError('Copying is not allowed here: select the key and copy it by hand.')
     }
   }
 
-  const close = () => {
-    if (key && !confirm('Close? The recovery key is not shown again (you can make a new one, which replaces it).')) return
+  const close = async () => {
+    if (key && !await dialogs.confirm({
+      title: 'Close the recovery key?', message: 'It is not shown again (you can make a new one, which replaces it).', confirmLabel: 'Close',
+    })) return
     setKey(null)
     onClose()
   }
@@ -61,7 +61,7 @@ export default function RecoveryKeyPanel({ folder, shown, onClose }: Props) {
     <div className="card section">
       <div className="header">
         <h2>Recovery key: {folder.name}</h2>
-        <button type="button" className="secondary small" onClick={close}>{key ? 'Done' : 'Cancel'}</button>
+        <button type="button" className="secondary small" onClick={() => void close()}>{key ? 'Done' : 'Cancel'}</button>
       </div>
 
       {key ? (
@@ -74,12 +74,12 @@ export default function RecoveryKeyPanel({ folder, shown, onClose }: Props) {
           <div className="actions">
             <button type="button" className="secondary small" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
           </div>
-          <p className="hint small-text">
+          <p className="hint">
             To restore without the server, give <code>async-cli</code> the folder's directory on the storage
             (<code>{storagePath}</code> on {folder.storageBackendName}) and this key:
           </p>
           <pre className="command">async-cli restore --repo &lt;that directory&gt; --target &lt;dir&gt;</pre>
-          <p className="hint small-text">
+          <p className="hint">
             A new server can take these backups over: add a Backup folder with standard encryption on the same storage and
             directory, and enter this key.
           </p>
@@ -88,7 +88,7 @@ export default function RecoveryKeyPanel({ folder, shown, onClose }: Props) {
         <form onSubmit={issue}>
           <p className="hint">
             {replacing
-              ? `This folder got a recovery key on ${new Date(folder.recoveryKeyCreatedAt!).toLocaleDateString()}. The server does not keep keys, so it can only make a new one: the previous key then stops working.`
+              ? `This folder got a recovery key on ${formatDay(folder.recoveryKeyCreatedAt!)}. The server does not keep keys, so it can only make a new one: the previous key then stops working.`
               : 'This folder has no recovery key yet. Without one, its backups depend on this server\'s database: if that is lost, they cannot be read.'}
           </p>
           {user?.hasPassword ? (
@@ -102,13 +102,13 @@ export default function RecoveryKeyPanel({ folder, shown, onClose }: Props) {
               {replacing ? 'Make a new key; the previous one stops working.' : 'Make a recovery key for this folder.'}
             </label>
           )}
-          {error && <p className="error-msg">{error}</p>}
+          <ErrorMessage error={action.error} />
           <div className="actions">
-            <button type="submit" disabled={busy || (!user?.hasPassword && !confirmed)}>{replacing ? 'Make a new key' : 'Make a recovery key'}</button>
+            <button type="submit" disabled={action.busy || (!user?.hasPassword && !confirmed)}>{replacing ? 'Make a new key' : 'Make a recovery key'}</button>
           </div>
         </form>
       )}
-      {key && error && <p className="error-msg">{error}</p>}
+      {key && <ErrorMessage error={action.error} />}
     </div>
   )
 }

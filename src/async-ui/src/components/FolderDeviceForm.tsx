@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
 import {
-  ALL_COLLECTIONS, attachFolderDevice, BROWSE_HINTS, browseDevice, detachFolderDevice, errorMessage, EVERYTHING, getFolderPresets, isConflict, type CollectionSelection,
+  attachFolderDevice, browseDevice, detachFolderDevice, errorMessage, getFolderPresets, isConflict, type CollectionSelection,
   type Device, type Folder, type FolderDevice, type FolderPreset, type MediaSelection, type MirrorDirection,
 } from '../api'
-import CollectionSelectionFields from './CollectionSelectionFields'
+import { useAction } from '../hooks/useAction'
+import { BROWSE_HINTS, canBrowse } from '../utils/devices'
+import { ALL_COLLECTIONS, EVERYTHING, hasPhotoLibrary } from '../utils/folders'
+import { resolvePreset, type ResolvedPreset } from '../utils/presets'
+import ConflictNotice from './ConflictNotice'
 import DeviceFolderPicker from './DeviceFolderPicker'
 import IgnoreTree from './IgnoreTree'
-import MediaSelectionFields from './MediaSelectionFields'
-import { hasPhotoLibrary } from '../utils/folders'
-import { resolvePreset, type ResolvedPreset } from '../utils/presets'
+import SelectionFields from './SelectionFields'
+import { Empty, ErrorMessage } from './ui/Feedback'
 
 interface Props {
   folder: Folder
@@ -27,7 +30,7 @@ interface Props {
 export default function FolderDeviceForm({ folder, devices, existing, movingFrom, onSaved, onCancel, onReload }: Props) {
   const photos = folder.kind === 'Photos'
   const pim = folder.kind === 'Contacts' || folder.kind === 'Calendars' ? folder.kind : null
-  const phonesOnly = photos || pim !== null
+  const phonesOnly = folder.kind !== 'Files'
   const available = devices.filter(d => !folder.devices.some(m => m.deviceId === d.id) && (!phonesOnly || hasPhotoLibrary(d)))
   // The settings to start from: the device's own, or the removed device's being moved.
   const from = existing ?? movingFrom
@@ -41,11 +44,10 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
   const [localPath, setLocalPath] = useState(from?.localPath ?? '')
   const [direction, setDirection] = useState<MirrorDirection>(from?.direction ?? 'Upload')
   const [paused, setPaused] = useState(from?.paused ?? false)
-  const [unmeteredOnly, setUnmeteredOnly] = useState(from?.conditions?.unmeteredOnly ?? false)
-  const [chargingOnly, setChargingOnly] = useState(from?.conditions?.chargingOnly ?? false)
-  const [batteryNotLow, setBatteryNotLow] = useState(from?.conditions?.batteryNotLow ?? false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [unmeteredOnly, setUnmeteredOnly] = useState(from?.conditions.unmeteredOnly ?? false)
+  const [chargingOnly, setChargingOnly] = useState(from?.conditions.chargingOnly ?? false)
+  const [batteryNotLow, setBatteryNotLow] = useState(from?.conditions.batteryNotLow ?? false)
+  const action = useAction()
   const [conflict, setConflict] = useState(false)
   const [browsing, setBrowsing] = useState(false)
   const [excludes, setExcludes] = useState<string[]>(from?.excludes ?? [])
@@ -57,8 +59,7 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
   const [presetBusy, setPresetBusy] = useState(false)
   const device = devices.find(d => d.id === deviceId)
   const deviceName = existing?.deviceName ?? device?.name ?? 'the device'
-  // Older servers send no availability: let the device's answer say why it cannot be browsed.
-  const browse = device?.browse ?? (device ? 'Available' : null)
+  const browse = device?.browse ?? null
   const placeholder = device?.platform === 'Windows' ? 'C:\\Users\\me\\Documents'
     : device?.platform === 'Android' ? '/storage/emulated/0/DCIM' : '/home/me/Documents'
   // An existing membership's device: its platform comes with the membership.
@@ -102,52 +103,53 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (photos && !media.all && (media.albums ?? []).length === 0) { setError('Choose at least one album, or back up all photos and videos.'); return }
+    if (photos && !media.all && (media.albums ?? []).length === 0) { action.setError('Choose at least one album, or back up all photos and videos.'); return }
     if (pim && !collections.all && (collections.collections ?? []).length === 0) {
-      setError(pim === 'Contacts' ? 'Choose at least one account, or back up all contacts.' : 'Choose at least one calendar, or back up all calendars.')
+      action.setError(pim === 'Contacts' ? 'Choose at least one account, or back up all contacts.' : 'Choose at least one calendar, or back up all calendars.')
       return
     }
-    setBusy(true)
-    setError('')
     setConflict(false)
-    try {
-      await attachFolderDevice(folder.id, {
-        deviceId, localPath: phonesOnly ? '' : localPath.trim(), direction: folder.mode === 'Mirror' ? direction : null, paused,
-        expectedRevision: startRevision, conditions: { unmeteredOnly, chargingOnly, batteryNotLow },
-        ...(photos ? { media: { ...media, albums: media.all ? [] : media.albums } } : {}),
-        ...(pim ? { collections: { ...collections, collections: collections.all ? [] : collections.collections, pastDays: pim === 'Calendars' ? collections.pastDays : null } } : {}),
-        ...(phonesOnly ? {} : { excludes }),
-      })
+    let saved = false as boolean
+    await action.run(async () => {
+      try {
+        await attachFolderDevice(folder.id, {
+          deviceId, localPath: phonesOnly ? '' : localPath.trim(), direction: folder.mode === 'Mirror' ? direction : null, paused,
+          expectedRevision: startRevision, conditions: { unmeteredOnly, chargingOnly, batteryNotLow },
+          ...(photos ? { media: { ...media, albums: media.all ? [] : media.albums } } : {}),
+          ...(pim ? { collections: { ...collections, collections: collections.all ? [] : collections.collections, pastDays: pim === 'Calendars' ? collections.pastDays : null } } : {}),
+          ...(phonesOnly ? {} : { excludes }),
+        })
+      } catch (err) {
+        if (!isConflict(err)) throw err
+        setConflict(true)
+        return
+      }
       if (movingFrom) {
         try { await detachFolderDevice(folder.id, movingFrom.deviceId) } catch (err) {
           // The new device is in; only the removed one's row is left.
-          setError(`The device was added, but ${movingFrom.deviceName} could not be taken out of the folder (${errorMessage(err, 'no answer')}). Cancel, then use its Remove.`)
+          action.setError(`The device was added, but ${movingFrom.deviceName} could not be taken out of the folder (${errorMessage(err, 'no answer')}). Cancel, then use its Remove.`)
           return
         }
       }
-      onSaved()
-    } catch (err) {
-      if (isConflict(err)) setConflict(true)
-      else setError(errorMessage(err, 'Could not save.'))
-    } finally {
-      setBusy(false)
-    }
+      saved = true
+    }, { fallback: 'Could not save.' })
+    if (saved) onSaved()
   }
 
   if (!existing && available.length === 0)
     return (
-      <div className="subform">
-        <p className="hint">
+      <div className="panel">
+        <Empty>
           {phonesOnly
             ? `All your phones are already in this folder (only phones back up their ${photos ? 'photos' : pim === 'Contacts' ? 'contacts' : 'calendars'}). Add a phone on the Devices page.`
             : 'All your devices are already in this folder. Add more devices on the Devices page.'}
-        </p>
-        <button type="button" className="secondary small" onClick={onCancel}>Close</button>
+        </Empty>
+        <div><button type="button" className="secondary small" onClick={onCancel}>Close</button></div>
       </div>
     )
 
   return (
-    <form className="subform" onSubmit={save}>
+    <form className="panel" onSubmit={save}>
       {movingFrom && (
         <p className="hint">
           Moving the settings of <strong>{movingFrom.deviceName}</strong>, which was removed from your account, to the device you choose.
@@ -213,7 +215,7 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
       {!phonesOnly && deviceId && (
         <div className="ignore-section">
           <span className="input-with-button">
-            <span className="hint" style={{ flex: '1 1 auto', alignSelf: 'center' }}>
+            <span className="hint grow">
               {excludes.length === 0 ? `Nothing is ignored on ${deviceName} besides the folder's excludes.`
                 : `Ignored on ${deviceName}: ${excludes.slice(0, 5).join('  ')}${excludes.length > 5 ? `  … ${excludes.length - 5} more` : ''}`}
             </span>
@@ -222,19 +224,15 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
             </button>
           </span>
           {ignoring && (
-            <IgnoreTree key={deviceId} deviceId={deviceId} deviceName={deviceName} root={browse === 'Available' || browse === 'Wakeable' ? localPath : ''}
+            <IgnoreTree key={deviceId} deviceId={deviceId} deviceName={deviceName} root={canBrowse(browse) ? localPath : ''}
               folderExcludes={folder.excludes} value={excludes} onChange={setExcludes} waking={browse === 'Wakeable'} />
           )}
-          {ignoring && browse && browse !== 'Available' && browse !== 'Wakeable' && <span className="hint">{BROWSE_HINTS[browse]} Type patterns instead.</span>}
+          {ignoring && browse && !canBrowse(browse) && <span className="hint">{BROWSE_HINTS[browse]} Type patterns instead.</span>}
         </div>
       )}
-      {photos && deviceId && (
-        <MediaSelectionFields key={deviceId} deviceId={deviceId} deviceName={deviceName} value={media} onChange={setMedia}
-          waking={browse === 'Wakeable'} />
-      )}
-      {pim && deviceId && (
-        <CollectionSelectionFields key={`${deviceId}-${pim}`} kind={pim} deviceId={deviceId} deviceName={deviceName} value={collections}
-          onChange={setCollections} waking={browse === 'Wakeable'} />
+      {phonesOnly && deviceId && (
+        <SelectionFields key={deviceId} kind={photos ? 'Photos' : pim!} deviceId={deviceId} deviceName={deviceName} waking={browse === 'Wakeable'}
+          media={media} onMedia={setMedia} collections={collections} onCollections={setCollections} />
       )}
       {!phonesOnly && browsing && deviceId && (
         <DeviceFolderPicker
@@ -266,15 +264,10 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
           computers the power rules, and metered networks on Linux (NetworkManager).
         </p>
       </fieldset>
-      {conflict && (
-        <p className="error-msg">
-          The folder was changed meanwhile. <button type="button" className="secondary small" onClick={onReload}>Reload</button> and
-          apply your change again.
-        </p>
-      )}
-      {error && <p className="error-msg">{error}</p>}
+      {conflict && <ConflictNotice onReload={onReload} />}
+      <ErrorMessage error={action.error} />
       <div className="actions">
-        <button type="submit" className="small" disabled={busy}>{existing ? 'Save' : movingFrom ? 'Move here' : 'Add device'}</button>
+        <button type="submit" className="small" disabled={action.busy}>{existing ? 'Save' : movingFrom ? 'Move here' : 'Add device'}</button>
         <button type="button" className="secondary small" onClick={onCancel}>Cancel</button>
       </div>
     </form>

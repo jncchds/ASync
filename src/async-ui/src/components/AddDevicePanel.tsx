@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { createEnrollment, errorMessage, getDevices, type EnrollmentCreated } from '../api'
+import { createEnrollment, type Device, type EnrollmentCreated } from '../api'
+import { useAction } from '../hooks/useAction'
 import { relativeTime } from '../utils/format'
+import { ErrorMessage } from './ui/Feedback'
+import { StatusPill } from './ui/StatusPill'
 
 const VALIDITY_OPTIONS = [
   { minutes: 10, label: '10 minutes' },
@@ -12,49 +15,34 @@ const VALIDITY_OPTIONS = [
 ]
 
 interface Props {
-  knownDeviceIds: string[]
-  onDeviceAdded: () => void
+  /** The account's devices, kept current by the page (a new device's connection sends `device.status`). */
+  devices: Device[]
   onClose: () => void
 }
 
 /**
  * Makes an add-device code and shows it as a QR code (phones and desktops scan it, or type the code) and as
- * a CLI command. While it is open, it watches for the new device so the user sees it join.
+ * a CLI command. While it is open, the devices that were not there when it opened are shown as joined.
  */
-export default function AddDevicePanel({ knownDeviceIds, onDeviceAdded, onClose }: Props) {
+export default function AddDevicePanel({ devices, onClose }: Props) {
   const [reusable, setReusable] = useState(false)
   const [validMinutes, setValidMinutes] = useState(10)
   const [label, setLabel] = useState('')
   const [created, setCreated] = useState<EnrollmentCreated | null>(null)
-  const [joined, setJoined] = useState<string[]>([])
-  const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
-  const known = useRef(new Set(knownDeviceIds))
+  const [known] = useState(() => new Set(devices.map(d => d.id)))
+  const action = useAction()
+  const joined = devices.filter(d => !known.has(d.id)).map(d => d.name)
 
-  const create = async () => {
-    setError('')
-    try {
-      setCreated(await createEnrollment({ reusable, validMinutes, label: label.trim() || undefined }))
-    } catch (err) {
-      setError(errorMessage(err, 'Could not create a code.'))
-    }
-  }
+  const create = () => action.run(async () => setCreated(await createEnrollment({ reusable, validMinutes, label: label.trim() || undefined })),
+    { fallback: 'Could not create a code.' })
 
-  // Poll for devices that joined with this code, and re-render every few seconds for the expiry countdown.
+  // The expiry countdown.
   useEffect(() => {
     if (!created) return
-    const timer = setInterval(async () => {
-      setNow(Date.now())
-      try {
-        const fresh = (await getDevices()).filter(d => !known.current.has(d.id))
-        if (fresh.length === 0) return
-        fresh.forEach(d => known.current.add(d.id))
-        setJoined(j => [...j, ...fresh.map(d => d.name)])
-        onDeviceAdded()
-      } catch { /* try again on the next tick */ }
-    }, 3000)
+    const timer = setInterval(() => setNow(Date.now()), 5000)
     return () => clearInterval(timer)
-  }, [created, onDeviceAdded])
+  }, [created])
 
   const expired = created ? Date.parse(created.expiresAt) <= now : false
   const done = created && !created.reusable && joined.length > 0
@@ -91,8 +79,8 @@ export default function AddDevicePanel({ knownDeviceIds, onDeviceAdded, onClose 
               </label>
             </div>
           )}
-          {error && <p className="error-msg">{error}</p>}
-          <button onClick={create}>Make code</button>
+          <ErrorMessage error={action.error} />
+          <button onClick={() => void create()} disabled={action.busy}>Make code</button>
         </>
       ) : (
         <div className="pairing">
@@ -107,9 +95,9 @@ export default function AddDevicePanel({ knownDeviceIds, onDeviceAdded, onClose 
             </dl>
             <p className="hint">On a server or in Docker:</p>
             <pre className="command">async-cli enroll --server {server} --code {created.code}</pre>
-            {expired ? <p className="error-msg">This code has expired. Close and make a new one.</p> : (
-              <p className="muted small-text">
-                <span className="pill pill-accent">{created.reusable ? 'Reusable' : 'Works once'}</span> expires {relativeTime(created.expiresAt, now)}
+            {expired ? <ErrorMessage error="This code has expired. Close and make a new one." /> : (
+              <p className="hint">
+                <StatusPill tone="accent">{created.reusable ? 'Reusable' : 'Works once'}</StatusPill> expires {relativeTime(created.expiresAt, now)}
               </p>
             )}
             {joined.length > 0 && <p className="success-msg">Added: {joined.join(', ')}</p>}

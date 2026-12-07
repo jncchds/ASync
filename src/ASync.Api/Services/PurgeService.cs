@@ -189,7 +189,7 @@ public class PurgeService(
                 long baseFiles = job.FilesDeleted, baseBytes = job.BytesDeleted;
                 var progress = new LatestProgress();
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                var reporter = ReportLoopAsync(progress, (f, b) => reportProgress(baseFiles + f, baseBytes + b), stop.Token);
+                var reporter = ReportLoopAsync(progress, (f, b) => ReportProgressAsync(job, baseFiles + f, baseBytes + b, reportProgress), stop.Token);
                 StorageTree.DeleteResult result;
                 try { result = await StorageTree.DeleteAsync(raw, job.RootPath, progress, ct: ct); }
                 finally
@@ -214,6 +214,16 @@ public class PurgeService(
                 await FinishAsync(job, PurgeStatus.Failed, $"Stopped after {job.FilesDeleted} file(s): {e.Message}");
             }
         }
+    }
+
+    /// <summary>Tells the requester's web UI that a job was queued, so its list of purges shows it at once.</summary>
+    public Task QueuedAsync(PurgeJob job) => notifier.ToUserAsync(job.RequestedByUserId, SyncEvents.PurgeChanged, job.Id);
+
+    /// <summary>Saves the running totals and tells the requester's web UI, so its list of purges follows without polling.</summary>
+    internal async Task ReportProgressAsync(PurgeJob job, long files, long bytes, Func<long, long, Task> save)
+    {
+        await save(files, bytes);
+        await notifier.ToUserAsync(job.RequestedByUserId, SyncEvents.PurgeChanged, job.Id);
     }
 
     private async Task SetAsync(PurgeJob job, PurgeStatus status, string? message)

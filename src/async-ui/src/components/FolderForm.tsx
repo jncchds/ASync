@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import {
-  createFolder, errorMessage, isConflict, updateFolder,
+  createFolder, isConflict, updateFolder,
   type Folder, type FolderEncryption, type FolderKind, type Retention, type SaveFolder, type StorageBackend, type SyncMode,
 } from '../api'
+import { useAction } from '../hooks/useAction'
 import { KINDS, MODES, changeCapFor, formatWait } from '../utils/folders'
+import ConflictNotice from './ConflictNotice'
+import { ErrorMessage } from './ui/Feedback'
 
 const DEFAULT_RETENTION: Retention = { last: 0, hourly: 0, daily: 7, weekly: 4, monthly: 12, yearly: 0, withinHours: 24 }
 
-/** The wait after local changes: the quiet period's presets (seconds; "Immediately" is the old 5-second debounce). */
+/** The wait after local changes: the quiet period's presets (seconds; "Immediately" waits 5 seconds). */
 const CHANGE_DELAYS: { seconds: number; label: string }[] = [
   { seconds: 5, label: 'Immediately' },
   { seconds: 60, label: '1 minute' },
@@ -68,8 +71,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
   const [fullRescan, setFullRescan] = useState(existing?.fullRescanHours ?? 12)
   const [takeOver, setTakeOver] = useState(false)
   const [takeOverKey, setTakeOverKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const action = useAction()
   const [conflict, setConflict] = useState(false)
 
   const fixed = existing !== undefined
@@ -82,7 +84,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
     else if (kind !== 'Files') setKind('Files')
   }
 
-  /** "Contacts" / "Calendars" (task 20): a Backup folder of a phone's address book or calendars. */
+  /** "Contacts" / "Calendars": a Backup folder of a phone's address book or calendars. */
   const chooseCollections = (k: 'Contacts' | 'Calendars') => {
     setMode('Backup')
     setKind(k)
@@ -101,8 +103,6 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
-    setBusy(true)
-    setError('')
     setConflict(false)
     const req: SaveFolder = {
       name: name.trim(), mode, encryption, kind, storageBackendId: backendId, rootPath: rootPath.trim(),
@@ -114,14 +114,14 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
       expectedRevision: startRevision,
       recoveryKey: !existing && canTakeOver && takeOver ? takeOverKey.trim() : undefined,
     }
-    try {
-      onSaved(existing ? await updateFolder(existing.id, req) : await createFolder(req))
-    } catch (err) {
-      if (isConflict(err)) setConflict(true)
-      else setError(errorMessage(err, 'Could not save the folder.'))
-    } finally {
-      setBusy(false)
-    }
+    let saved = null as Folder | null
+    await action.run(async () => {
+      try { saved = await (existing ? updateFolder(existing.id, req) : createFolder(req)) } catch (err) {
+        if (!isConflict(err)) throw err
+        setConflict(true)
+      }
+    }, { fallback: 'Could not save the folder.' })
+    if (saved) onSaved(saved)
   }
 
   return (
@@ -134,21 +134,21 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
       {!fixed && (
         <div className="type-picker">
           {MODES.map(m => (
-            <button type="button" key={m.mode} className={`type-option${m.mode === mode && kind === 'Files' ? ' selected' : ''}`}
+            <button type="button" key={m.mode} className={`choice${m.mode === mode && kind === 'Files' ? ' selected' : ''}`}
               onClick={() => chooseMode(m.mode)}>
               <strong>{m.label}</strong>
               <span className="muted">{m.blurb}</span>
             </button>
           ))}
-          <button type="button" className={`type-option${kind === 'Photos' ? ' selected' : ''}`} onClick={choosePhotos}>
+          <button type="button" className={`choice${kind === 'Photos' ? ' selected' : ''}`} onClick={choosePhotos}>
             <strong>Photos &amp; videos</strong>
             <span className="muted">A phone's photo library, all of it or chosen albums, as snapshots</span>
           </button>
-          <button type="button" className={`type-option${kind === 'Contacts' ? ' selected' : ''}`} onClick={() => chooseCollections('Contacts')}>
+          <button type="button" className={`choice${kind === 'Contacts' ? ' selected' : ''}`} onClick={() => chooseCollections('Contacts')}>
             <strong>Contacts</strong>
             <span className="muted">A phone's contacts, all accounts or chosen ones, as vCards</span>
           </button>
-          <button type="button" className={`type-option${kind === 'Calendars' ? ' selected' : ''}`} onClick={() => chooseCollections('Calendars')}>
+          <button type="button" className={`choice${kind === 'Calendars' ? ' selected' : ''}`} onClick={() => chooseCollections('Calendars')}>
             <strong>Calendars</strong>
             <span className="muted">A phone's calendars, all or chosen ones, as iCalendar events</span>
           </button>
@@ -170,7 +170,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
         <label>
           Directory on the storage
           <input value={rootPath} disabled={fixed} onChange={e => setRootPath(e.target.value)} required placeholder="documents" />
-          {!fixed && <span className="field-hint">Folders on one storage must not be inside each other.</span>}
+          {!fixed && <span className="hint">Folders on one storage must not be inside each other.</span>}
         </label>
         <label>
           Sync every (minutes)
@@ -183,7 +183,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
               {!CHANGE_DELAYS.some(d => d.seconds === changeDelay) && <option value={changeDelay}>{formatWait(changeDelay)}</option>}
               {CHANGE_DELAYS.map(d => <option key={d.seconds} value={d.seconds}>{d.label}</option>)}
             </select>
-            <span className="field-hint">
+            <span className="hint">
               {changeDelay <= 5
                 ? `Changed files sync within seconds (at the latest ${formatWait(changeCap)} after the first change while they keep changing).`
                 : `Syncs once no file changed for ${formatWait(changeDelay)}, at the latest ${formatWait(changeCap)} after the first change. ` +
@@ -198,7 +198,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
               {!FULL_RESCANS.some(r => r.hours === fullRescan) && <option value={fullRescan}>Every {fullRescan} hours</option>}
               {FULL_RESCANS.map(r => <option key={r.hours} value={r.hours}>{r.label}</option>)}
             </select>
-            <span className="field-hint">
+            <span className="hint">
               Devices look only at what changed since their last run; this often they read through everything, to catch what
               watching cannot see (files changed while the device was off are caught at its start anyway). Phones do it on Wi-Fi
               and the charger.
@@ -257,12 +257,12 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
               Their recovery key
               <input value={takeOverKey} onChange={e => setTakeOverKey(e.target.value)} required autoComplete="off" spellCheck={false}
                 placeholder="ABCD-EFGH-…" />
-              <span className="field-hint">
+              <span className="hint">
                 The snapshots stay and the server continues from them. The earlier server's key to them is removed.
               </span>
             </label>
           ) : (
-            <p className="hint small-text">You get a recovery key when the folder is created. It is shown once: keep it safe.</p>
+            <p className="hint">You get a recovery key when the folder is created. It is shown once: keep it safe.</p>
           )}
         </>
       )}
@@ -284,7 +284,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
               <input type="number" min={0} max={100} value={checkPercent} onChange={e => setCheckPercent(Number(e.target.value))} />
             </label>
           </div>
-          <p className="hint small-text">
+          <p className="hint">
             Freeing space removes the data of snapshots that are no longer kept. Verifying finds damage before you need a
             restore. {encryption === 'EndToEnd'
               ? 'For end-to-end folders your devices do both (only they have the key).'
@@ -325,16 +325,11 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
       </label>
 
       {changedElsewhere && !conflict && <p className="hint warning-text">This folder was changed elsewhere since you opened it.</p>}
-      {conflict && (
-        <p className="error-msg">
-          The folder was changed meanwhile. <button type="button" className="secondary small" onClick={onReload}>Reload</button> and
-          apply your change again.
-        </p>
-      )}
-      {error && <p className="error-msg">{error}</p>}
+      {conflict && <ConflictNotice onReload={onReload} />}
+      <ErrorMessage error={action.error} />
 
       <div className="actions">
-        <button type="submit" disabled={busy || backends.length === 0}>{existing ? 'Save' : 'Add folder'}</button>
+        <button type="submit" disabled={action.busy || backends.length === 0}>{existing ? 'Save' : 'Add folder'}</button>
       </div>
     </form>
   )

@@ -1,6 +1,8 @@
 using ASync.Api.Auth;
 using ASync.Api.Services;
 using ASync.Contracts;
+using ASync.Api.Options;
+using ASync.Core.Alerts;
 using ASync.Core.Interfaces;
 using ASync.Core.Models;
 using ASync.Core.Security;
@@ -13,13 +15,13 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/users")]
 [Authorize(Roles = Roles.Admin)]
-public class UsersController(IUserRepository users, IPasswordHasher<AppUser> hasher) : ControllerBase
+public class UsersController(IUserRepository users, IPasswordHasher<AppUser> hasher, UsageService usage, UsageOptions usageOptions) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<List<AdminUserDto>>> GetAll([FromServices] UsageService usage)
+    public async Task<ActionResult<List<AdminUserDto>>> GetAll()
     {
         var used = await usage.UsedByUserAsync();
-        return (await users.GetAllAsync()).Select(u => ToDto(u) with { UsedBytes = used.GetValueOrDefault(u.Id) }).ToList();
+        return (await users.GetAllAsync()).Select(u => ToDto(u, used)).ToList();
     }
 
     /// <summary>The most the user may store over all their folders (null = no limit). Takes effect on their next upload.</summary>
@@ -31,7 +33,7 @@ public class UsersController(IUserRepository users, IPasswordHasher<AppUser> has
         if (user is null) return NotFound();
         user.QuotaBytes = req.QuotaBytes;
         await users.UpdateAsync(user);
-        return ToDto(user);
+        return ToDto(user, await usage.UsedByUserAsync());
     }
 
     [HttpPost]
@@ -43,7 +45,7 @@ public class UsersController(IUserRepository users, IPasswordHasher<AppUser> has
 
         var user = new AppUser { Username = req.Username.Trim(), IsAdmin = req.IsAdmin };
         user.PasswordHash = hasher.HashPassword(user, req.Password);
-        return ToDto(await users.AddAsync(user));
+        return ToDto(await users.AddAsync(user), []);
     }
 
     [HttpPut("{id:int}/password")]
@@ -70,7 +72,7 @@ public class UsersController(IUserRepository users, IPasswordHasher<AppUser> has
         if (user is null) return NotFound();
         user.IsAdmin = req.IsAdmin;
         await users.UpdateAsync(user);
-        return ToDto(user);
+        return ToDto(user, await usage.UsedByUserAsync());
     }
 
     /// <summary>What deleting the user would remove, for the confirmation.</summary>
@@ -100,6 +102,8 @@ public class UsersController(IUserRepository users, IPasswordHasher<AppUser> has
 
     internal static string? ValidatePassword(string? password) => AccountRules.ValidatePassword(password);
 
-    private static AdminUserDto ToDto(AppUser u) =>
-        new(u.Id, u.Username, u.DisplayName ?? u.Username, u.IsAdmin, u.PasswordHash is not null, u.OidcSubject is not null, u.CreatedAt, u.QuotaBytes);
+    /// <summary>The user with what their folders use against their quota (<paramref name="used"/>: per user id).</summary>
+    private AdminUserDto ToDto(AppUser u, Dictionary<int, long> used) =>
+        new(u.Id, u.Username, u.DisplayName ?? u.Username, u.IsAdmin, u.PasswordHash is not null, u.OidcSubject is not null, u.CreatedAt,
+            QuotaRules.Status(used.GetValueOrDefault(u.Id), u.QuotaBytes, usageOptions.WarnPercent));
 }
