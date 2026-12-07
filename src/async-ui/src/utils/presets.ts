@@ -6,8 +6,8 @@ export interface ResolvedPreset {
   label: string
 }
 
-/** A phone's removable volume (older devices do not say: any storage not under /storage/emulated). */
-export const isRemovable = (p: BrowsePlace) => p.kind === 'Storage' && (p.removable === true || !p.path.startsWith('/storage/emulated'))
+/** A phone's removable volume (an SD card or USB drive). */
+export const isRemovable = (p: BrowsePlace) => p.kind === 'Storage' && p.removable
 
 /** A root path with a "/"-separated subfolder below it, in the device's separator. */
 export function joinPath(root: string, subPath: string, separator: string) {

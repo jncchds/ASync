@@ -24,6 +24,12 @@ export function relativeTime(iso: string, now = Date.now()): string {
 
 export const formatDate = (iso: string) => new Date(iso).toLocaleString()
 
+/** The day only: "12/7/2026". */
+export const formatDay = (iso: string) => new Date(iso).toLocaleDateString()
+
+/** 1 → "1 file", 1200 → "1,200 files"; `many` for irregular plurals. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+
 /** 1536 → "1.5 KB" (powers of 1024, as file managers show sizes). */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`

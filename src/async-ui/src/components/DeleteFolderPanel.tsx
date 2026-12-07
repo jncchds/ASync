@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { deleteFolder, errorMessage, type Folder, type PurgeJob } from '../api'
+import { deleteFolder, type Folder, type PurgeJob } from '../api'
+import { useAction } from '../hooks/useAction'
+import { useDialogs } from '../hooks/useDialogs'
+import PurgeOption from './PurgeOption'
+import { ErrorMessage } from './ui/Feedback'
 
 interface Props {
   folder: Folder
@@ -14,23 +18,19 @@ interface Props {
  */
 export default function DeleteFolderPanel({ folder, onDeleted, onCancel }: Props) {
   const [purge, setPurge] = useState(false)
-  const [typed, setTyped] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const action = useAction()
+  const dialogs = useDialogs()
   const transportBackup = folder.mode === 'Backup' && folder.encryption === 'Transport'
   const e2e = folder.encryption === 'EndToEnd'
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      onDeleted(await deleteFolder(folder.id, purge, purge ? typed : undefined))
-    } catch (err) {
-      setError(errorMessage(err, 'Could not delete the folder.'))
-    } finally {
-      setBusy(false)
-    }
+    if (purge && !await dialogs.confirm({
+      title: `Delete ${folder.name} and its data?`, confirmLabel: 'Delete folder and data', danger: true, typeToConfirm: folder.name,
+      message: <p>Everything in <code>{folder.rootPath}</code> on {folder.storageBackendName} is deleted for good.</p>,
+    })) return
+    await action.run(async () => onDeleted(await deleteFolder(folder.id, purge, purge ? folder.name : undefined)),
+      { fallback: 'Could not delete the folder.' })
   }
 
   return (
@@ -51,29 +51,16 @@ export default function DeleteFolderPanel({ folder, onDeleted, onCancel }: Props
         </p>
       )}
 
-      <div className="purge-option">
-        <label className="checkbox">
-          <input type="checkbox" checked={purge} onChange={e => { setPurge(e.target.checked); setTyped('') }} />
-          Also delete the stored data
-        </label>
-        {purge && (
-          <>
-            <p className="small-text">
-              Everything in <code>{folder.rootPath}</code> on {folder.storageBackendName} is deleted
-              {folder.mode === 'Backup' ? ': all snapshots of this backup' : ', including versions and trash'}. Nothing outside that
-              directory is touched. <strong>This cannot be undone.</strong>
-            </p>
-            <label>Type the folder's name, <strong>{folder.name}</strong>, to confirm
-              <input type="text" value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
-            </label>
-          </>
-        )}
-      </div>
+      <PurgeOption checked={purge} onChange={setPurge} label="Also delete the stored data">
+        Everything in <code>{folder.rootPath}</code> on {folder.storageBackendName} is deleted
+        {folder.mode === 'Backup' ? ': all snapshots of this backup' : ', including versions and trash'}. Nothing outside that
+        directory is touched.
+      </PurgeOption>
 
-      {error && <p className="error-msg">{error}</p>}
+      <ErrorMessage error={action.error} />
       <div className="actions">
-        <button type="submit" className="danger" disabled={busy || (purge && typed.trim() !== folder.name)}>
-          {busy ? 'Deleting…' : purge ? 'Delete folder and data' : 'Delete folder'}
+        <button type="submit" className="danger" disabled={action.busy}>
+          {action.busy ? 'Deleting…' : purge ? 'Delete folder and data' : 'Delete folder'}
         </button>
       </div>
     </form>

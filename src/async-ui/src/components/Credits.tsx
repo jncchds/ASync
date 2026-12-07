@@ -1,6 +1,4 @@
-const AUTHOR_URL = 'https://github.com/jncchds'
-const CLAUDE_URL = 'https://claude.com/claude-code'
-const REPOSITORY_URL = 'https://github.com/jncchds/ASync'
+import { AUTHOR_URL, CLAUDE_URL, REPOSITORY_URL } from '../utils/links'
 
 function External({ href, children }: { href: string; children: string }) {
   return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>

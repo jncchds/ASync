@@ -1,6 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './hooks/useAuth'
 import AppLayout from './layouts/AppLayout'
+import DialogProvider from './components/ui/DialogProvider'
+import { Loading } from './components/ui/Feedback'
 import Login from './pages/Login'
 import Devices from './pages/Devices'
 import ApproveDevice from './pages/ApproveDevice'
@@ -13,7 +15,7 @@ import Account from './pages/Account'
 function ProtectedRoutes() {
   const { user, loading } = useAuth()
   const location = useLocation()
-  if (loading) return <div className="loading">Loading…</div>
+  if (loading) return <Loading />
   if (!user) {
     // Come back here after signing in (e.g. the approval link a CLI device printed).
     const next = encodeURIComponent(location.pathname + location.search)
@@ -39,10 +41,12 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/*" element={<ProtectedRoutes />} />
-        </Routes>
+        <DialogProvider>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/*" element={<ProtectedRoutes />} />
+          </Routes>
+        </DialogProvider>
       </AuthProvider>
     </BrowserRouter>
   )

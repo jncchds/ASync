@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { getAccessToken } from '../api'
 
 /** Every message of /hubs/sync (see SyncEvents on the server). */
@@ -7,58 +7,85 @@ export interface SyncEvent { seq: number; name: string; args: unknown[] }
 
 export type LiveState = 'connecting' | 'live' | 'offline'
 
-/**
- * Listens to the server's live events (SignalR /hubs/sync) while the component is mounted. After a reconnect,
- * `onEvent` is called with a synthetic `reconnected` event, because events sent while offline are lost.
- */
-export function useSyncEvents(onEvent: (event: SyncEvent) => void): LiveState {
-  const handler = useRef(onEvent)
-  const [state, setState] = useState<LiveState>('connecting')
+type Listener = (event: SyncEvent) => void
 
-  useEffect(() => { handler.current = onEvent }, [onEvent])
+// One connection for the whole page, opened while anything listens. After a reconnect every listener gets a synthetic
+// `reconnected` event, because events sent while offline are lost.
+const listeners = new Set<Listener>()
+const stateListeners = new Set<() => void>()
+let state: LiveState = 'connecting'
+let connection: HubConnection | null = null
+let retry: ReturnType<typeof setTimeout> | undefined
+let idle: ReturnType<typeof setTimeout> | undefined
 
-  useEffect(() => {
-    const connection = new HubConnectionBuilder()
-      .withUrl('/hubs/sync', { accessTokenFactory: async () => (await getAccessToken()) ?? '' })
-      .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-      .configureLogging(LogLevel.Warning)
-      .build()
-    let stopped = false
-    let retry: ReturnType<typeof setTimeout> | undefined
+const RECONNECTED: SyncEvent = { seq: 0, name: 'reconnected', args: [] }
 
-    connection.on('event', (e: SyncEvent) => handler.current(e))
-    connection.onreconnecting(() => setState('connecting'))
-    connection.onreconnected(() => {
-      setState('live')
-      handler.current({ seq: 0, name: 'reconnected', args: [] })
-    })
-    // Automatic reconnects give up after the last delay; keep trying every 30 seconds after that.
-    connection.onclose(() => {
-      if (stopped) return
-      setState('offline')
-      retry = setTimeout(start, 30_000)
-    })
+function setState(next: LiveState) {
+  state = next
+  stateListeners.forEach(l => l())
+}
 
-    async function start() {
-      try {
-        await connection.start()
-        if (stopped) return
-        setState('live')
-        handler.current({ seq: 0, name: 'reconnected', args: [] })
-      } catch {
-        if (stopped || connection.state !== HubConnectionState.Disconnected) return
-        setState('offline')
-        retry = setTimeout(start, 30_000)
-      }
-    }
-    start()
+const emit = (event: SyncEvent) => listeners.forEach(l => l(event))
 
-    return () => {
-      stopped = true
+function connect() {
+  const c = new HubConnectionBuilder()
+    .withUrl('/hubs/sync', { accessTokenFactory: async () => (await getAccessToken()) ?? '' })
+    .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+    .configureLogging(LogLevel.Warning)
+    .build()
+  c.on('event', emit)
+  c.onreconnecting(() => setState('connecting'))
+  c.onreconnected(() => { setState('live'); emit(RECONNECTED) })
+  // Automatic reconnects give up after the last delay; keep trying every 30 seconds after that.
+  c.onclose(() => {
+    if (connection !== c) return
+    setState('offline')
+    retry = setTimeout(() => void start(c, true), 30_000)
+  })
+  connection = c
+  void start(c, false)
+}
+
+async function start(c: HubConnection, again: boolean) {
+  try {
+    await c.start()
+    if (connection !== c) return
+    setState('live')
+    if (again) emit(RECONNECTED)
+  } catch {
+    if (connection !== c || c.state !== HubConnectionState.Disconnected) return
+    setState('offline')
+    retry = setTimeout(() => void start(c, true), 30_000)
+  }
+}
+
+function subscribe(listener: Listener): () => void {
+  listeners.add(listener)
+  clearTimeout(idle)
+  if (!connection) connect()
+  return () => {
+    listeners.delete(listener)
+    // Moving to another page unsubscribes and subscribes again: keep the connection for that moment.
+    idle = setTimeout(() => {
+      if (listeners.size > 0 || !connection) return
+      const c = connection
+      connection = null
       clearTimeout(retry)
-      connection.stop().catch(() => {})
-    }
-  }, [])
+      setState('connecting')
+      c.stop().catch(() => {})
+    }, 1000)
+  }
+}
 
-  return state
+function subscribeState(listener: () => void) {
+  stateListeners.add(listener)
+  return () => { stateListeners.delete(listener) }
+}
+
+/** Listens to the server's live events (SignalR /hubs/sync) while the component is mounted; returns the connection state. */
+export function useSyncEvents(onEvent?: Listener): LiveState {
+  const handler = useRef(onEvent)
+  useEffect(() => { handler.current = onEvent }, [onEvent])
+  useEffect(() => subscribe(e => handler.current?.(e)), [])
+  return useSyncExternalStore(subscribeState, () => state)
 }

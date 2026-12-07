@@ -1,4 +1,4 @@
-const REPOSITORY_URL = 'https://github.com/jncchds/ASync'
+import { REPOSITORY_URL } from '../utils/links'
 
 /** The app's version; opens the project's GitHub repository in a new tab. */
 export default function VersionPill() {

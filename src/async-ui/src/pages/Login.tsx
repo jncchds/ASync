@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CreditsLine } from '../components/Credits'
 import VersionPill from '../components/VersionPill'
 import { authLogin, authRegister, authSetup, errorMessage, OIDC_LOGIN_URL, type AuthSetup } from '../api'
+import { ErrorMessage } from '../components/ui/Feedback'
 
 const SSO_ERRORS: Record<string, string> = {
   'sso-failed': 'Single sign-on did not complete. Try again.',
@@ -60,7 +61,7 @@ export default function Login() {
             <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
               minLength={needsSetup ? 8 : undefined} autoComplete={needsSetup ? 'new-password' : 'current-password'} />
           </label>
-          {error && <p className="error-msg">{error}</p>}
+          <ErrorMessage error={error} />
           <button type="submit" className="wide">{needsSetup ? 'Create account' : 'Sign in'}</button>
         </form>
         {setup?.oidc.enabled && (
