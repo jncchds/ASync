@@ -15,7 +15,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Repo = ASync.Engine.Repository.Repository;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 public class SnapshotServiceTests : IAsyncLifetime
 {

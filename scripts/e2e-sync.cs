@@ -1,13 +1,11 @@
-// End-to-end sync test: a running server plus real `async-cli` agents with separate config directories.
-//   dotnet run scripts/e2e-sync.cs -- --cli <async-cli.dll> [--server URL] [--admin USER] [--password PW]
-//                                     [--work DIR] [--server-container NAME] [--docker-image IMG --docker-network NET]
-//                                     [--webhook-host HOST]
-// Usually started by scripts/e2e-sync.sh, which builds the CLI, starts a throw-away server stack and cleans up.
+// End-to-end sync test, started by scripts/e2e-sync.sh (which builds the CLI, starts a throw-away server stack and cleans up):
+//   dotnet run scripts/e2e-sync.cs -- --cli <async-cli.dll> --server-container NAME [--server URL] [--work DIR]
+//                                     [--docker-image IMG --docker-network NET]
 // The person's side (admin account, a Local back-end under /data, folders, codes, attaching devices, revoking) goes
-// through the REST API; the devices' side is the CLI. With --server-container it also looks at the storage on the
-// server's disk; with --docker-image a third agent runs from the async-cli image. Alerts go to a small webhook listener
-// on this machine, which the server reaches as --webhook-host (default host.docker.internal); the server must run with
-// a short overdue grace (e2e-sync.sh sets Alerts__MinimumGraceMinutes and Alerts__GraceFactor=0).
+// through the REST API; the devices' side is real `async-cli` agents with separate config directories. It looks at the
+// storage on the server's disk through the server container; with --docker-image a third agent runs from the async-cli
+// image. Alerts go to a small webhook listener on this machine, which the server reaches as host.docker.internal; the
+// server must run with a short overdue grace (e2e-sync.sh sets Alerts__MinimumGraceMinutes and Alerts__GraceFactor=0).
 #:property TargetFramework=net10.0
 #:property ManagePackageVersionsCentrally=false
 #:property PublishAot=false
@@ -27,14 +25,13 @@ for (var i = 0; i + 1 < args.Length; i += 2) opts[args[i].TrimStart('-')] = args
 string Opt(string name, string fallback) => opts.TryGetValue(name, out var v) ? v : fallback;
 
 var server = Opt("server", "http://localhost:5190").TrimEnd('/');
-var adminUser = Opt("admin", "admin");
-var adminPassword = Opt("password", "admin-password");
+const string adminUser = "admin";
+const string adminPassword = "admin-password";
 var cli = Path.GetFullPath(opts.TryGetValue("cli", out var c) ? c : throw new ArgumentException("Pass --cli <path to async-cli.dll>."));
 var work = Path.GetFullPath(Opt("work", Path.Combine(Path.GetTempPath(), $"async-e2e-{Guid.NewGuid():N}")));
-var serverContainer = opts.GetValueOrDefault("server-container");
+var serverContainer = opts.TryGetValue("server-container", out var sc) ? sc : throw new ArgumentException("Pass --server-container <id>.");
 var dockerImage = opts.GetValueOrDefault("docker-image");
 var dockerNetwork = opts.GetValueOrDefault("docker-network");
-var webhookHost = Opt("webhook-host", "host.docker.internal");
 var runId = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
 var storageRoot = $"/data/e2e-{runId}";
 
@@ -75,8 +72,10 @@ async Task<int> RunAsync()
     var token = session.Body?["accessToken"]?.GetValue<string>();
     Check(token is not null, $"{(needsSetup ? "register" : "sign in")} as {adminUser}", session.Raw);
     if (token is null) return 1;
+    using (var spa = await http.GetAsync("/devices/approve?code=X"))
+        Check(spa.IsSuccessStatusCode && (await spa.Content.ReadAsStringAsync()).Contains("<div id=\"root\">"), "the web UI is served for its own routes");
 
-    var backend = await Send(HttpMethod.Post, "/api/storage-backends",
+    var backend =await Send(HttpMethod.Post, "/api/storage-backends",
         new { name = $"e2e {runId}", settings = new { type = "Local", path = storageRoot } }, token);
     Check(backend.Status == HttpStatusCode.OK, $"create Local back-end {storageRoot} → {backend.Status}", backend.Raw);
     var backendId = backend.Body?["id"]?.GetValue<int>() ?? 0;
@@ -169,13 +168,10 @@ async Task<int> RunAsync()
     var trashed = Directory.Exists(b.Path("two", ".async/trash"))
         ? Directory.GetFiles(b.Path("two", ".async/trash"), "from-b.txt", SearchOption.AllDirectories) : [];
     Check(trashed.Length == 1 && File.ReadAllText(trashed[0]) == "written on B", "B moved it to .async/trash (content intact)");
-    if (serverContainer is not null)
-    {
-        var remoteTrash = await Docker(["exec", serverContainer, "find", $"{storageRoot}/two/.async/trash", "-name", "from-b.txt"]);
-        Check(remoteTrash.Output.Contains("from-b.txt"), "the storage keeps it in .async/trash", remoteTrash.Output);
-        var remoteVersions = await Docker(["exec", serverContainer, "find", $"{storageRoot}/two/.async/versions", "-name", "hello.txt~*"]);
-        Check(remoteVersions.Output.Contains("hello.txt~"), "the storage keeps the overwritten hello.txt in .async/versions", remoteVersions.Output);
-    }
+    var remoteTrash = await Docker(["exec", serverContainer, "find", $"{storageRoot}/two/.async/trash", "-name", "from-b.txt"]);
+    Check(remoteTrash.Output.Contains("from-b.txt"), "the storage keeps it in .async/trash", remoteTrash.Output);
+    var remoteVersions = await Docker(["exec", serverContainer, "find", $"{storageRoot}/two/.async/versions", "-name", "hello.txt~*"]);
+    Check(remoteVersions.Output.Contains("hello.txt~"), "the storage keeps the overwritten hello.txt in .async/versions", remoteVersions.Output);
     var nothing = await Sync(a, two, "A syncs again");
     Check(nothing.Output.Contains("0 up, 0 down, 0 deleted"), "a sync without changes transfers nothing", nothing.Output);
 
@@ -201,11 +197,8 @@ async Task<int> RunAsync()
     if (cutShort) { upload.Process.Kill(entireProcessTree: true); await upload.Process.WaitForExitAsync(); }
     Check(killedUpload && cutShort && stored < largeSize, $"A's agent is killed during the upload of {largeMb} MB, with {stored:N0} bytes stored",
         upload.Log.ToString());
-    if (serverContainer is not null)
-    {
-        var placed = await Docker(["exec", serverContainer, "sh", "-c", $"test -e '{storageRoot}/large/big.bin' && echo yes || echo no"]);
-        Check(placed.Output.Trim() == "no", "the file is not in place on the storage yet", placed.Output);
-    }
+    var placed = await Docker(["exec", serverContainer, "sh", "-c", $"test -e '{storageRoot}/large/big.bin' && echo yes || echo no"]);
+    Check(placed.Output.Trim() == "no", "the file is not in place on the storage yet", placed.Output);
 
     var resumedUpload = await Sync(a, large, "A syncs again");
     var resumedLine = resumedUpload.Output.Split("continued 1 upload(s): ").ElementAtOrDefault(1) ?? "";
@@ -213,12 +206,9 @@ async Task<int> RunAsync()
     var sent = long.TryParse(resumedLine.Split(", ").ElementAtOrDefault(1)?.Split(' ')[0], out var x2) ? x2 : -1;
     Check(already >= stored && already < largeSize, $"the upload continues: {already:N0} bytes were already on the server (≥ {stored:N0} acknowledged)", resumedUpload.Output);
     Check(sent == largeSize - already, $"only the rest is sent: {sent:N0} bytes, none of the acknowledged parts again", resumedUpload.Output);
-    if (serverContainer is not null)
-    {
-        var left = await Docker(["exec", serverContainer, "sh", "-c", $"find '{storageRoot}/large' -name '*.async-tmp' | wc -l; stat -c %s '{storageRoot}/large/big.bin'"]);
-        Check(left.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries) is [var tmp, var len] && tmp.Trim() == "0" && long.Parse(len.Trim()) == largeSize,
-            "on the storage: the whole file, and no staging files left", left.Output);
-    }
+    var left = await Docker(["exec", serverContainer, "sh", "-c", $"find '{storageRoot}/large' -name '*.async-tmp' | wc -l; stat -c %s '{storageRoot}/large/big.bin'"]);
+    Check(left.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries) is [var tmp, var len] && tmp.Trim() == "0" && long.Parse(len.Trim()) == largeSize,
+        "on the storage: the whole file, and no staging files left", left.Output);
 
     // B's download is killed part-way and continues from the partial file in .async/tmp.
     var download = Start(b, ["sync", "--folder", $"{large}"]);
@@ -502,28 +492,25 @@ async Task<int> RunAsync()
     Check(reissued.Status == HttpStatusCode.OK && recoverKey.Length == 64 && recoverKey != firstKey
           && reissued.Body?["storagePath"]?.GetValue<string>() == "recover", "the owner gets a new recovery key with the password", reissued.Raw);
 
-    if (serverContainer is not null)
-    {
-        // Only the storage's contents and the key: a copy of the directory, and an agent that was never enrolled.
-        var copy = Path.Combine(work, "recover-storage");
-        var copied = await Docker(["cp", $"{serverContainer}:{storageRoot}/recover", copy]);
-        Check(copied.Exit == 0 && File.Exists(Path.Combine(copy, "config")), "copy the folder's directory off the storage", copied.Output);
-        var offline = new Agent("offline", Path.Combine(work, "offline"));
-        var offlineKey = Path.Combine(work, "recover-key.txt");
-        File.WriteAllText(offlineKey, recoverKey + "\n");
-        var offlineSnaps = await Cli(offline, ["snapshots", "--repo", copy, "--key-file", offlineKey]);
-        Check(offlineSnaps.Exit == 0 && offlineSnaps.Output.Split('\n').Count(l => l.Contains("e2e-A")) == 2,
-            "offline: `snapshots --repo` lists both snapshots with the recovery key", offlineSnaps.Output);
-        var offlineTarget = Path.Combine(work, "restore-offline");
-        var offlineRestore = await Cli(offline, ["restore", "--repo", copy, "--target", offlineTarget], new() { ["ASYNC_RECOVERY_KEY"] = recoverKey });
-        Check(offlineRestore.Exit == 0 && Same(a.Path("recover"), offlineTarget, "album/one.jpg", "letter.txt"),
-            "offline: `restore --repo` is byte-identical, with no server and no enrolled device", offlineRestore.Output);
-        Check(!File.Exists(Path.Combine(offline.Config, "identity.json")), "the offline agent has no identity (it never talked to a server)");
-        var oldKey = await Cli(offline, ["snapshots", "--repo", copy], new() { ["ASYNC_RECOVERY_KEY"] = firstKey });
-        Check(oldKey.Exit == 1 && oldKey.Output.Contains("does not open"), "the replaced recovery key no longer opens it", oldKey.Output);
-        var both = await Cli(offline, ["snapshots", "--repo", copy, "--folder", $"{recoverFolder}"]);
-        Check(both.Exit == 1 && both.Output.Contains("either --folder"), "`--repo` and `--folder` together are refused", both.Output);
-    }
+    // Only the storage's contents and the key: a copy of the directory, and an agent that was never enrolled.
+    var copy = Path.Combine(work, "recover-storage");
+    var copied = await Docker(["cp", $"{serverContainer}:{storageRoot}/recover", copy]);
+    Check(copied.Exit == 0 && File.Exists(Path.Combine(copy, "config")), "copy the folder's directory off the storage", copied.Output);
+    var offline = new Agent("offline", Path.Combine(work, "offline"));
+    var offlineKey = Path.Combine(work, "recover-key.txt");
+    File.WriteAllText(offlineKey, recoverKey + "\n");
+    var offlineSnaps = await Cli(offline, ["snapshots", "--repo", copy, "--key-file", offlineKey]);
+    Check(offlineSnaps.Exit == 0 && offlineSnaps.Output.Split('\n').Count(l => l.Contains("e2e-A")) == 2,
+        "offline: `snapshots --repo` lists both snapshots with the recovery key", offlineSnaps.Output);
+    var offlineTarget = Path.Combine(work, "restore-offline");
+    var offlineRestore = await Cli(offline, ["restore", "--repo", copy, "--target", offlineTarget], new() { ["ASYNC_RECOVERY_KEY"] = recoverKey });
+    Check(offlineRestore.Exit == 0 && Same(a.Path("recover"), offlineTarget, "album/one.jpg", "letter.txt"),
+        "offline: `restore --repo` is byte-identical, with no server and no enrolled device", offlineRestore.Output);
+    Check(!File.Exists(Path.Combine(offline.Config, "identity.json")), "the offline agent has no identity (it never talked to a server)");
+    var oldKey = await Cli(offline, ["snapshots", "--repo", copy], new() { ["ASYNC_RECOVERY_KEY"] = firstKey });
+    Check(oldKey.Exit == 1 && oldKey.Output.Contains("does not open"), "the replaced recovery key no longer opens it", oldKey.Output);
+    var both = await Cli(offline, ["snapshots", "--repo", copy, "--folder", $"{recoverFolder}"]);
+    Check(both.Exit == 1 && both.Output.Contains("either --folder"), "`--repo` and `--folder` together are refused", both.Output);
 
     // A new server (or the same one after losing the folder's row): the folder is created again on the repository.
     var gone = await Send(HttpMethod.Delete, $"/api/folders/{recoverFolder}", token: token);
@@ -550,32 +537,28 @@ async Task<int> RunAsync()
         "the backup continues from the old snapshots (unchanged files reused)", continued.Output);
     var history = await Cli(a, ["snapshots", "--folder", $"{recovered}"]);
     Check(history.Exit == 0 && history.Output.Split('\n').Count(l => l.Contains("e2e-A")) == 3, "the history is intact: 3 snapshots", history.Output);
-    if (serverContainer is not null)
-    {
-        var keyFiles = await Docker(["exec", serverContainer, "ls", $"{storageRoot}/recover/keys"]);
-        Check(keyFiles.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 2,
-            "the repository has two key files: the new server key and the recovery key (the old server key is removed)", keyFiles.Output);
+    var keyFiles = await Docker(["exec", serverContainer, "ls", $"{storageRoot}/recover/keys"]);
+    Check(keyFiles.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 2,
+        "the repository has two key files: the new server key and the recovery key (the old server key is removed)", keyFiles.Output);
 
-        // The admin's disaster recovery: the server's own keys, exported.
-        var export = await Docker(["exec", serverContainer, "dotnet", "ASync.Api.dll", "secrets", "export-folder-keys"]);
-        var exported = export.Output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith($"folder-{recovered}="))?.Split('=')[1] ?? "";
-        Check(export.Exit == 0 && exported.Length == 64, "`secrets export-folder-keys` prints the folder's server key", export.Output);
-        await Docker(["cp", $"{serverContainer}:{storageRoot}/recover", Path.Combine(work, "recover-storage-2")]);
-        var withExport = await Cli(new Agent("offline", Path.Combine(work, "offline")),
-            ["snapshots", "--repo", Path.Combine(work, "recover-storage-2")], new() { ["ASYNC_RECOVERY_KEY"] = exported });
-        Check(withExport.Exit == 0 && withExport.Output.Split('\n').Count(l => l.Contains("e2e-A")) == 3,
-            "offline: the exported server key opens the repository too", withExport.Output);
+    // The admin's disaster recovery: the server's own keys, exported.
+    var export = await Docker(["exec", serverContainer, "dotnet", "ASync.Api.dll", "secrets", "export-folder-keys"]);
+    var exported = export.Output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith($"folder-{recovered}="))?.Split('=')[1] ?? "";
+    Check(export.Exit == 0 && exported.Length == 64, "`secrets export-folder-keys` prints the folder's server key", export.Output);
+    await Docker(["cp", $"{serverContainer}:{storageRoot}/recover", Path.Combine(work, "recover-storage-2")]);
+    var withExport = await Cli(new Agent("offline", Path.Combine(work, "offline")),
+        ["snapshots", "--repo", Path.Combine(work, "recover-storage-2")], new() { ["ASYNC_RECOVERY_KEY"] = exported });
+    Check(withExport.Exit == 0 && withExport.Output.Split('\n').Count(l => l.Contains("e2e-A")) == 3,
+        "offline: the exported server key opens the repository too", withExport.Output);
 
-        var serverLog = await Docker(["logs", serverContainer]);
-        Check(!serverLog.Output.Contains(recoverKey) && !serverLog.Output.Contains(firstKey) && !serverLog.Output.Contains(recoverKey.Replace("-", "")),
-            "the server's log holds no recovery key");
-    }
+    var serverLog = await Docker(["logs", serverContainer]);
+    Check(!serverLog.Output.Contains(recoverKey) && !serverLog.Output.Contains(firstKey) && !serverLog.Output.Contains(recoverKey.Replace("-", "")),
+        "the server's log holds no recovery key");
 
     // ── prune and check ───────────────────────────────────────────────────────
     Section("prune");
     async Task<long> StoredBytes(string folderName)
     {
-        if (serverContainer is null) return -1;
         var du = await Docker(["exec", serverContainer, "du", "-sb", $"{storageRoot}/{folderName}/data"]);
         return long.TryParse(du.Output.Split('\t', ' ')[0], out var n) ? n : -1;
     }
@@ -596,16 +579,12 @@ async Task<int> RunAsync()
     File.Delete(a.Path("backup", "photo.raw"));
     var third = await Sync(a, backup, "A backs up without the big file");
     Check(third.Output.Contains("2 old snapshots forgotten"), "the backup forgets the two older snapshots", third.Output);
-    if (serverContainer is not null)
-        Check(await StoredBytes("backup") >= sizeBefore, "forgetting snapshots alone frees no space on the storage");
+    Check(await StoredBytes("backup") >= sizeBefore, "forgetting snapshots alone frees no space on the storage");
     var pruned = await Cli(a, ["prune", "--folder", $"{backup}"]);
     Check(pruned.Exit == 0 && pruned.Output.Contains("Freed") && !pruned.Output.Contains("Nothing to remove"), "A: `prune` reports what it removed", pruned.Output);
-    if (serverContainer is not null)
-    {
-        var sizeAfter = await StoredBytes("backup");
-        Check(sizeBefore > 5_000_000 && sizeAfter >= 0 && sizeAfter < sizeBefore - 5_000_000,
-            $"the space is actually reclaimed on the storage ({sizeBefore:N0} → {sizeAfter:N0} bytes)", pruned.Output);
-    }
+    var sizeAfter = await StoredBytes("backup");
+    Check(sizeBefore > 5_000_000 && sizeAfter >= 0 && sizeAfter < sizeBefore - 5_000_000,
+        $"the space is actually reclaimed on the storage ({sizeBefore:N0} → {sizeAfter:N0} bytes)", pruned.Output);
     var afterPrune = Path.Combine(work, "restore-after-prune");
     var restoreAfterPrune = await Cli(b, ["restore", "--folder", $"{backup}", "--target", afterPrune, "--snapshot", ShortId(third.Output)]);
     Check(restoreAfterPrune.Exit == 0 && Same(a.Path("backup"), afterPrune, "notes/today.txt", "empty.txt")
@@ -622,20 +601,17 @@ async Task<int> RunAsync()
         "B: `check --read-data 100` passes on the good repository", good.Output);
     var allGood = await Cli(a, ["check"]);
     Check(allGood.Exit == 0 && allGood.Output.Contains("backup…"), "A: `check` without --folder checks every Backup folder of the device", allGood.Output);
-    if (serverContainer is not null)
-    {
-        // Overwrite 16 bytes in the middle of one pack file, as a failing disk or a bad copy would.
-        var damage = await Docker(["exec", serverContainer, "sh", "-c",
-            $"f=$(find {storageRoot}/backup/data -type f | head -n 1) && printf 'ASYNC-E2E-DAMAGE' | dd of=\"$f\" bs=1 seek=40 conv=notrunc 2>/dev/null && echo altered $f"]);
-        Check(damage.Output.Contains("altered"), "alter a pack file on the storage", damage.Output);
-        var bad = await Cli(b, ["check", "--folder", $"{backup}", "--read-data", "100"]);
-        Check(bad.Exit == 1 && bad.Output.Contains("FAILED") && bad.Output.Contains("damaged"),
-            "B: `check` reports the altered pack and exits with 1", bad.Output);
-        var badInfo = (await Send(HttpMethod.Get, $"/api/folders/{backup}", token: token)).Body;
-        Check(badInfo?["lastCheck"]?["ok"]?.GetValue<bool>() == false && badInfo?["lastCheck"]?["by"]?.GetValue<string>() == "e2e-B"
-              && badInfo?["lastCheck"]?["message"]?.GetValue<string>().Contains("problem") == true,
-            "the server shows the failed check for the folder", badInfo?["lastCheck"]?.ToJsonString());
-    }
+    // Overwrite 16 bytes in the middle of one pack file, as a failing disk or a bad copy would.
+    var damage = await Docker(["exec", serverContainer, "sh", "-c",
+        $"f=$(find {storageRoot}/backup/data -type f | head -n 1) && printf 'ASYNC-E2E-DAMAGE' | dd of=\"$f\" bs=1 seek=40 conv=notrunc 2>/dev/null && echo altered $f"]);
+    Check(damage.Output.Contains("altered"), "alter a pack file on the storage", damage.Output);
+    var bad = await Cli(b, ["check", "--folder", $"{backup}", "--read-data", "100"]);
+    Check(bad.Exit == 1 && bad.Output.Contains("FAILED") && bad.Output.Contains("damaged"),
+        "B: `check` reports the altered pack and exits with 1", bad.Output);
+    var badInfo = (await Send(HttpMethod.Get, $"/api/folders/{backup}", token: token)).Body;
+    Check(badInfo?["lastCheck"]?["ok"]?.GetValue<bool>() == false && badInfo?["lastCheck"]?["by"]?.GetValue<string>() == "e2e-B"
+          && badInfo?["lastCheck"]?["message"]?.GetValue<string>().Contains("problem") == true,
+        "the server shows the failed check for the folder", badInfo?["lastCheck"]?.ToJsonString());
 
     // ── Backup (end-to-end) ───────────────────────────────────────────────────
     Section("Backup (end-to-end)");
@@ -652,11 +628,8 @@ async Task<int> RunAsync()
     var twice = await Cli(a, ["init-encryption", "--folder", $"{e2e}"], env);
     Check(twice.Exit == 1, "init-encryption a second time is refused", twice.Output);
     await Sync(a, e2e, "A backs up end-to-end encrypted");
-    if (serverContainer is not null)
-    {
-        var plain = await Docker(["exec", serverContainer, "grep", "-rl", "for my eyes only", $"{storageRoot}/e2e"]);
-        Check(plain.Output.Trim().Length == 0, "the storage holds no plaintext", plain.Output);
-    }
+    var plain = await Docker(["exec", serverContainer, "grep", "-rl", "for my eyes only", $"{storageRoot}/e2e"]);
+    Check(plain.Output.Trim().Length == 0, "the storage holds no plaintext", plain.Output);
     var bLocked = await Cli(b, ["restore", "--folder", $"{e2e}", "--target", Path.Combine(work, "nope")]);
     Check(bLocked.Exit == 1 && bLocked.Output.Contains("unlock"), "B cannot restore before unlocking", bLocked.Output);
     var wrong = await Cli(b, ["unlock", "--folder", $"{e2e}"], new() { ["ASYNC_PASSPHRASE"] = "wrong passphrase" });
@@ -865,7 +838,7 @@ async Task<int> RunAsync()
     Section("alerts (webhook)");
     using (var hook = new WebhookListener())
     {
-        var hookUrl = $"http://{webhookHost}:{hook.Port}/hook";
+        var hookUrl = $"http://host.docker.internal:{hook.Port}/hook";
         var badScheme = await Send(HttpMethod.Post, "/api/alerts/channels", new { name = "ftp", settings = new { type = "Webhook", url = "ftp://example.com/x" } }, token);
         Check(badScheme.Status == HttpStatusCode.BadRequest, "a webhook with a non-http(s) address is refused", badScheme.Raw);
         var channel = await Send(HttpMethod.Post, "/api/alerts/channels",
@@ -911,11 +884,8 @@ async Task<int> RunAsync()
         // (With a 20-second grace it may already be overdue again: only the resolved one matters here.)
         Check(after.Any(i => i?["folderId"]?.GetValue<int>() == watch && i?["kind"]?.GetValue<string>() == "Overdue" && i?["resolvedAt"] is not null),
             "the incident is resolved", after.ToJsonString());
-        if (serverContainer is not null)
-        {
-            var log = await Docker(["logs", serverContainer]);
-            Check(!log.Output.Contains("e2e-hook-secret"), "the webhook's secret never appears in the server log");
-        }
+        var log = await Docker(["logs", serverContainer]);
+        Check(!log.Output.Contains("e2e-hook-secret"), "the webhook's secret never appears in the server log");
         // Detach A and remove the channel, so nothing more is sent while the rest runs.
         await Send(HttpMethod.Delete, $"/api/folders/{watch}/devices/{a.Id}", token: token);
         await Send(HttpMethod.Delete, $"/api/alerts/channels/{channelId}", token: token);
@@ -936,11 +906,8 @@ async Task<int> RunAsync()
     Check(stopped && runB.Process.ExitCode == 1 && runB.Log.Contains("was removed"),
         "B's running agent is disconnected and stops with an explanation", runB.Log.ToString());
     Check(!File.Exists(b.Path("two", "after-revoke.txt")), "B never received the change made after the revocation");
-    if (serverContainer is not null)
-    {
-        var serverLog = await Docker(["logs", serverContainer]);
-        Check(serverLog.Output.Contains($"live connection(s) of revoked device {b.Id}"), "the server closed B's live-updates connection");
-    }
+    var serverLog = await Docker(["logs", serverContainer]);
+    Check(serverLog.Output.Contains($"live connection(s) of revoked device {b.Id}"), "the server closed B's live-updates connection");
     var stillA = await Cli(a, ["status"]);
     Check(stillA.Exit == 0, "A is unaffected", stillA.Output);
 
@@ -1000,8 +967,7 @@ async Task<int> RunAsync()
     Write(a.Path("purge-me-not", "keep.txt"), "must survive");
     await Sync(a, purgeMe, "A backs up purge-me");
     await Sync(a, keepMe, "A backs up purge-me-not");
-    if (serverContainer is not null)
-        Check(await OnStorage($"{storageRoot}/purge-me/config") == true && await OnStorage($"{storageRoot}/purge-me-not/config") == true,
+    Check(await OnStorage($"{storageRoot}/purge-me/config") == true && await OnStorage($"{storageRoot}/purge-me-not/config") == true,
             "both repositories are on the storage");
     var asDeviceDelete = await Send(HttpMethod.Delete, $"/api/folders/{purgeMe}?purge=true&confirm=purge-me", token: deviceToken);
     Check(asDeviceDelete.Status == HttpStatusCode.Forbidden, $"a device token cannot delete a folder → {asDeviceDelete.Status}");
@@ -1028,11 +994,8 @@ async Task<int> RunAsync()
         $"the purge finishes and reports what it removed ({purgedFiles} files, {purgedBytes} bytes)", purgeJob?.ToJsonString());
     var listed = (await Send(HttpMethod.Get, "/api/purges", token: token)).Body?.AsArray() ?? [];
     Check(listed.Any(j => j?["id"]?.GetValue<string>() == purgeId), "the purge is listed for the person who started it");
-    if (serverContainer is not null)
-    {
-        Check(await OnStorage($"{storageRoot}/purge-me") == false, "purge-me's directory is gone from the storage");
-        Check(await OnStorage($"{storageRoot}/purge-me-not/config") == true, "purge-me-not's repository is untouched");
-    }
+    Check(await OnStorage($"{storageRoot}/purge-me") == false, "purge-me's directory is gone from the storage");
+    Check(await OnStorage($"{storageRoot}/purge-me-not/config") == true, "purge-me-not's repository is untouched");
     var goneFolder = await Cli(a, ["sync", "--folder", $"{purgeMe}"]);
     Check(goneFolder.Exit != 0, "A cannot sync the deleted folder", goneFolder.Output);
     Write(a.Path("purge-me-not", "later.txt"), "still backing up");
@@ -1105,11 +1068,8 @@ async Task<int> RunAsync()
     var userPurge = await WaitForPurge(userPurges.FirstOrDefault()?["id"]?.GetValue<string>() ?? "", 180);
     Check(userPurge?["status"]?.GetValue<string>() == "Done" && userPurge?["filesDeleted"]?.GetValue<long>() >= 1,
         "the user's folder data is purged", userPurge?.ToJsonString());
-    if (serverContainer is not null)
-    {
-        Check(await OnStorage(goneArea) == false, "their directory on the shared back-end is gone");
-        Check(await OnStorage($"{storageRoot}/purge-me-not/config") == true, "other folders' data stays");
-    }
+    Check(await OnStorage(goneArea) == false, "their directory on the shared back-end is gone");
+    Check(await OnStorage($"{storageRoot}/purge-me-not/config") == true, "other folders' data stays");
     var backendList = (await Send(HttpMethod.Get, "/api/storage-backends", token: token)).Body?.AsArray() ?? [];
     Check(backendList.Any(x => x?["id"]?.GetValue<int>() == sharedId), "the shared back-end itself stays");
     if (!runC.Process.HasExited) runC.Process.Kill(entireProcessTree: true);
@@ -1137,7 +1097,7 @@ async Task<int> RunAsync()
         var attachD = await qb.SendAsync(HttpMethod.Put, $"/api/folders/{quotaFolder}/devices", new { deviceId = agentD.Id, localPath = agentD.Path("quota") }, tq);
         Directory.CreateDirectory(agentD.Path("quota"));
         var qChannel = await qb.SendAsync(HttpMethod.Post, "/api/alerts/channels",
-            new { name = "quota hook", settings = new { type = "Webhook", url = $"http://{webhookHost}:{hook.Port}/hook" } }, tq);
+            new { name = "quota hook", settings = new { type = "Webhook", url = $"http://host.docker.internal:{hook.Port}/hook" } }, tq);
         Check(tq is not null && enrolledD.Exit == 0 && attachD.Status == HttpStatusCode.OK && qChannel.Status == HttpStatusCode.OK,
             $"{quotaName} signs in, enrolls D, makes a TwoWay folder on the shared back-end and a webhook channel",
             enrolledD.Output + quotaFolderRes.Raw + attachD.Raw + qChannel.Raw);

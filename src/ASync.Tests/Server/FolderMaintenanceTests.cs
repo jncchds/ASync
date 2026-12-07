@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Repo = ASync.Engine.Repository.Repository;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>
 /// Scheduled prune and check: the server's own runs on Transport folders (against a real repository on a local

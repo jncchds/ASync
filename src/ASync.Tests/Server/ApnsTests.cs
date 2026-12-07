@@ -9,7 +9,7 @@ using ASync.Core.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>
 /// APNs in <c>Push__Mode=Direct</c> (task 22), against a fake HTTP handler: the settings, registering a device token, the

@@ -94,12 +94,15 @@ src/
   ASync.PushRelay/        (later) ASync.Push behind POST /v1/wake, Docker image async-push-relay
 relay/cloudflare-worker/  (later) the same relay in TypeScript for free Cloudflare Workers (our hosted relay)
 scripts/
-  smoke-devices.cs        end-to-end check of sign-in and device provisioning against a running server
-  smoke-storage.cs        end-to-end check of storage back-end management (Local + S3)
-  smoke-snapshots.cs      end-to-end check of folders, a device backup, snapshot browsing and downloads
+  lib/smoke-common.sh     helpers the smoke-*.sh scripts source (pass/fail, wait_for, api, the app's state)
   e2e-sync.sh / .cs       end-to-end sync test: throw-away server stack + real async-cli agents (local and Docker)
   smoke-agent-service.sh  the agent as a real systemd user service: install, sync, restart, uninstall (Linux)
   smoke-desktop.sh        the real desktop app under Xvfb with the real agent service and server stack (Linux)
+  package.sh              one target's installers and packages (Velopack, nfpm .deb/.rpm)
+  smoke-packages.sh       the .deb/.rpm installed and removed in Debian and Fedora containers
+  smoke-update.sh         an AppImage updates itself from build A to build B, agent service included (Xvfb)
+  render-icons.cs         packaging/icons from the logo
+  web-shot.mjs            a signed-in screenshot of one web UI page (headless Chrome; used by smoke-ios-collections.sh)
   package-android.sh      the Android APK (and AAB): both ABIs, signed (release keystore from CI secrets, else debug)
   smoke-android.sh        the Android app on an emulator: enroll, the system folder picker, SAF sync both ways, backup
   check-ios.sh            the iOS head's and its File Provider extension's C# compiled on Linux against the iOS reference
@@ -1198,9 +1201,9 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
     async API, and Kestrel refuses synchronous writes. `SnapshotBrowser` (and `PlainBrowser`) therefore write
     through `SyncWriteBuffer` (`Services/ZipStreaming.cs`), which holds synchronous writes and drains them
     asynchronously after each entry.
-- **Checks:** `SnapshotServiceTests` (unit tests on local repositories) and `scripts/smoke-snapshots.cs`, which
-  runs end to end against a running server. That script enrolls a device, backs up through the gateway, then
-  browses and downloads, and checks every refusal.
+- **Checks:** `SnapshotServiceTests` (unit tests on local repositories) and `ApiSnapshotTests`, which runs the real
+  server on PostgreSQL: a device backs up through the gateway, then the owner lists, browses and downloads through links.
+  `ApiSecurityTests` covers the refusals for other people and devices.
 
 ## Web UI: browsing a device's folders (task 17)
 

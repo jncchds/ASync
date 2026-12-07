@@ -6,7 +6,7 @@ using ASync.Core.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary>
 /// The people's browse endpoint behind <c>GET /api/devices/{id}/browse</c>: owner only, active and online devices only,

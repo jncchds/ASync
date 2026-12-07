@@ -5,7 +5,7 @@ using ASync.Core.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary><see cref="ServiceResult{T}.ToActionResult"/>: a value as 200 (or what the caller makes of it), each error kind as its status with <c>{ message }</c>.</summary>
 public class ServiceResultTests

@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace ASync.Tests;
+namespace ASync.Tests.Server;
 
 /// <summary><see cref="ScheduledService"/>: runs on its schedule, survives a failed pass, and does nothing when turned off.</summary>
 public class ScheduledServiceTests
