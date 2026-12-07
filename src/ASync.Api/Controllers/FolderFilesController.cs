@@ -30,7 +30,7 @@ public abstract class FolderFilesController(IFolderRepository folders, ILogger l
     protected async Task<IActionResult> WithFolderAsync(int id, int userId, Func<Folder, Task<IActionResult>> action, CancellationToken ct)
     {
         var folder = await folders.GetAsync(id);
-        if (folder is null || folder.UserId != userId) return NotFound(new { message = "No such folder." });
+        if (folder is null || folder.UserId != userId) return ServiceResult.NotFound("folder");
         if (CannotBrowse(folder) is { } refusal) return StatusCode(refusal.Status, new { message = refusal.Message });
         try
         {

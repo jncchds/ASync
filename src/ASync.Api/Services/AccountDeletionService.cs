@@ -44,7 +44,7 @@ public class AccountDeletionService(
     public async Task<ServiceResult<UserDeletedDto>> DeleteAsync(int actorId, int userId, bool purge, string? confirm)
     {
         var user = await users.GetByIdAsync(userId);
-        if (user is null) return ServiceResult<UserDeletedDto>.Fail(NotFound);
+        if (user is null) return ServiceResult<UserDeletedDto>.Fail("No such user.", ErrorKind.NotFound);
         if (AccountRules.CanDelete(actorId, user, await users.CountAdminsAsync()) is { } refused) return ServiceResult<UserDeletedDto>.Fail(refused);
         if (purge && confirm?.Trim() != user.Username)
             return ServiceResult<UserDeletedDto>.Fail("Type the username to confirm that their stored data should be deleted too.");
@@ -80,6 +80,4 @@ public class AccountDeletionService(
             user.Id, user.Username, actorId, active.Count, owned.Count, jobs.Count);
         return ServiceResult<UserDeletedDto>.Ok(new UserDeletedDto(jobs.Select(PurgeService.ToDto).ToList()));
     }
-
-    public const string NotFound = "not-found";
 }

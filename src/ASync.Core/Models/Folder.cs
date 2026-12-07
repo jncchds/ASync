@@ -6,7 +6,7 @@ namespace ASync.Core.Models;
 /// A synced folder. Its data lives at <see cref="RootPath"/> on <see cref="StorageBackend"/> (in the owner's area
 /// when the back-end is shared): the plain layout for Mirror/TwoWay, the repository layout for Backup.
 /// </summary>
-public class Folder
+public class Folder : IUserOwned
 {
     public int Id { get; set; }
     public int UserId { get; set; }

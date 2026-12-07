@@ -89,7 +89,7 @@ public sealed class DeviceBrowseService(IDeviceRepository devices, DeviceConnect
     public async Task<BrowseOutcome> BrowseAsync(int userId, Guid deviceId, BrowseRequest request, CancellationToken ct)
     {
         var device = await devices.GetAsync(deviceId);
-        if (device is null || device.UserId != userId) return new BrowseOutcome(StatusCodes.Status404NotFound, Message: "Device not found.");
+        if (device is null || device.UserId != userId) return new BrowseOutcome(StatusCodes.Status404NotFound, Message: "No such device.");
         var availability = Availability(device);
         if (availability == BrowseAvailability.Wakeable)
         {

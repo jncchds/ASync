@@ -404,7 +404,7 @@ public class FolderService(
     public async Task<ServiceResult<Folder>> UpdateAsync(Folder folder, SaveFolderRequest req)
     {
         if (req.ExpectedRevision is long expected && expected != folder.Revision)
-            return ServiceResult<Folder>.Fail(Conflict);
+            return ServiceResult<Folder>.Fail(Conflict, ErrorKind.Conflict);
         if (req.Mode != folder.Mode || req.Encryption != folder.Encryption || req.Kind != folder.Kind
             || req.StorageBackendId != folder.StorageBackendId || StoragePath.Normalize(req.RootPath ?? "") != folder.RootPath)
             return ServiceResult<Folder>.Fail("Mode, encryption, kind, storage and directory cannot change. Create a new folder instead.");
@@ -416,7 +416,7 @@ public class FolderService(
         return ServiceResult<Folder>.Ok(folder);
     }
 
-    public const string Conflict = "Someone changed this folder in the meantime. Reload it and apply your change again.";
+    private const string Conflict = "Someone changed this folder in the meantime. Reload it and apply your change again.";
 
     /// <summary>Deletes the folder; with <paramref name="purge"/>, the job that removes its stored data is saved with it.</summary>
     public async Task DeleteAsync(Folder folder, PurgeJob? purge = null)
@@ -468,7 +468,7 @@ public class FolderService(
 
     public async Task<ServiceResult<Folder>> AttachDeviceAsync(Folder folder, AttachDeviceRequest req)
     {
-        if (req.ExpectedRevision is long expected && expected != folder.Revision) return ServiceResult<Folder>.Fail(Conflict);
+        if (req.ExpectedRevision is long expected && expected != folder.Revision) return ServiceResult<Folder>.Fail(Conflict, ErrorKind.Conflict);
         var device = await devices.GetAsync(req.DeviceId);
         if (device is null || device.UserId != folder.UserId) return ServiceResult<Folder>.Fail("Choose one of your devices.");
         if (device.RevokedAt is not null)
@@ -504,7 +504,7 @@ public class FolderService(
     public async Task<ServiceResult<Folder>> UpdateMembershipAsync(FolderDevice membership, UpdateDeviceFolderRequest req)
     {
         var folder = membership.Folder!;
-        if (req.ExpectedRevision is long expected && expected != folder.Revision) return ServiceResult<Folder>.Fail(Conflict);
+        if (req.ExpectedRevision is long expected && expected != folder.Revision) return ServiceResult<Folder>.Fail(Conflict, ErrorKind.Conflict);
         var path = req.LocalPath?.Trim() ?? membership.LocalPath;
         var direction = req.Direction ?? membership.Direction;
         if (ValidateMembership(folder.Kind, folder.Mode, path, direction) is { } invalid) return ServiceResult<Folder>.Fail(invalid);
@@ -543,7 +543,7 @@ public class FolderService(
         : !device.MayAddFolders ? DeviceMayNotAddFolders
         : null;
 
-    public const string AlreadyMember = "This device already syncs this folder.";
+    private const string AlreadyMember = "This device already syncs this folder.";
 
     /// <summary>
     /// The device joins one of its owner's folders: <see cref="AttachDeviceAsync"/> for itself only, refusing a folder it is
@@ -552,7 +552,7 @@ public class FolderService(
     public Task<ServiceResult<Folder>> JoinAsync(Folder folder, Device device, DeviceJoinFolderRequest req)
     {
         if (folder.UserId != device.UserId) return Task.FromResult(ServiceResult<Folder>.Fail("Choose one of your folders."));
-        if (folder.Devices.Any(d => d.DeviceId == device.Id)) return Task.FromResult(ServiceResult<Folder>.Fail(AlreadyMember));
+        if (folder.Devices.Any(d => d.DeviceId == device.Id)) return Task.FromResult(ServiceResult<Folder>.Fail(AlreadyMember, ErrorKind.Conflict));
         return AttachDeviceAsync(folder, new AttachDeviceRequest(device.Id, req.LocalPath ?? "", req.Direction, ExpectedRevision: req.ExpectedRevision,
             Media: req.Media, Collections: req.Collections, Excludes: req.Excludes));
     }

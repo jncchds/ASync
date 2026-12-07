@@ -31,7 +31,7 @@ public class DeviceAuthController : ControllerBase
     public async Task<ActionResult<EnrolledDto>> Enroll([FromBody] EnrollRequest req)
     {
         var result = await _provisioning.EnrollAsync(req);
-        return result.Success ? result.Value! : BadRequest(new { message = result.Error });
+        return result.ToActionResult();
     }
 
     /// <summary>Starts the device-code flow for a device that cannot scan a QR code (CLI agents, servers).</summary>
@@ -39,7 +39,7 @@ public class DeviceAuthController : ControllerBase
     public async Task<ActionResult<DeviceCodeDto>> StartDeviceCode([FromBody] DeviceCodeRequest req)
     {
         var result = await _provisioning.StartDeviceCodeAsync(req, _publicUrl.For(Request));
-        return result.Success ? result.Value! : BadRequest(new { message = result.Error });
+        return result.ToActionResult();
     }
 
     [HttpPost("device-code/poll")]

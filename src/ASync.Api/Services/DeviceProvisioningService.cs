@@ -288,10 +288,3 @@ public class DeviceProvisioningService(
         return string.IsNullOrEmpty(t) ? null : t.Length > 100 ? t[..100] : t;
     }
 }
-
-/// <summary>A service outcome: a value, or a message for the caller (shown to the user).</summary>
-public record ServiceResult<T>(bool Success, T? Value, string? Error)
-{
-    public static ServiceResult<T> Ok(T value) => new(true, value, null);
-    public static ServiceResult<T> Fail(string error) => new(false, default, error);
-}

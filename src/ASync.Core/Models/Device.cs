@@ -7,7 +7,7 @@ namespace ASync.Core.Models;
 /// <see cref="PublicKey"/>; the server never sees the private key. Revoking stops it getting new access tokens and
 /// rejects the ones it holds.
 /// </summary>
-public class Device
+public class Device : IUserOwned
 {
     public Guid Id { get; set; }
     public int UserId { get; set; }
@@ -71,7 +71,7 @@ public class Device
 /// Single-use unless <see cref="Reusable"/> (for provisioning several CLI agents with one environment variable).
 /// Only the code's hash is stored.
 /// </summary>
-public class EnrollmentToken
+public class EnrollmentToken : IUserOwned
 {
     public int Id { get; set; }
     public int UserId { get; set; }

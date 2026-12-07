@@ -318,7 +318,7 @@ public class RecoveryKeyTests : IDisposable
         var bob = server.Users.Add("bob");
         var (folder, _) = (await server.CreateAsync("docs")).Value!;
 
-        Assert.IsType<NotFoundResult>((await Controller(server, bob.Id).IssueRecoveryKey(folder.Id, new IssueRecoveryKeyRequest(Confirm: true), default)).Result);
+        Assert.Equal(404, Assert.IsType<ObjectResult>((await Controller(server, bob.Id).IssueRecoveryKey(folder.Id, new IssueRecoveryKeyRequest(Confirm: true), default)).Result).StatusCode);
         var noPassword = await Controller(server, Alice).IssueRecoveryKey(folder.Id, new IssueRecoveryKeyRequest(Confirm: true), default);
         Assert.Contains("password", Message(noPassword.Result));
         var wrong = await Controller(server, Alice).IssueRecoveryKey(folder.Id, new IssueRecoveryKeyRequest("nope"), default);

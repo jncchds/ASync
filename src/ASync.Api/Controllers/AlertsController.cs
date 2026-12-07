@@ -32,7 +32,7 @@ public class AlertsController : ControllerBase
     public async Task<ActionResult<AlertSettingsDto>> SaveSettings([FromBody] SaveAlertSettingsRequest req)
     {
         var result = await _service.SaveSettingsAsync(User.UserId(), req);
-        return result.Success ? _service.ToDto(result.Value) : BadRequest(new { message = result.Error });
+        return result.ToActionResult(v => Ok(_service.ToDto(v)));
     }
 
     /// <summary>Open incidents, plus those resolved in the last <paramref name="days"/> days (default 7), newest first.</summary>
@@ -49,23 +49,21 @@ public class AlertsController : ControllerBase
     public async Task<ActionResult<AlertChannelDto>> Create([FromBody] SaveAlertChannelRequest req)
     {
         var result = await _service.CreateChannelAsync(User.UserId(), req);
-        return result.Success ? _service.ToDto(result.Value!) : BadRequest(new { message = result.Error });
+        return result.ToActionResult(v => Ok(_service.ToDto(v)));
     }
 
     [HttpPut("channels/{id:int}")]
     public async Task<ActionResult<AlertChannelDto>> Update(int id, [FromBody] SaveAlertChannelRequest req)
     {
-        var channel = await _alerts.GetChannelAsync(id);
-        if (channel is null || channel.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _alerts.GetChannelAsync(id)) is not { } channel) return ServiceResult.NotFound("alert channel");
         var result = await _service.UpdateChannelAsync(channel, req);
-        return result.Success ? _service.ToDto(result.Value!) : BadRequest(new { message = result.Error });
+        return result.ToActionResult(v => Ok(_service.ToDto(v)));
     }
 
     [HttpDelete("channels/{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var channel = await _alerts.GetChannelAsync(id);
-        if (channel is null || channel.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _alerts.GetChannelAsync(id)) is not { } channel) return ServiceResult.NotFound("alert channel");
         await _service.DeleteChannelAsync(channel);
         return NoContent();
     }
@@ -77,22 +75,21 @@ public class AlertsController : ControllerBase
         Core.Models.AlertChannel? existing = null;
         if (req.ChannelId is int id)
         {
-            existing = await _alerts.GetChannelAsync(id);
-            if (existing is null || existing.UserId != User.UserId()) return NotFound();
+            existing = User.Owned(await _alerts.GetChannelAsync(id));
+            if (existing is null) return ServiceResult.NotFound("alert channel");
             if (existing.Type != req.Settings?.Type) return BadRequest(new { message = "The settings are for a different type of channel." });
         }
         if (req.Settings is null) return BadRequest(new { message = "Settings are required." });
         var result = await _service.TestAsync(User.UserId(), req.Settings, existing, ct);
-        return result.Success ? result.Value! : BadRequest(new { message = result.Error });
+        return result.ToActionResult();
     }
 
     /// <summary>Sends a test message to a saved channel and records the outcome on it.</summary>
     [HttpPost("channels/{id:int}/test")]
     public async Task<ActionResult<AlertTestResultDto>> TestSaved(int id, CancellationToken ct)
     {
-        var channel = await _alerts.GetChannelAsync(id);
-        if (channel is null || channel.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _alerts.GetChannelAsync(id)) is not { } channel) return ServiceResult.NotFound("alert channel");
         var result = await _service.TestAsync(User.UserId(), _service.Settings(channel), channel, ct);
-        return result.Success ? result.Value! : BadRequest(new { message = result.Error });
+        return result.ToActionResult();
     }
 }

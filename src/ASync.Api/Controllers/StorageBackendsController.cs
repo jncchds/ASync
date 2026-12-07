@@ -56,7 +56,7 @@ public class StorageBackendsController : ControllerBase
     public async Task<ActionResult<StorageBackendDto>> Create([FromBody] SaveStorageBackendRequest req)
     {
         var result = await _service.CreateAsync(User.UserId(), IsAdmin, req);
-        return result.Success ? _service.ToDto(result.Value!, User.UserId(), IsAdmin) : BadRequest(new { message = result.Error });
+        return result.ToActionResult(v => Ok(_service.ToDto(v, User.UserId(), IsAdmin)));
     }
 
     [HttpPut("{id:int}")]
@@ -66,7 +66,7 @@ public class StorageBackendsController : ControllerBase
         if (backend is null || !StorageBackendService.CanUse(backend, User.UserId())) return NotFound();
         if (!StorageBackendService.CanEdit(backend, User.UserId(), IsAdmin)) return Forbid();
         var result = await _service.UpdateAsync(backend, IsAdmin, req);
-        return result.Success ? _service.ToDto(result.Value!, User.UserId(), IsAdmin) : BadRequest(new { message = result.Error });
+        return result.ToActionResult(v => Ok(_service.ToDto(v, User.UserId(), IsAdmin)));
     }
 
     /// <summary>Removes the back-end's configuration. The data stored on it is left untouched.</summary>
@@ -95,7 +95,7 @@ public class StorageBackendsController : ControllerBase
             if (existing.Type != req.Settings.Type) return BadRequest(new { message = "The settings are for a different type of back-end." });
         }
         var result = await _service.TestAsync(req.Settings, existing, IsAdmin, ct);
-        return result.Success ? result.Value! : BadRequest(new { message = result.Error });
+        return result.ToActionResult();
     }
 
     [HttpPost("{id:int}/test")]

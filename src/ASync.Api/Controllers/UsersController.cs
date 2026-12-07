@@ -97,8 +97,7 @@ public class UsersController : ControllerBase
         [FromServices] AccountDeletionService deletion)
     {
         var result = await deletion.DeleteAsync(User.UserId(), id, purge, confirm);
-        if (result.Success) return result.Value!;
-        return result.Error == AccountDeletionService.NotFound ? NotFound() : BadRequest(new { message = result.Error });
+        return result.ToActionResult();
     }
 
     internal static string? ValidateCredentials(string? username, string? password)

@@ -53,7 +53,7 @@ public class FoldersController : ControllerBase
     public async Task<ActionResult<FolderDto>> Create([FromBody] SaveFolderRequest req, CancellationToken ct)
     {
         var result = await _service.CreateAsync(User.UserId(), req, ct);
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        if (!result.Success) return result.ToActionResult();
         var (folder, recoveryKey) = result.Value!;
         if (recoveryKey is not null) Response.Headers.CacheControl = "no-store";
         return FolderService.ToDto(folder) with { RecoveryKey = recoveryKey };
@@ -68,8 +68,7 @@ public class FoldersController : ControllerBase
     [EnableRateLimiting(RateLimits.Auth)]
     public async Task<ActionResult<RecoveryKeyDto>> IssueRecoveryKey(int id, [FromBody] IssueRecoveryKeyRequest req, CancellationToken ct)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         var user = await _users.GetByIdAsync(folder.UserId);
         if (user is null) return NotFound();
         if (user.PasswordHash is not null)
@@ -84,7 +83,7 @@ public class FoldersController : ControllerBase
         }
 
         var result = await _service.IssueRecoveryKeyAsync(folder, ct);
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        if (!result.Success) return result.ToActionResult();
         Response.Headers.CacheControl = "no-store";
         return result.Value!;
     }
@@ -92,8 +91,7 @@ public class FoldersController : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<ActionResult<FolderDto>> Update(int id, [FromBody] SaveFolderRequest req)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         var result = await _service.UpdateAsync(folder, req);
         return Outcome(result);
     }
@@ -108,8 +106,7 @@ public class FoldersController : ControllerBase
     public async Task<IActionResult> Delete(int id, [FromQuery] bool purge, [FromQuery] string? confirm,
         [FromServices] PurgeService purges, [FromServices] PurgeSignal signal, CancellationToken ct)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         if (!purge)
         {
             await _service.DeleteAsync(folder);
@@ -141,16 +138,14 @@ public class FoldersController : ControllerBase
     [HttpPut("{id:int}/devices")]
     public async Task<ActionResult<FolderDto>> AttachDevice(int id, [FromBody] AttachDeviceRequest req)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         return Outcome(await _service.AttachDeviceAsync(folder, req));
     }
 
     [HttpDelete("{id:int}/devices/{deviceId:guid}")]
     public async Task<ActionResult<FolderDto>> DetachDevice(int id, Guid deviceId)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         return Outcome(await _service.DetachDeviceAsync(folder, deviceId));
     }
 
@@ -163,8 +158,7 @@ public class FoldersController : ControllerBase
     public async Task<IActionResult> SyncNow(int id, Guid deviceId, [FromServices] DeviceConnections connections,
         [FromServices] ISyncNotifier notifier, [FromServices] Services.Push.PushService push)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         var membership = folder.Devices.FirstOrDefault(d => d.DeviceId == deviceId);
         if (membership?.Device is not { } device) return NotFound(new { message = "That device is not part of this folder." });
         if (device.RevokedAt is not null) return Conflict(new { message = $"\"{device.Name}\" was removed from your account." });
@@ -185,7 +179,5 @@ public class FoldersController : ControllerBase
     }
 
     private ActionResult<FolderDto> Outcome(ServiceResult<Core.Models.Folder> result) =>
-        result.Success ? FolderService.ToDto(result.Value!)
-        : result.Error == FolderService.Conflict ? Conflict(new { message = result.Error })
-        : BadRequest(new { message = result.Error });
+        result.ToActionResult(f => Ok(FolderService.ToDto(f)));
 }

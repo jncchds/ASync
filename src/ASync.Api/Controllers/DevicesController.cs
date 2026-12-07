@@ -64,7 +64,7 @@ public class DevicesController : ControllerBase
     public async Task<ActionResult<BrowseListing>> BrowseMkdir(Guid id, [FromBody] BrowseMkdirRequest req)
     {
         // Ownership first: someone else's device is not found, whatever the request says.
-        if (await _devices.GetAsync(id) is not { } device || device.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         if (string.IsNullOrWhiteSpace(req.Path)) return BadRequest(new { message = "Open a folder first." });
         if (string.IsNullOrWhiteSpace(req.Name)) return BadRequest(new { message = "Type a name for the new folder." });
         return Answer(await _browse.BrowseAsync(User.UserId(), id, new BrowseRequest(req.Path, NewFolder: req.Name), HttpContext.RequestAborted));
@@ -77,7 +77,7 @@ public class DevicesController : ControllerBase
     [HttpGet("{id:guid}/albums")]
     [EnableRateLimiting(RateLimits.Browse)]
     public async Task<ActionResult<DeviceAlbumsDto>> Albums(Guid id, [FromServices] DeviceListService lists) =>
-        await lists.AlbumsAsync(User.UserId(), id, HttpContext.RequestAborted) is { } albums ? albums : NotFound(new { message = "Device not found." });
+        await lists.AlbumsAsync(User.UserId(), id, HttpContext.RequestAborted) is { } albums ? albums : ServiceResult.NotFound("device");
 
     /// <summary>
     /// The device's contact accounts or calendars with counts (a Contacts or Calendars folder's selection): live like the
@@ -88,9 +88,9 @@ public class DevicesController : ControllerBase
     public async Task<ActionResult<DeviceCollectionsDto>> Collections(Guid id, [FromQuery] FolderKind kind, [FromServices] DeviceListService lists)
     {
         // Ownership first: someone else's device is not found, whatever the request says.
-        if (await _devices.GetAsync(id) is not { } device || device.UserId != User.UserId()) return NotFound(new { message = "Device not found." });
+        if (User.Owned(await _devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         if (kind is not (FolderKind.Contacts or FolderKind.Calendars)) return BadRequest(new { message = "kind is Contacts or Calendars." });
-        return await lists.CollectionsAsync(User.UserId(), id, kind, HttpContext.RequestAborted) is { } list ? list : NotFound(new { message = "Device not found." });
+        return await lists.CollectionsAsync(User.UserId(), id, kind, HttpContext.RequestAborted) is { } list ? list : ServiceResult.NotFound("device");
     }
 
     private ActionResult<BrowseListing> Answer(BrowseOutcome outcome) =>
@@ -101,8 +101,7 @@ public class DevicesController : ControllerBase
     public async Task<ActionResult<DeviceDto>> Update(Guid id, [FromBody] UpdateDeviceRequest req, [FromServices] ISyncNotifier notifier)
     {
         // Someone else's device is not found, whatever the request says.
-        var device = await _devices.GetAsync(id);
-        if (device is null || device.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         if (req.Name is not null)
         {
             var name = req.Name.Trim();
@@ -125,8 +124,7 @@ public class DevicesController : ControllerBase
     [HttpPost("{id:guid}/push/test")]
     public async Task<ActionResult<DeviceDto>> TestPush(Guid id)
     {
-        var device = await _devices.GetAsync(id);
-        if (device is null || device.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         var outcome = await _push.WakeAsync(id, PushWake.Test, force: true, HttpContext.RequestAborted);
         if (!outcome.Sent || !outcome.Ok) return BadRequest(new { message = outcome.Message });
         return Dto((await _devices.GetAsync(id))!);
@@ -139,8 +137,7 @@ public class DevicesController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Revoke(Guid id, [FromServices] DeviceConnections connections, [FromServices] ISyncNotifier notifier)
     {
-        var device = await _devices.GetAsync(id);
-        if (device is null || device.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         device.RevokedAt ??= DateTime.UtcNow;
         await _devices.UpdateAsync(device);
         // Its live-updates connection outlives the token check. Tell the agent first: an aborted connection is not
@@ -159,9 +156,9 @@ public class DevicesController : ControllerBase
     public async Task<ActionResult<DeviceDto>> Reclaim(Guid id, [FromBody] ReclaimDeviceRequest req, [FromServices] DeviceConnections connections,
         [FromServices] ISyncNotifier notifier)
     {
-        if (await _devices.GetAsync(id) is not { } mine || mine.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _devices.GetAsync(id)) is not { } mine) return ServiceResult.NotFound("device");
         var result = await _provisioning.ReclaimAsync(User.UserId(), id, req.DeviceId);
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        if (!result.Success) return result.ToActionResult();
         var (reclaimed, reinstall) = result.Value;
         await notifier.ToDevicesAsync([reinstall.Id, reclaimed.Id], SyncEvents.DeviceRevoked);
         connections.Abort(reinstall.Id);
@@ -186,8 +183,7 @@ public class DevicesController : ControllerBase
     [HttpDelete("enrollments/{id:int}")]
     public async Task<IActionResult> RevokeEnrollment(int id)
     {
-        var token = await _devices.GetEnrollmentAsync(id);
-        if (token is null || token.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await _devices.GetEnrollmentAsync(id)) is not { } token) return ServiceResult.NotFound("enrollment code");
         token.RevokedAt ??= DateTime.UtcNow;
         await _devices.UpdateEnrollmentAsync(token);
         return NoContent();
@@ -205,7 +201,7 @@ public class DevicesController : ControllerBase
     public async Task<IActionResult> Decide([FromBody] ApproveDeviceCodeRequest req)
     {
         var result = await _provisioning.DecideDeviceCodeAsync(User.UserId(), req);
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        if (!result.Success) return result.ToActionResult();
         return result.Value is { } device ? Ok(device) : NoContent();
     }
 }

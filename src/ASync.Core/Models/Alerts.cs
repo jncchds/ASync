@@ -36,7 +36,7 @@ public class AlertIncident
 }
 
 /// <summary>Where a person's alerts go. The settings, secrets included, are protected with Data Protection like storage settings.</summary>
-public class AlertChannel
+public class AlertChannel : IUserOwned
 {
     public int Id { get; set; }
     public int UserId { get; set; }

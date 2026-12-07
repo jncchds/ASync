@@ -74,7 +74,7 @@ public class SyncController : ControllerBase
         if (FolderService.DeviceMayAddFolders(device) is { } refused) return StatusCode(StatusCodes.Status403Forbidden, new { message = refused });
         if (req.Folder is null) return BadRequest(new { message = "Describe the folder to create." });
         var result = await _service.CreateAsync(device!.UserId, req.Folder, ct, new FolderService.FirstDevice(device, req.LocalPath ?? "", req.Direction, req.Media, req.Collections, req.Excludes));
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        if (!result.Success) return result.ToActionResult();
         var (folder, recoveryKey) = result.Value!;
         if (recoveryKey is not null) Response.Headers.CacheControl = "no-store";
         return new DeviceFolderCreatedDto(FolderService.ToDeviceDto(folder, folder.Devices.Single(d => d.DeviceId == device.Id)), recoveryKey);
@@ -89,10 +89,7 @@ public class SyncController : ControllerBase
         var folder = await _folders.GetAsync(id);
         if (folder is null || folder.UserId != device!.UserId) return NotFound(new { message = "There is no such folder in this account." });
         var result = await _service.JoinAsync(folder, device, req);
-        if (!result.Success)
-            return result.Error is FolderService.Conflict or FolderService.AlreadyMember
-                ? Conflict(new { message = result.Error })
-                : BadRequest(new { message = result.Error });
+        if (!result.Success) return result.ToActionResult();
         return FolderService.ToDeviceDto(folder, folder.Devices.Single(d => d.DeviceId == device.Id));
     }
 
@@ -108,7 +105,7 @@ public class SyncController : ControllerBase
         if (await MembershipAsync(id) is null) return NotFound(new { message = "This device is not part of that folder." });
         var folder = await _folders.GetAsync(id);
         var result = await _service.DetachDeviceAsync(folder!, DeviceId);
-        return result.Success ? NoContent() : BadRequest(new { message = result.Error });
+        return result.ToActionResult(_ => NoContent());
     }
 
     [HttpPatch("{id:int}")]
@@ -116,8 +113,7 @@ public class SyncController : ControllerBase
     {
         if (await MembershipAsync(id) is not { } m) return NotFound();
         var result = await _service.UpdateMembershipAsync(m, req);
-        if (!result.Success)
-            return result.Error == FolderService.Conflict ? Conflict(new { message = result.Error }) : BadRequest(new { message = result.Error });
+        if (!result.Success) return result.ToActionResult();
         return FolderService.ToDeviceDto(m.Folder!, m);
     }
 
@@ -209,7 +205,7 @@ public class SyncController : ControllerBase
         if (await MembershipAsync(id) is not { } m) return NotFound();
         var device = await _devices.GetAsync(DeviceId);
         var result = await _service.ReportMaintenanceAsync(m, report, device?.Name ?? "a device");
-        return result.Success ? NoContent() : BadRequest(new { message = result.Error });
+        return result.ToActionResult(_ => NoContent());
     }
 
     /// <summary>A device created this end-to-end folder's repository.</summary>
