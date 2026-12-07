@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Devices</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-active="devices" data-alerts="2">
+<div id="page">
+  <div class="header">
+    <h1>Devices</h1>
+    <button>Add device</button>
+  </div>
+
+  <div class="table-wrap">
+    <table class="stack">
+      <thead><tr><th>Name</th><th>Platform</th><th>Last seen</th><th></th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="title-cell"><span>Alice's laptop<span class="hint row-sub">added 3 Oct 2026</span></span></td>
+          <td data-label="Platform"><span class="pill">Linux</span></td>
+          <td data-label="Last seen" class="nowrap"><span>2 minutes ago <span class="pill pill-success">Online</span></span></td>
+          <td class="actions-cell"><div class="row-actions"><button class="secondary small">Rename</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+        </tr>
+        <tr>
+          <td class="title-cell"><span>Pixel 8<span class="hint row-sub">added 12 Nov 2026</span></span></td>
+          <td data-label="Platform"><span class="pill">Android</span></td>
+          <td data-label="Last seen" class="nowrap"><span>1 hour ago <span class="pill" title="Offline for now: it wakes through UnifiedPush when needed.">Asleep</span></span></td>
+          <td class="actions-cell"><div class="row-actions"><button class="secondary small">Rename</button>
+            <span class="more"><button class="secondary small active" title="More" aria-expanded="true">⋯</button>
+              <div class="menu">
+                <button>Details…</button>
+                <button>Send wake-up</button>
+                <button>Reclaim…</button>
+                <hr>
+                <button class="danger-item">Remove…</button>
+              </div>
+            </span>
+          </div></td>
+        </tr>
+        <tr>
+          <td class="title-cell"><span>Home server<span class="hint row-sub">added 1 Sep 2026</span></span></td>
+          <td data-label="Platform"><span class="pill">Linux</span></td>
+          <td data-label="Last seen" class="nowrap"><span>just now <span class="pill pill-success">Online</span></span></td>
+          <td class="actions-cell"><div class="row-actions"><button class="secondary small">Rename</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+        </tr>
+        <tr>
+          <td class="title-cell"><span>Studio workstation<span class="hint row-sub">added 20 Sep 2026</span></span></td>
+          <td data-label="Platform"><span class="pill">Windows</span></td>
+          <td data-label="Last seen" class="nowrap"><span>4 days ago</span></td>
+          <td class="actions-cell"><div class="row-actions"><button class="secondary small">Rename</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <details class="section">
+    <summary class="muted">Removed devices (2)</summary>
+  </details>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>

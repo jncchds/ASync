@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: storage form</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-stage>
+<div class="mock-stage">
+  <div class="mock-note">Add storage (and Edit, and Alerts' Add channel, which share this form): a dialog. Test sits in the footer, at the left.</div>
+  <form class="dialog wide">
+    <h2>Add storage</h2>
+    <div class="type-picker compact">
+      <button type="button" class="choice selected"><strong>S3</strong><span class="muted">AWS, Backblaze, MinIO, Garage…</span></button>
+      <button type="button" class="choice"><strong>WebDAV</strong><span class="muted">Nextcloud, ownCloud…</span></button>
+      <button type="button" class="choice"><strong>SFTP</strong><span class="muted">Any SSH server</span></button>
+      <button type="button" class="choice"><strong>SMB</strong><span class="muted">Windows or NAS share</span></button>
+      <button type="button" class="choice"><strong>Server disk</strong><span class="muted">A folder on this server</span></button>
+    </div>
+    <label>Name<input value="Backblaze B2"></label>
+    <div class="form-row">
+      <label>Endpoint<input value="https://s3.eu-central-003.backblazeb2.com"></label>
+      <label>Bucket<input value="alice-async"></label>
+      <label>Region<input value="eu-central-003"></label>
+      <label>Access key<input value="0035c1f8a9e2d4b0000000002"></label>
+      <label>Secret key<input type="password" value="secretsecret"></label>
+      <label>Prefix<input placeholder="optional"></label>
+    </div>
+    <label class="checkbox"><input type="checkbox"> Shared: every user can keep folders here</label>
+    <p class="success-msg">Connection works (84 ms).</p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary left">Test connection</button>
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit">Add storage</button>
+    </div>
+  </form>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>
