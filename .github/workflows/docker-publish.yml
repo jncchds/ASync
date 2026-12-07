@@ -287,7 +287,8 @@ jobs:
 
   # The Android app (src/ASync.App.Android, not in ASync.slnx: it needs the android workload): one sideloadable APK for
   # arm64 phones and x86_64 emulators, plus an AAB. Signed with the release keystore when its secrets exist
-  # (ANDROID_KEYSTORE: the .jks in base64, ANDROID_KEY_ALIAS, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD), otherwise with
+  # (ANDROID_KEYSTORE: the .jks in base64, ANDROID_KEY_ALIAS, ANDROID_STORE_PASSWORD, and ANDROID_KEY_PASSWORD only when it
+  # differs: a PKCS12 keystore, keytool's default, has one password for both), otherwise with
   # the runner's throw-away debug keystore (such an APK cannot update one signed differently).
   android:
     needs: [test, e2e, agent-desktop]
@@ -336,7 +337,7 @@ jobs:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_STORE_PASSWORD }}
         run: |
           echo "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.keystore"
           {

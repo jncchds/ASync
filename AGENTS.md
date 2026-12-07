@@ -3702,7 +3702,8 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
 - **Android** (job `android`, `ubuntu-24.04`, pull requests, tags and manual runs): .NET 10 with the `android` workload,
   Temurin 17, the SDK parts from the project's `InstallAndroidDependencies`, then `scripts/package-android.sh --aab`;
   uploads `packages-android` (the APK and AAB). The release keystore comes from the secrets `ANDROID_KEYSTORE` (base64),
-  `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD` when they exist (`HAS_ANDROID_KEYSTORE`); without
+  `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD` (optional: defaults to the store password, as in a
+  PKCS12 keystore) when they exist (`HAS_ANDROID_KEYSTORE`); without
   them the APK is signed with the runner's debug keystore, so each build has another signature and cannot update an
   installed one. `release` waits for it and attaches the APK and AAB (no Velopack feed: the loop skips them). The emulator
   smoke test is not in CI (no KVM on the standard runners); it is run by hand.

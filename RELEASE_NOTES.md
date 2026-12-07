@@ -4,6 +4,9 @@
 
 - ci(ios): the photos smoke test also accepts "No changes since snapshot …" after a photo leaves the album (the change
   observer may have made that snapshot by itself already); it was the only failing check, so tags got no iOS .ipa since v0.1.6.
+- ci(android): **the APK is signed with a permanent release key** (CI secrets) instead of the runner's throw-away debug
+  key, so a new version installs over the old one. Phones with an earlier APK need one last uninstall (and the device
+  enrolled again); after that, updates install normally. `ANDROID_KEY_PASSWORD` defaults to the store password.
 
 ## v0.1.8 — 2026-12-07
 
