@@ -13,6 +13,9 @@ public enum KeyKind
     /// <summary>A random key the server keeps (Data Protection). Transport-encrypted folders: the storage provider
     /// sees ciphertext, the server can still browse and restore.</summary>
     Server,
+    /// <summary>Wrapped by a fixed, published all-zero key: an unencrypted open-layout folder, whose history anyone with
+    /// the storage may read (as they may read its files).</summary>
+    Open,
 }
 
 /// <summary>
@@ -37,6 +40,11 @@ public sealed record KeyFile(KeyKind Kind, int Iterations, string Salt, string W
     public static KeyFile ForServerKey(RepositoryKeys keys, byte[] serverKey) =>
         Wrap(keys, KeyKind.Server, serverKey, [], 0);
 
+    /// <summary>The wrapping key of <see cref="KeyKind.Open"/> key files: all zeros, so no secret is needed.</summary>
+    public static readonly byte[] OpenWrappingKey = new byte[RepositoryKeys.KeySize];
+
+    public static KeyFile ForOpen(RepositoryKeys keys) => Wrap(keys, KeyKind.Open, OpenWrappingKey, [], 0);
+
     /// <summary>Null when the secret is wrong.</summary>
     public RepositoryKeys? TryOpen(string passphraseOrRecoveryKey)
     {
@@ -46,6 +54,7 @@ public sealed record KeyFile(KeyKind Kind, int Iterations, string Salt, string W
             {
                 KeyKind.Passphrase => Derive(passphraseOrRecoveryKey, Convert.FromBase64String(Salt), Iterations),
                 KeyKind.Recovery => RecoveryKey.Parse(passphraseOrRecoveryKey),
+                KeyKind.Open => OpenWrappingKey,
                 _ => throw new InvalidOperationException("Open server key files with TryOpen(byte[])."),
             };
             return TryOpen(wrappingKey);

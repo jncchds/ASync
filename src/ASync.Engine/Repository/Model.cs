@@ -7,7 +7,11 @@ namespace ASync.Engine.Repository;
 /// <summary><c>config</c>: the only plaintext object besides key files. Identifies the format and the chunker parameters.</summary>
 public sealed record RepositoryConfig(int Version, string Id, ChunkerParameters Chunker, DateTimeOffset Created)
 {
-    public const int CurrentVersion = 1;
+    /// <summary>
+    /// 1: the repository layout. 2 (open-layout history stores, <c>docs/design/open-layout.md</c>): adds <c>pending/</c>,
+    /// <c>contents/</c> and file nodes that refer to content by <see cref="TreeNode.Hash"/>. Version 1 is still read.
+    /// </summary>
+    public const int CurrentVersion = 2;
 }
 
 public enum BlobType { Data, Tree }
@@ -41,6 +45,11 @@ public sealed record TreeNode
     /// <summary>Unix permission bits where the platform has them.</summary>
     public int? Mode { get; init; }
     public List<BlobId>? Content { get; init; }
+    /// <summary>
+    /// Version 2, instead of <see cref="Content"/>: the file id (HMAC-SHA256 of the content, hex). The bytes are in a
+    /// <c>contents/</c> entry, in <c>pending/</c>, or still in the live file at this path (open layout).
+    /// </summary>
+    public string? Hash { get; init; }
     public BlobId? Subtree { get; init; }
     public string? LinkTarget { get; init; }
 }
@@ -73,6 +82,12 @@ public sealed record SnapshotStats
     public List<string> Errors { get; set; } = [];
 }
 
+/// <summary>One file's content folded into packs: its file id, size and chunks.</summary>
+public sealed record ContentEntry(string Hash, long Size, List<BlobId> Blobs);
+
+/// <summary><c>contents/&lt;id&gt;</c> (version 2): file id → chunks, for files moved out of the live tree.</summary>
+public sealed record ContentsFile(List<ContentEntry> Entries);
+
 public sealed record LockFile(bool Exclusive, string Owner, DateTimeOffset Created, DateTimeOffset Refreshed);
 
 [JsonSourceGenerationOptions(
@@ -86,6 +101,7 @@ public sealed record LockFile(bool Exclusive, string Owner, DateTimeOffset Creat
 [JsonSerializable(typeof(Tree))]
 [JsonSerializable(typeof(Snapshot))]
 [JsonSerializable(typeof(LockFile))]
+[JsonSerializable(typeof(ContentsFile))]
 internal partial class EngineJson : JsonSerializerContext;
 
 /// <summary>What a repository's index lists: packs and their stored size, distinct blobs and their size before compression.</summary>

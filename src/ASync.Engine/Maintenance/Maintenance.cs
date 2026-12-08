@@ -6,10 +6,15 @@ namespace ASync.Engine.Maintenance;
 
 public sealed record PruneResult(int PacksDeleted, int PacksRepacked, int BlobsRemoved, long BytesFreed)
 {
+    /// <summary>Open layout: pending files moved into packs, and pending files deleted (nothing refers to them, or they were kept already).</summary>
+    public int Folded { get; init; }
+    public int PendingDeleted { get; init; }
+
     /// <summary>One line for people: "2 packs removed, 1 repacked, 5.2 MB freed".</summary>
-    public string Summary => PacksDeleted == 0 && PacksRepacked == 0
+    public string Summary => (PacksDeleted == 0 && PacksRepacked == 0
         ? "Nothing to remove"
-        : $"{PacksDeleted} {(PacksDeleted == 1 ? "pack" : "packs")} removed, {PacksRepacked} repacked, {ByteSize.Format(BytesFreed)} freed";
+        : $"{PacksDeleted} {(PacksDeleted == 1 ? "pack" : "packs")} removed, {PacksRepacked} repacked, {ByteSize.Format(BytesFreed)} freed")
+        + (Folded > 0 ? $", {Folded} earlier {(Folded == 1 ? "version" : "versions")} packed" : "");
 }
 
 public sealed record CheckResult(List<string> Errors, List<string> Warnings, int Snapshots, int Packs, int PacksRead)
@@ -69,7 +74,10 @@ public sealed class RepositoryMaintenance(Repository.Repository repository)
         await using var repoLock = await repository.LockAsync(exclusive: true, "prune", ct);
         var refresher = new LockRefresher(repoLock);
         await repository.LoadIndexAsync(ct);
-        var used = await UsedBlobsAsync(await repository.ListSnapshotsAsync(ct), ct, refresher: refresher);
+        var hashes = new HashSet<string>(StringComparer.Ordinal);
+        var used = await UsedBlobsAsync(await repository.ListSnapshotsAsync(ct), ct, refresher: refresher, hashes: hashes);
+        var (folded, pendingDeleted) = await FoldPendingAsync(hashes, used, refresher, ct);
+        await DropUnusedContentsAsync(hashes, ct);
 
         var indexFiles = await repository.ReadIndexFilesAsync(ct);
         var packs = indexFiles.SelectMany(f => f.File.Packs).GroupBy(p => p.Id).Select(g => g.First()).ToList();
@@ -140,7 +148,64 @@ public sealed class RepositoryMaintenance(Repository.Repository repository)
             freed += entry.Size;
         }
 
-        return new PruneResult(deletePacks.Count - repacked + orphans, repacked, blobsRemoved, freed);
+        return new PruneResult(deletePacks.Count - repacked + orphans, repacked, blobsRemoved, freed) { Folded = folded, PendingDeleted = pendingDeleted };
+    }
+
+    /// <summary>
+    /// Version 2: moves each pending file a snapshot refers to into packs (chunked and deduplicated like any backup, checked
+    /// against its file id), records it in a new <c>contents/</c> file, then deletes the pending files; pending files no
+    /// snapshot refers to are deleted. The contents file is written before any pending file goes, so a crash loses nothing.
+    /// </summary>
+    private async Task<(int Folded, int Deleted)> FoldPendingAsync(HashSet<string> hashes, HashSet<BlobId> used, LockRefresher refresher,
+        CancellationToken ct)
+    {
+        var pending = new List<StorageEntry>();
+        await foreach (var entry in repository.Backend.ListAsync("pending", recursive: true, ct)) pending.Add(entry);
+        if (pending.Count == 0) return (0, 0);
+
+        var entries = new Dictionary<string, ContentEntry>(StringComparer.Ordinal);
+        var done = new List<StorageEntry>();
+        foreach (var file in pending)
+        {
+            await refresher.RefreshIfDueAsync(ct);
+            var hash = file.Name;
+            if (!hashes.Contains(hash) || repository.FindContent(hash) is not null || entries.ContainsKey(hash))
+            {
+                done.Add(file);
+                continue;
+            }
+            var blobs = new List<BlobId>();
+            long size = 0;
+            using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, repository.Keys.IdKey);
+            await using (var raw = await repository.Backend.OpenReadAsync(file.Path, ct: ct))
+            await using (var input = repository.LiveTree?.DecodePending(raw, file.Size) ?? raw)
+                await foreach (var chunk in repository.Chunker.SplitAsync(input, ct))
+                {
+                    hmac.AppendData(chunk.Span);
+                    blobs.Add((await repository.SaveBlobAsync(BlobType.Data, chunk, ct)).Id);
+                    size += chunk.Length;
+                }
+            if (Convert.ToHexStringLower(hmac.GetHashAndReset()) != hash) continue; // damaged: kept, and check reports it
+            entries[hash] = new ContentEntry(hash, size, blobs);
+            foreach (var id in blobs) used.Add(id);
+            done.Add(file);
+        }
+        await repository.FlushAsync(ct);
+        if (entries.Count > 0) await repository.WriteContentsFileAsync(new ContentsFile([.. entries.Values]), ct);
+        foreach (var file in done) await repository.Backend.DeleteAsync(file.Path, ct);
+        return (entries.Count, done.Count - entries.Count);
+    }
+
+    /// <summary>Rewrites the <c>contents/</c> files without the entries no snapshot refers to any more (their blobs become unused).</summary>
+    private async Task DropUnusedContentsAsync(HashSet<string> hashes, CancellationToken ct)
+    {
+        var files = await repository.ReadContentsFilesAsync(ct);
+        var all = files.SelectMany(f => f.File.Entries).ToList();
+        var keep = all.Where(e => hashes.Contains(e.Hash)).GroupBy(e => e.Hash).Select(g => g.First()).ToList();
+        if (keep.Count == all.Count) return;
+        if (keep.Count > 0) await repository.WriteContentsFileAsync(new ContentsFile(keep), ct);
+        foreach (var (id, _) in files) await repository.Backend.DeleteAsync($"contents/{id}", ct);
+        await repository.LoadContentsAsync(ct);
     }
 
     /// <summary>
@@ -183,6 +248,7 @@ public sealed class RepositoryMaintenance(Repository.Repository repository)
         var used = await UsedBlobsAsync(snapshots, ct, errors, refresher);
         foreach (var id in used.Where(id => !index.ContainsKey(id)))
             errors.Add($"Blob {id.Short} is used by a snapshot but missing from the index.");
+        await CheckFileIdsAsync(snapshots, errors, ct);
 
         var stored = new Dictionary<string, long>();
         await foreach (var entry in repository.Backend.ListAsync("data", recursive: true, ct))
@@ -228,6 +294,43 @@ public sealed class RepositoryMaintenance(Repository.Repository repository)
         return new CheckResult(errors, warnings, snapshots.Count, indexed.Count, packsRead);
     }
 
+    /// <summary>
+    /// Version 2: every file a snapshot refers to by file id must be found in <c>contents/</c>, in <c>pending/</c>, or as
+    /// the live file with the recorded size and time. Anything else was changed or deleted outside ASync: lost.
+    /// </summary>
+    private async Task CheckFileIdsAsync(List<Snapshot> snapshots, List<string> errors, CancellationToken ct)
+    {
+        var byId = new Dictionary<string, List<(string Path, TreeNode Node)>>(StringComparer.Ordinal);
+        var seen = new HashSet<(string, BlobId)>();
+        var stack = new Stack<(string Path, BlobId Tree)>(snapshots.Select(s => ("", s.Tree)));
+        while (stack.TryPop(out var dir))
+        {
+            if (!seen.Add(dir)) continue; // a subtree at the same path is walked once
+            Tree tree;
+            try { tree = await repository.LoadTreeAsync(dir.Tree, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { continue; } // reported already
+            foreach (var node in tree.Nodes)
+            {
+                var path = dir.Path.Length == 0 ? node.Name : $"{dir.Path}/{node.Name}";
+                if (node.Subtree is BlobId sub) stack.Push((path, sub));
+                else if (node.Hash is { } hash && repository.FindContent(hash) is null)
+                {
+                    if (!byId.TryGetValue(hash, out var list)) byId[hash] = list = [];
+                    list.Add((path, node));
+                }
+            }
+        }
+        if (byId.Count == 0) return;
+        await foreach (var entry in repository.Backend.ListAsync("pending", recursive: true, ct)) byId.Remove(entry.Name);
+        if (byId.Count == 0) return;
+        var live = new Dictionary<string, StorageEntry>(StringComparer.Ordinal);
+        if (repository.LiveTree is { } access)
+            await foreach (var entry in access.Live.ListAsync("", recursive: true, ct)) live[entry.Path] = entry;
+        foreach (var (_, uses) in byId)
+            if (!uses.Any(u => live.TryGetValue(u.Path, out var e) && Repository.Repository.Matches(e, u.Node)))
+                errors.Add($"{uses[0].Path} ({ByteSize.Format(uses[0].Node.Size)}) of an earlier snapshot is lost: it was changed or deleted outside ASync.");
+    }
+
     /// <summary>What reading a damaged object throws: reported by a check, fatal for a prune.</summary>
     private static bool IsDamage(Exception e) =>
         e is CryptographicException or InvalidDataException or System.Text.Json.JsonException or StorageNotFoundException
@@ -246,10 +349,14 @@ public sealed class RepositoryMaintenance(Repository.Repository repository)
         }
     }
 
-    /// <summary>Every blob (trees and data) reachable from the snapshots.</summary>
+    /// <summary>
+    /// Every blob (trees and data) reachable from the snapshots, the file ids they refer to (version 2), and the blobs of
+    /// those file ids' <c>contents/</c> entries.
+    /// </summary>
     private async Task<HashSet<BlobId>> UsedBlobsAsync(List<Snapshot> snapshots, CancellationToken ct, List<string>? errors = null,
-        LockRefresher? refresher = null)
+        LockRefresher? refresher = null, HashSet<string>? hashes = null)
     {
+        hashes ??= new HashSet<string>(StringComparer.Ordinal);
         var used = new HashSet<BlobId>();
         var stack = new Stack<BlobId>(snapshots.Select(s => s.Tree));
         while (stack.TryPop(out var treeId))
@@ -267,6 +374,8 @@ public sealed class RepositoryMaintenance(Repository.Repository repository)
             {
                 if (node.Subtree is BlobId sub) stack.Push(sub);
                 foreach (var id in node.Content ?? []) used.Add(id);
+                if (node.Hash is { } hash && hashes.Add(hash) && repository.FindContent(hash) is { } entry)
+                    foreach (var id in entry.Blobs) used.Add(id);
             }
         }
         return used;
