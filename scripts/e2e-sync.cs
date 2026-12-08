@@ -817,7 +817,8 @@ async Task<int> RunAsync()
     var fromB = createdFromB.Body?["folder"]?["folderId"]?.GetValue<int>() ?? 0;
     Check(createdFromB.Status == HttpStatusCode.OK && fromB > 0, "B creates a TwoWay folder of its owner, with itself attached", createdFromB.Raw);
     var seenFromB = await Send(HttpMethod.Get, $"/api/folders/{fromB}", token: token);
-    Check(seenFromB.Body?["addedFromDevice"]?.GetValue<string>() == b.Name, "the web UI lists it, \"added from\" B", seenFromB.Raw);
+    Check(seenFromB.Body?["devices"] is JsonArray { Count: 1 } bOnly && bOnly[0]?["deviceName"]?.GetValue<string>() == b.Name,
+        "the web UI lists it, with B as its only device", seenFromB.Raw);
     var overlapping = await Send(HttpMethod.Post, "/api/sync/folders", new
     {
         folder = new { name = "inside", mode = "TwoWay", encryption = "None", kind = "Files", storageBackendId = addStorage, rootPath = "from-b/inner", intervalMinutes = 60 },
@@ -1169,7 +1170,7 @@ async Task<int> RunAsync()
         Write(agentD.Path("quota", "photo.bin"), RandomBytes(600 * 1024));
         await Sync(agentD, quotaFolder, "D uploads 600 KB (no quota yet)");
         var setQuota = await Send(HttpMethod.Put, $"/api/users/{quotaId}/quota", new { quotaBytes = 512 * 1024 }, token);
-        Check(setQuota.Status == HttpStatusCode.OK && setQuota.Body?["quotaBytes"]?.GetValue<long>() == 512 * 1024,
+        Check(setQuota.Status == HttpStatusCode.OK && setQuota.Body?["quota"]?["quotaBytes"]?.GetValue<long>() == 512 * 1024,
             "the admin sets a 512 KB quota (below what is stored: the uploads were counted as they arrived)", setQuota.Raw);
         var usage = await qb.SendAsync(HttpMethod.Get, "/api/usage", token: tq);
         Check(usage.Body?["total"]?["state"]?.GetValue<string>() == "Over" && usage.Body?["total"]?["usedBytes"]?.GetValue<long>() >= 600 * 1024,
