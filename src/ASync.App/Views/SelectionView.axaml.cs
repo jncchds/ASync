@@ -2,7 +2,7 @@ using Avalonia.Controls;
 
 namespace ASync.App.Views;
 
-public partial class PhotosView : UserControl
+public partial class SelectionView : UserControl
 {
-    public PhotosView() => InitializeComponent();
+    public SelectionView() => InitializeComponent();
 }

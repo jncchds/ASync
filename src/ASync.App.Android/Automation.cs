@@ -340,23 +340,23 @@ public sealed class Automation : BroadcastReceiver
                 Folder(arg).CancelRestoreCommand.Execute(null);
                 return "ok";
             case "photos-allow":
-                (shell.Open<PhotosViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.")).AllowCommand.Execute(null);
+                (shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.")).AllowCommand.Execute(null);
                 return "asked";
             case "photos-albums":
             {
-                var photos = shell.Open<PhotosViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.");
+                var photos = shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.");
                 if (arg == "all") photos.BackUpAll = true;
                 else
                 {
-                    photos.ChooseAlbums = true;
+                    photos.ChooseSome = true;
                     var names = arg.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                    foreach (var album in photos.Albums) album.IsChecked = names.Contains(album.Name);
+                    foreach (var album in photos.Choices) album.IsChecked = names.Contains(album.Name);
                 }
                 return PhotosState(shell);
             }
             case "photos-save":
-                await (shell.Open<PhotosViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.")).SaveCommand.ExecuteAsync(null);
-                return shell.Open<PhotosViewModel>() is null ? "saved" : PhotosState(shell);
+                await (shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.")).SaveCommand.ExecuteAsync(null);
+                return shell.Open<SelectionViewModel>() is null ? "saved" : PhotosState(shell);
             case "back":
                 return shell.GoBack() ? "handled" : "nothing to close";
             case "selftest":
@@ -507,10 +507,10 @@ public sealed class Automation : BroadcastReceiver
         }
     }
 
-    private static string PhotosState(ShellViewModel shell) => shell.Open<PhotosViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
+    private static string PhotosState(ShellViewModel shell) => shell.Open<SelectionViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
     {
-        access = d.Access.ToString(), d.NeedsPermission, d.IsPartial, d.HasLocation, d.BackUpAll, d.IncludeVideos, d.IncludeScreenshots, d.LibraryText, d.Error,
-        albums = d.Albums.Select(a => new { a.Id, a.Name, a.Counts, a.IsChecked }),
+        access = d.Access.ToString(), d.NeedsPermission, d.IsPartial, d.HasLocation, d.BackUpAll, d.IncludeVideos, d.IncludeScreenshots, libraryText = d.ListText, d.Error,
+        albums = d.Choices.Select(a => new { a.Id, a.Name, Counts = a.Details, a.IsChecked }),
     }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
     private static string SelfTest(string folderId)
@@ -636,7 +636,7 @@ public sealed class Automation : BroadcastReceiver
             ["pendingCode"] = shell.Enroll.Pending?.UserCode,
             ["approveHint"] = shell.Enroll.Pending is null ? null : shell.Enroll.ApproveHint,
             ["dialog"] = shell.Open<UnlockViewModel>() is not null,
-            ["folderDialog"] = shell.Open<LocalFolderViewModel>() is null ? null : shell.Open<LocalFolderViewModel>().IsExplaining ? "explaining" : "picking",
+            ["folderDialog"] = shell.Open<LocalFolderViewModel>() is { } chooser ? chooser.IsExplaining ? "explaining" : "picking" : null,
             ["allFiles"] = shell.Storage?.HasAllFilesAccess,
             ["settings"] = shell.Open<SettingsViewModel>() is not null,
             ["addFolder"] = shell.Open<AddFolderViewModel>() is { } addFolder ? addFolder.IsJoining ? "join" : "new" : null,

@@ -45,7 +45,7 @@ public sealed class AndroidCollectionAccess : ICollectionAccess
     public MediaAccess Access => Granted(_read) ? MediaAccess.Full : MediaAccess.None;
     public bool CanWrite => Granted(_write);
 
-    public void RequestRead() => Ask([_read], ReadCode);
+    public void Request() => Ask([_read], ReadCode);
     public void RequestWrite() => Ask([_read, _write], WriteCode);
 
     private static void Ask(string[] permissions, int code)

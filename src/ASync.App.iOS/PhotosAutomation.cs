@@ -23,7 +23,7 @@ internal static class PhotosAutomation
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private static PhotosViewModel Dialog(ShellViewModel shell) => shell.Open<PhotosViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.");
+    private static SelectionViewModel Dialog(ShellViewModel shell) => shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.");
 
     private static FolderViewModel Folder(ShellViewModel shell, string id) =>
         shell.Dashboard.Folders.FirstOrDefault(f => f.Id.ToString(CultureInfo.InvariantCulture) == id)
@@ -55,9 +55,9 @@ internal static class PhotosAutomation
                 if (arg == "all") photos.BackUpAll = true;
                 else
                 {
-                    photos.ChooseAlbums = true;
+                    photos.ChooseSome = true;
                     var names = arg.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                    foreach (var album in photos.Albums) album.IsChecked = names.Contains(album.Name);
+                    foreach (var album in photos.Choices) album.IsChecked = names.Contains(album.Name);
                 }
                 return State(shell);
             }
@@ -66,7 +66,7 @@ internal static class PhotosAutomation
                 return IosPhotos.Access.CloudDownloads ? "on" : "off";
             case "photos-save":
                 await Dialog(shell).SaveCommand.ExecuteAsync(null);
-                return shell.Open<PhotosViewModel>() is null ? "saved" : State(shell);
+                return shell.Open<SelectionViewModel>() is null ? "saved" : State(shell);
             case "photos-force":
                 IosPhotoAccess.Forced = arg switch { "none" => MediaAccess.None, "partial" => MediaAccess.Partial, "full" => MediaAccess.Full, _ => null };
                 IosPhotos.Access.NotifyChanged();
@@ -136,11 +136,11 @@ internal static class PhotosAutomation
         }
     }
 
-    private static string State(ShellViewModel shell) => shell.Open<PhotosViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
+    private static string State(ShellViewModel shell) => shell.Open<SelectionViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
     {
         access = d.Access.ToString(), d.NeedsPermission, d.IsPartial, d.CanChooseMore, d.HasLocation, d.NoLocation, d.BackUpAll, d.IncludeVideos,
-        d.IncludeScreenshots, d.OffersCloudDownloads, d.CloudDownloads, d.LibraryText, d.Error, d.Explanation, d.PartialText,
-        albums = d.Albums.Select(a => new { a.Id, a.Name, a.Counts, a.IsChecked }),
+        d.IncludeScreenshots, d.OffersCloudDownloads, d.CloudDownloads, libraryText = d.ListText, d.Error, d.Explanation, d.PartialText,
+        albums = d.Choices.Select(a => new { a.Id, a.Name, Counts = a.Details, a.IsChecked }),
     }, Json);
 
     private static async Task<string> AgentState()

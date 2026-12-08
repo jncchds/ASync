@@ -259,7 +259,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
             var options = await session.FolderOptionsAsync(CancellationToken.None);
             Apply(options);
         }
-        catch (Exception e) when (e is ControlException or IOException or InvalidDataException or ObjectDisposedException)
+        catch (Exception e) when (AgentErrors.IsTransient(e))
         {
             Error = e.Message;
         }
@@ -404,7 +404,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
     private async Task ChooseCollections()
     {
         if (FormCollectionKind is not { } kind) return;
-        var dialog = new CollectionsViewModel(_shell, kind, FolderLabel.Trim('"'), Collections, selection =>
+        var dialog = SelectionViewModel.ForCollections(_shell, kind, FolderLabel.Trim('"'), Collections, selection =>
         {
             Collections = selection;
             return Task.FromResult(true);
@@ -423,13 +423,13 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
     [RelayCommand]
     private async Task ChoosePhotos()
     {
-        var dialog = new PhotosViewModel(_shell, FolderLabel.Trim('"'), Media, selection =>
+        var dialog = SelectionViewModel.ForPhotos(_shell, FolderLabel.Trim('"'), Media, selection =>
         {
             Media = selection;
             return Task.FromResult(true);
         });
         _shell.Push(dialog);
-        await dialog.LoadAlbumsAsync();
+        await dialog.LoadAsync();
     }
 
     public bool IsBackup { get => Mode == SyncMode.Backup && !IsPhotosKind && CollectionKind is null; set { if (value) { IsPhotosKind = false; CollectionKind = null; Mode = SyncMode.Backup; } } }
@@ -551,7 +551,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
             if (IsJoining) await JoinAsync(session);
             else await CreateAsync(session);
         }
-        catch (Exception e) when (e is ControlException or IOException or InvalidDataException or ObjectDisposedException)
+        catch (Exception e) when (AgentErrors.IsTransient(e))
         {
             Error = e.Message;
             // Turned off in the meantime: show it as the page's state.

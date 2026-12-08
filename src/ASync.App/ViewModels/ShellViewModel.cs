@@ -20,6 +20,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private readonly IAgentServiceManager _service;
     private readonly ISettingsStore _settingsStore;
     private readonly CancellationTokenSource _stop = new();
+    private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
     private readonly HashSet<int> _failing = [];
     private TaskCompletionSource _retry = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task _loop = Task.CompletedTask;
@@ -390,6 +391,13 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private void DismissMessage() => Message = null;
 
+    /// <summary>Runs an action on the UI thread (the one that made the shell): at once when called there, posted otherwise.</summary>
+    public void Post(Action action)
+    {
+        if (_ui is { } ui && SynchronizationContext.Current != ui) ui.Post(_ => action(), null);
+        else action();
+    }
+
     /// <summary>
     /// Runs a request on the agent; its message (or the error) is shown at the top. Returns false when it failed or no
     /// agent was connected.
@@ -407,7 +415,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
             if (message is not null) ShowMessage(message);
             return true;
         }
-        catch (Exception e) when (e is ControlException or IOException or InvalidDataException or ObjectDisposedException)
+        catch (Exception e) when (AgentErrors.IsTransient(e))
         {
             ShowMessage(e.Message, error: true);
             return false;

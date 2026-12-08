@@ -249,7 +249,7 @@ internal sealed class FakePhotos : IPhotoAccess
     public bool CloudDownloads { get; set; }
 }
 
-/// <summary>A phone's contacts or calendar permission: <see cref="RequestRead"/> and <see cref="RequestWrite"/> grant and say so.</summary>
+/// <summary>A phone's contacts or calendar permission: <see cref="Request"/> and <see cref="RequestWrite"/> grant and say so.</summary>
 internal sealed class FakeCollectionAccess(FolderKind kind) : ICollectionAccess
 {
     public CallLog<string> Calls { get; } = new();
@@ -260,7 +260,7 @@ internal sealed class FakeCollectionAccess(FolderKind kind) : ICollectionAccess
     public bool GrantsWrite { get; set; } = true;
     public event Action? Changed;
 
-    public void RequestRead()
+    public void Request()
     {
         Calls.Add("read");
         Access = MediaAccess.Full;

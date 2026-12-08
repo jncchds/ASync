@@ -28,6 +28,35 @@ public sealed class CollectionsTests
     }
 
     [Fact]
+    public async Task OneSelectionDialog_ServesPhotosContactsAndCalendars_WithTheirOwnWordsAndSections()
+    {
+        await using var f = await PhoneAsync(MediaAccess.Partial);
+        f.Platform.PhotoAccess = new FakePhotos { Access = MediaAccess.Partial };
+        Task<bool> Keep<T>(T _) => Task.FromResult(true);
+
+        var photos = SelectionViewModel.ForPhotos(f.Shell, "Camera", null, Keep);
+        var contacts = SelectionViewModel.ForCollections(f.Shell, FolderKind.Contacts, "People", null, Keep);
+        var calendars = SelectionViewModel.ForCollections(f.Shell, FolderKind.Calendars, "Diary",
+            new CollectionSelectionDto(false, [new("work", "Work")], PastDays: 730), Keep);
+
+        Assert.Equal(["Photos for \"Camera\"", "Contacts for \"People\"", "Calendars for \"Diary\""], new[] { photos, contacts, calendars }.Select(s => s.Title));
+        Assert.Equal(["All photos and videos", "All contacts", "All calendars"], new[] { photos, contacts, calendars }.Select(s => s.AllText));
+        Assert.Equal(["Chosen albums", "Chosen accounts", "Chosen calendars"], new[] { photos, contacts, calendars }.Select(s => s.SomeText));
+        Assert.Equal("Allow access to photos and videos", photos.AllowText);
+        Assert.Equal("Allow ASync to read your contacts?", contacts.PermissionQuestion);
+        Assert.True(photos.IsPhotos && !photos.IsCalendars);
+        Assert.True(photos.IsPartial); // the photos' partial-access notice
+        Assert.False(contacts.IsPartial); // contacts say it in the access line instead
+        Assert.True(calendars.IsCalendars && calendars.ChooseSome);
+        Assert.Equal(730, calendars.SelectedPast.Days);
+        var kept = calendars.CollectionSelection(); // the saved calendar is kept while the phone's list is not read yet
+        Assert.Equal([new CollectionRef("work", "Work")], kept.Collections!);
+        Assert.Equal(730, kept.PastDays);
+        Assert.Null(contacts.CollectionSelection().PastDays); // only calendars go back in time
+        Assert.True(photos.MediaSelection().All);
+    }
+
+    [Fact]
     public async Task TheCards_SayWhatTheyBackUp_WithTheCounts_AndNoFolderButtons()
     {
         await using var f = await PhoneAsync(MediaAccess.Full,
@@ -61,7 +90,7 @@ public sealed class CollectionsTests
         Assert.Contains("may not read the contacts", card.PhotoAccessText);
 
         await card.ChooseCollectionsCommand.ExecuteAsync(null);
-        var screen = f.Shell.Open<CollectionsViewModel>()!;
+        var screen = f.Shell.Open<SelectionViewModel>()!;
         Assert.True(screen.NeedsPermission);
         Assert.Contains("never changes or deletes", screen.Explanation);
         Assert.Contains("only when you restore", screen.Explanation);
@@ -82,7 +111,7 @@ public sealed class CollectionsTests
             Statuses.Collection(FolderKind.Calendars, selection: new CollectionSelectionDto(false, [new("5", "Family"), new("99", "Gone")], 365)));
         var card = f.Shell.Dashboard.Folders.Single();
         await card.ChooseCollectionsCommand.ExecuteAsync(null);
-        var screen = f.Shell.Open<CollectionsViewModel>()!;
+        var screen = f.Shell.Open<SelectionViewModel>()!;
         Assert.True(screen.IsCalendars);
         Assert.True(screen.ChooseSome);
         Assert.Equal([false, true, false], screen.Choices.Select(c => c.IsChecked));
@@ -96,16 +125,16 @@ public sealed class CollectionsTests
         Assert.False(sent.All);
         Assert.Equal(["Work", "Family", "Gone"], sent.Collections!.Select(c => c.Name)); // one the phone no longer lists is kept
         Assert.Null(sent.PastDays);
-        Assert.Null(f.Shell.Open<CollectionsViewModel>());
+        Assert.Null(f.Shell.Open<SelectionViewModel>());
 
         await card.ChooseCollectionsCommand.ExecuteAsync(null);
-        var again = f.Shell.Open<CollectionsViewModel>()!;
+        var again = f.Shell.Open<SelectionViewModel>()!;
         foreach (var c in again.Choices) c.IsChecked = false;
         Assert.False(again.SaveCommand.CanExecute(null));
         again.BackUpAll = true;
         await again.SaveCommand.ExecuteAsync(null);
         Assert.True(f.Agent.LastCollections!.All);
-        Assert.True(f.Shell.Open<CollectionsViewModel>() is null);
+        Assert.True(f.Shell.Open<SelectionViewModel>() is null);
     }
 
     [Fact]
@@ -169,7 +198,7 @@ public sealed class CollectionsTests
         page.IsContactsMode = true;
         Assert.Equal("Contacts", page.Name);
         await page.ChooseCollectionsCommand.ExecuteAsync(null);
-        var screen = f.Shell.Open<CollectionsViewModel>()!;
+        var screen = f.Shell.Open<SelectionViewModel>()!;
         Assert.False(screen.IsCalendars);
         screen.ChooseSome = true;
         screen.Choices[1].IsChecked = true;
@@ -252,17 +281,17 @@ public sealed class CollectionsTests
         Assert.Empty(Outside(window, 360));
 
         Named<Button>(window, "ChooseCollections").Command!.Execute(null);
-        await Pump(() => window.GetVisualDescendants().OfType<CollectionsView>().Any(v => v.IsEffectivelyVisible));
-        Assert.True(Named<Button>(window, "AllowCollections").IsEffectivelyVisible);
+        await Pump(() => window.GetVisualDescendants().OfType<SelectionView>().Any(v => v.IsEffectivelyVisible));
+        Assert.True(Named<Button>(window, "Allow").IsEffectivelyVisible);
         Assert.Empty(Outside(window, 360));
-        Named<Button>(window, "AllowCollections").Command!.Execute(null);
-        await Pump(() => f.Shell.Open<CollectionsViewModel>() is { Choices.Count: 3 });
+        Named<Button>(window, "Allow").Command!.Execute(null);
+        await Pump(() => f.Shell.Open<SelectionViewModel>() is { Choices.Count: 3 });
         Named<RadioButton>(window, "ChooseSome").IsChecked = true;
-        await Pump(() => f.Shell.Open<CollectionsViewModel>()!.ChooseSome);
+        await Pump(() => f.Shell.Open<SelectionViewModel>()!.ChooseSome);
         Assert.True(window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "ChoiceList").IsEffectivelyVisible);
         Assert.True(Named<ComboBox>(window, "PastDays").IsEffectivelyVisible);
         Assert.Empty(Outside(window, 360));
-        Named<Button>(window, "CloseCollections").Command!.Execute(null);
-        await Pump(() => f.Shell.Open<CollectionsViewModel>() is null);
+        Named<Button>(window, "CloseSelection").Command!.Execute(null);
+        await Pump(() => f.Shell.Open<SelectionViewModel>() is null);
     }
 }

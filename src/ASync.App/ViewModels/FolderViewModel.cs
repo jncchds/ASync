@@ -107,7 +107,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     [RelayCommand(CanExecute = nameof(CanChange))]
     private async Task ChooseCollections()
     {
-        var dialog = new CollectionsViewModel(shell, Kind, Name, _folder.Collections, async selection =>
+        var dialog = SelectionViewModel.ForCollections(shell, Kind, Name, _folder.Collections, async selection =>
         {
             Working = true;
             try { return await shell.RunAsync((s, ct) => s.SetCollectionsAsync(Id, selection, ct)!); }
@@ -147,14 +147,14 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     [RelayCommand(CanExecute = nameof(CanChange))]
     private async Task ChoosePhotos()
     {
-        var dialog = new PhotosViewModel(shell, Name, _folder.Media, async selection =>
+        var dialog = SelectionViewModel.ForPhotos(shell, Name, _folder.Media, async selection =>
         {
             Working = true;
             try { return await shell.RunAsync((s, ct) => s.SetMediaAsync(Id, selection, ct)!); }
             finally { Working = false; }
         });
         shell.Push(dialog);
-        await dialog.LoadAlbumsAsync();
+        await dialog.LoadAsync();
     }
 
     private bool CanRestorePhotos() => !Working && !RestoreRunning && CanImport && (_folder.LastResult is not null || IsCollection);
@@ -203,7 +203,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             }
             ChoosingRestore = true;
         }
-        catch (Exception e) when (e is ControlException or IOException or InvalidDataException or ObjectDisposedException)
+        catch (Exception e) when (AgentErrors.IsTransient(e))
         {
             shell.ShowMessage(e.Message, error: true);
         }

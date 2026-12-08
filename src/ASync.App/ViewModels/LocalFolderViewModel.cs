@@ -19,7 +19,6 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
     private readonly Func<string, Task<bool>> _apply;
     private readonly Func<Task> _systemPicker;
     private readonly string? _startAt;
-    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
 
     /// <param name="apply">Sets the chosen real path as the folder's local path; false when that failed (the dialog stays).</param>
     /// <param name="systemPicker">Today's system picker (ACTION_OPEN_DOCUMENT_TREE), the fallback without the permission.</param>
@@ -91,11 +90,7 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
     [NotifyCanExecuteChangedFor(nameof(UseThisFolderCommand))]
     public partial bool Busy { get; private set; }
 
-    private void OnStorageChanged()
-    {
-        if (_context is null) Refresh();
-        else _context.Post(_ => Refresh(), null);
-    }
+    private void OnStorageChanged() => _shell.Post(Refresh);
 
     /// <summary>Back from the system settings: picks up the permission, or says it is still off.</summary>
     public void Refresh()

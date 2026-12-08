@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using ASync.Agent.Control;
+using ASync.App.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -111,7 +112,7 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
             Error = null;
             return page;
         }
-        catch (Exception e) when (e is ControlException or IOException or InvalidDataException or ObjectDisposedException)
+        catch (Exception e) when (AgentErrors.IsTransient(e))
         {
             Error = e.Message;
             return null;

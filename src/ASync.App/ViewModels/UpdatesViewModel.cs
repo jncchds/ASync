@@ -39,7 +39,6 @@ public sealed partial class UpdatesViewModel : ObservableObject
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource? _idle;
     private string? _notified;
-    private SynchronizationContext? _ui;
 
     public UpdatesViewModel(ShellViewModel shell, IUpdateService service)
     {
@@ -127,7 +126,6 @@ public sealed partial class UpdatesViewModel : ObservableObject
 
     internal async Task RunAsync(CancellationToken ct)
     {
-        _ui = SynchronizationContext.Current;
         if (!IsSupported) return;
         try
         {
@@ -201,7 +199,7 @@ public sealed partial class UpdatesViewModel : ObservableObject
             Error = null;
             Progress = 0;
             State = UpdateState.Downloading;
-            await _service.DownloadAsync(update, p => OnUi(() => Progress = p), CancellationToken.None);
+            await _service.DownloadAsync(update, p => _shell.Post(() => Progress = p), CancellationToken.None);
 
             if (BusyFolders() is { Length: > 0 })
             {
@@ -252,12 +250,6 @@ public sealed partial class UpdatesViewModel : ObservableObject
         var busy = BusyFolders();
         if (busy.Length == 0) _idle?.TrySetResult();
         else WaitingFor = string.Join(", ", busy);
-    }
-
-    private void OnUi(Action action)
-    {
-        if (_ui is { } ui && SynchronizationContext.Current != ui) ui.Post(_ => action(), null);
-        else action();
     }
 
     /// <summary>"5 min ago" in the status stays current.</summary>

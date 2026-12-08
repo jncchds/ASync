@@ -55,7 +55,7 @@ public sealed class PhotosTests
         Assert.Contains("may not read the photos", card.PhotoAccessText);
 
         await card.ChoosePhotosCommand.ExecuteAsync(null);
-        var screen = f.Shell.Open<PhotosViewModel>()!;
+        var screen = f.Shell.Open<SelectionViewModel>()!;
         Assert.True(screen.NeedsPermission);
         Assert.False(screen.CanChoose);
         Assert.Contains("never changes or deletes", screen.Explanation);
@@ -64,11 +64,11 @@ public sealed class PhotosTests
         Assert.DoesNotContain("media-library", f.Agent.Calls);
 
         screen.AllowCommand.Execute(null);
-        await ShellFixture.Until(() => screen.CanChoose && screen.Albums.Count == 3, "the albums after the permission");
+        await ShellFixture.Until(() => screen.CanChoose && screen.Choices.Count == 3, "the albums after the permission");
         Assert.Equal(["request"], f.Platform.PhotoAccess!.Calls);
         Assert.True(screen.HasLocation);
         Assert.False(screen.NoLocation);
-        Assert.Equal("120 photos, 4 videos", screen.Albums[0].Counts);
+        Assert.Equal("120 photos, 4 videos", screen.Choices[0].Details);
     }
 
     [Fact]
@@ -77,12 +77,12 @@ public sealed class PhotosTests
         await using var f = await PhoneAsync(MediaAccess.Full, Statuses.Photos(media: new MediaSelectionDto(false, [new("trip", "Trip 2026"), new("gone", "Deleted album")])));
         var card = f.Shell.Dashboard.Folders.Single();
         await card.ChoosePhotosCommand.ExecuteAsync(null);
-        var screen = f.Shell.Open<PhotosViewModel>()!;
-        Assert.True(screen.ChooseAlbums);
-        Assert.Equal([false, false, true], screen.Albums.Select(a => a.IsChecked));
-        Assert.Equal("205 photos, 6 videos in 3 albums.", screen.LibraryText);
+        var screen = f.Shell.Open<SelectionViewModel>()!;
+        Assert.True(screen.ChooseSome);
+        Assert.Equal([false, false, true], screen.Choices.Select(a => a.IsChecked));
+        Assert.Equal("205 photos, 6 videos in 3 albums.", screen.ListText);
 
-        screen.Albums[0].IsChecked = true;
+        screen.Choices[0].IsChecked = true;
         screen.IncludeScreenshots = false;
         await screen.SaveCommand.ExecuteAsync(null);
         var sent = f.Agent.LastMedia!;
@@ -90,12 +90,12 @@ public sealed class PhotosTests
         // The ticked albums, and one chosen before that the phone does not list now (kept, not silently dropped).
         Assert.Equal(["Camera", "Trip 2026", "Deleted album"], sent.Albums!.Select(a => a.Name));
         Assert.False(sent.IncludeScreenshots);
-        Assert.Null(f.Shell.Open<PhotosViewModel>());
+        Assert.Null(f.Shell.Open<SelectionViewModel>());
 
         // Everything: no albums, and Save needs no tick.
         await card.ChoosePhotosCommand.ExecuteAsync(null);
-        var again = f.Shell.Open<PhotosViewModel>()!;
-        foreach (var a in again.Albums) a.IsChecked = false;
+        var again = f.Shell.Open<SelectionViewModel>()!;
+        foreach (var a in again.Choices) a.IsChecked = false;
         Assert.False(again.SaveCommand.CanExecute(null));
         again.BackUpAll = true;
         Assert.True(again.SaveCommand.CanExecute(null));
@@ -111,14 +111,14 @@ public sealed class PhotosTests
         var card = f.Shell.Dashboard.Folders.Single();
         Assert.Contains("only the photos chosen", card.PhotoAccessText);
         await card.ChoosePhotosCommand.ExecuteAsync(null);
-        var screen = f.Shell.Open<PhotosViewModel>()!;
+        var screen = f.Shell.Open<SelectionViewModel>()!;
         Assert.True(screen.IsPartial);
         Assert.True(screen.CanChoose);
         Assert.True(screen.NoLocation);
         screen.OpenSettingsCommand.Execute(null);
         Assert.Equal(["settings"], f.Platform.PhotoAccess!.Calls);
         Assert.True(f.Shell.GoBack());
-        Assert.Null(f.Shell.Open<PhotosViewModel>());
+        Assert.Null(f.Shell.Open<SelectionViewModel>());
     }
 
     [Fact]
@@ -169,9 +169,9 @@ public sealed class PhotosTests
         Assert.True(page.SubmitCommand.CanExecute(null)); // no local folder needed
 
         await page.ChoosePhotosCommand.ExecuteAsync(null);
-        var screen = f.Shell.Open<PhotosViewModel>()!;
-        screen.ChooseAlbums = true;
-        screen.Albums[0].IsChecked = true;
+        var screen = f.Shell.Open<SelectionViewModel>()!;
+        screen.ChooseSome = true;
+        screen.Choices[0].IsChecked = true;
         await screen.SaveCommand.ExecuteAsync(null);
         Assert.Equal("1 album: Camera", page.MediaText);
         Assert.DoesNotContain(f.Agent.Calls.ToList(), c => c.StartsWith("set-media", StringComparison.Ordinal)); // only the form changed
@@ -258,8 +258,8 @@ public sealed class PhotosTests
         Assert.Contains("Limited Access", f.Shell.Dashboard.Folders.Single().PhotoAccessText);
 
         Named<Button>(window, "ChoosePhotos").Command!.Execute(null);
-        await Pump(() => f.Shell.Open<PhotosViewModel>() is { Albums.Count: 3 });
-        var screen = f.Shell.Open<PhotosViewModel>()!;
+        await Pump(() => f.Shell.Open<SelectionViewModel>() is { Choices.Count: 3 });
+        var screen = f.Shell.Open<SelectionViewModel>()!;
         Assert.True(screen.IsPartial && screen.CanChooseMore && screen.OffersCloudDownloads);
         Assert.False(screen.NoLocation); // PhotoKit keeps the location: no notice
         Assert.Contains("Limit Access", screen.PartialText);
@@ -297,17 +297,17 @@ public sealed class PhotosTests
         Assert.Empty(Outside(window, 360));
 
         Named<Button>(window, "ChoosePhotos").Command!.Execute(null);
-        await Pump(() => window.GetVisualDescendants().OfType<PhotosView>().Any(v => v.IsEffectivelyVisible));
-        Assert.True(Named<Button>(window, "AllowPhotos").IsEffectivelyVisible);
+        await Pump(() => window.GetVisualDescendants().OfType<SelectionView>().Any(v => v.IsEffectivelyVisible));
+        Assert.True(Named<Button>(window, "Allow").IsEffectivelyVisible);
         Assert.Empty(Outside(window, 360));
-        Named<Button>(window, "AllowPhotos").Command!.Execute(null);
-        await Pump(() => f.Shell.Open<PhotosViewModel>() is { Albums.Count: 3 });
-        Named<RadioButton>(window, "ChooseAlbums").IsChecked = true;
-        await Pump(() => f.Shell.Open<PhotosViewModel>()!.ChooseAlbums);
-        var list = window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "AlbumList");
+        Named<Button>(window, "Allow").Command!.Execute(null);
+        await Pump(() => f.Shell.Open<SelectionViewModel>() is { Choices.Count: 3 });
+        Named<RadioButton>(window, "ChooseSome").IsChecked = true;
+        await Pump(() => f.Shell.Open<SelectionViewModel>()!.ChooseSome);
+        var list = window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "ChoiceList");
         Assert.True(list.IsEffectivelyVisible, string.Join(" < ", list.GetVisualAncestors().OfType<Control>().Where(c => !c.IsVisible).Select(c => $"{c.GetType().Name}:{c.Name}")));
         Assert.Empty(Outside(window, 360));
-        Named<Button>(window, "ClosePhotos").Command!.Execute(null);
-        await Pump(() => f.Shell.Open<PhotosViewModel>() is null);
+        Named<Button>(window, "CloseSelection").Command!.Execute(null);
+        await Pump(() => f.Shell.Open<SelectionViewModel>() is null);
     }
 }

@@ -26,7 +26,7 @@ internal static class CollectionsAutomation
 
     // ── UI ────────────────────────────────────────────────────────────────────
 
-    public static string State(ShellViewModel shell) => shell.Open<CollectionsViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
+    public static string State(ShellViewModel shell) => shell.Open<SelectionViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
     {
         kind = d.Kind.ToString(), access = d.Access.ToString(), d.NeedsPermission, d.BackUpAll, past = d.SelectedPast.Days, d.ListText, d.Error,
         choices = d.Choices.Select(c => new { c.Id, c.Name, c.Details, c.IsChecked }),
@@ -34,7 +34,7 @@ internal static class CollectionsAutomation
 
     public static async Task<string?> RunAsync(ShellViewModel shell, Func<string, FolderViewModel> folder, string op, string arg)
     {
-        CollectionsViewModel Dialog() => shell.Open<CollectionsViewModel>() ?? throw new InvalidOperationException("The Contacts / Calendars screen is not open.");
+        SelectionViewModel Dialog() => shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Contacts / Calendars screen is not open.");
         switch (op)
         {
             case "pim-dialog":
@@ -59,7 +59,7 @@ internal static class CollectionsAutomation
             }
             case "pim-save":
                 await Dialog().SaveCommand.ExecuteAsync(null);
-                return shell.Open<CollectionsViewModel>() is null ? "saved" : State(shell);
+                return shell.Open<SelectionViewModel>() is null ? "saved" : State(shell);
             case "pim-restore-choose":
             {
                 var card = folder(arg);

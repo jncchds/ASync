@@ -2,22 +2,11 @@ using ASync.Contracts;
 
 namespace ASync.App.Services;
 
-/// <summary>
-/// The phone's permission to read its photos and videos (task 19): Android's READ_MEDIA_IMAGES/VIDEO (13+), READ_EXTERNAL_STORAGE
-/// before, the "Select photos" partial access of Android 14, and ACCESS_MEDIA_LOCATION for the location in the originals. Null on
-/// desktops (<see cref="IPlatformServices.Photos"/>). iOS's PhotoKit authorisation (task 23) fits the same shape: limited ("Selected
-/// Photos") = Partial, with the system's picker to choose more; the location is always in what PhotoKit gives.
-/// </summary>
-public interface IPhotoAccess
+/// <summary>A phone's permission to read something for a backup (its photos, contacts or calendars).</summary>
+public interface IReadAccess
 {
     /// <summary>What ASync may read now.</summary>
     MediaAccess Access { get; }
-
-    /// <summary>Whether the originals keep their location (ACCESS_MEDIA_LOCATION granted; without it Android removes it from what ASync reads).</summary>
-    bool HasLocation { get; }
-
-    /// <summary>Whether this phone can give access to some photos only (Android 14+: "Select photos").</summary>
-    bool OffersPartial { get; }
 
     /// <summary>Asks the system (the permission dialog); the answer arrives through <see cref="Changed"/>.</summary>
     void Request();
@@ -27,6 +16,21 @@ public interface IPhotoAccess
 
     /// <summary>The permission may have changed (the dialog was answered, the app came back to the front).</summary>
     event Action? Changed;
+}
+
+/// <summary>
+/// The phone's permission to read its photos and videos (task 19): Android's READ_MEDIA_IMAGES/VIDEO (13+), READ_EXTERNAL_STORAGE
+/// before, the "Select photos" partial access of Android 14, and ACCESS_MEDIA_LOCATION for the location in the originals. Null on
+/// desktops (<see cref="IPlatformServices.Photos"/>). iOS's PhotoKit authorisation (task 23) fits the same shape: limited ("Selected
+/// Photos") = Partial, with the system's picker to choose more; the location is always in what PhotoKit gives.
+/// </summary>
+public interface IPhotoAccess : IReadAccess
+{
+    /// <summary>Whether the originals keep their location (ACCESS_MEDIA_LOCATION granted; without it Android removes it from what ASync reads).</summary>
+    bool HasLocation { get; }
+
+    /// <summary>Whether this phone can give access to some photos only (Android 14+: "Select photos").</summary>
+    bool OffersPartial { get; }
 
     /// <summary>What the Photos screen says on this platform.</summary>
     PhotoTexts Texts => PhotoTexts.Android;

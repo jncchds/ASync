@@ -14,17 +14,12 @@ public sealed partial class StorageViewModel : ObservableObject
 {
     private readonly ShellViewModel _shell;
     private readonly IStorageAccess _storage;
-    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
 
     public StorageViewModel(ShellViewModel shell, IStorageAccess storage)
     {
         _shell = shell;
         _storage = storage;
-        storage.Changed += () =>
-        {
-            if (_context is null) Refresh();
-            else _context.Post(_ => Refresh(), null);
-        };
+        storage.Changed += () => shell.Post(Refresh);
         Refresh();
     }
 

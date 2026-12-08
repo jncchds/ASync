@@ -340,7 +340,7 @@ public sealed class IosCollectionAccess(FolderKind kind, Func<MediaAccess> acces
     public MediaAccess Access => Forced ?? access();
     public bool CanWrite => canWrite();
 
-    public void RequestRead()
+    public void Request()
     {
         if (!undetermined())
         {
@@ -350,7 +350,7 @@ public sealed class IosCollectionAccess(FolderKind kind, Func<MediaAccess> acces
         request(NotifyChanged);
     }
 
-    public void RequestWrite() => RequestRead();
+    public void RequestWrite() => Request();
 
     public void OpenSettings() => UIApplication.SharedApplication.InvokeOnMainThread(() =>
     {
