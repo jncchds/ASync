@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: app add folder</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../app-shared/app.css">
+</head>
+<body>
+<div class="mock-note">Add folder: the web form's order and words (type picker with blurbs, Name, Storage, Directory, Sync every, Encryption with
+  the web's three choices), then where it lives here. Rare options under Advanced (closed by default; open below). Cancel and the primary
+  button at the bottom right, as in web dialogs.</div>
+<div class="app">
+  <div class="content">
+    <div class="head"><span class="h1">Add folder</span></div>
+    <div class="radios"><label><input type="radio" name="k" checked> New folder</label><label><input type="radio" name="k"> Existing folder</label></div>
+
+    <div class="card" style="gap:14px">
+      <div class="choices">
+        <button class="choice selected">Backup<span>Snapshots you can go back to</span></button>
+        <button class="choice">Two-way sync<span>Changes flow both ways</span></button>
+        <button class="choice">Mirror<span>One-way copy</span></button>
+        <button class="choice phone-only">Photos &amp; videos<span>This phone's photo library</span></button>
+        <button class="choice phone-only">Contacts<span>This phone's contacts</span></button>
+        <button class="choice phone-only">Calendars<span>This phone's calendars</span></button>
+      </div>
+      <div class="grid2">
+        <div class="field"><span class="label">Name</span><input value="Laptop backup"></div>
+        <div class="field"><span class="label">Storage</span><select><option>Home NAS (SFTP)</option></select></div>
+        <div class="field"><span class="label">Directory on the storage</span><input class="mono" value="laptop-backup"></div>
+        <div class="field"><span class="label">Sync every</span><select><option>Every hour</option></select></div>
+      </div>
+      <div class="field"><span class="label">Encryption</span><select><option>None: ordinary files on the storage</option></select>
+        <span class="hint">Other apps on the storage (Nextcloud, a file manager) see the folder as it is, and files they add are kept. Backups
+          keep snapshots in .async/.</span></div>
+      <div class="field"><span class="label">Folder on this computer</span>
+        <div class="row" style="flex-wrap:nowrap"><input class="mono" value="/home/alice" style="flex:1"><button class="secondary">Choose folder…</button></div></div>
+      <details class="advanced" open><summary>Advanced</summary>
+        <div class="grid2">
+          <div class="field"><span class="label">Wait after changes</span><select><option>Immediately</option></select>
+            <span class="hint">Changed files sync within seconds.</span></div>
+          <div class="field"><span class="label">Start from a preset</span><select><option>None</option></select></div>
+        </div>
+        <div class="row" style="margin-top:12px"><span class="muted small" style="flex:1">Ignored on this computer: node_modules  .cache</span>
+          <button class="small secondary">Choose what to ignore…</button></div>
+      </details>
+    </div>
+    <div class="footer"><button class="secondary">Cancel</button><button>Add folder</button></div>
+  </div>
+</div>
+
+<div class="mock-note">Existing folder: pick one of the account's folders, then where it lives here (a Mirror asks the direction).</div>
+<div class="app">
+  <div class="content">
+    <div class="head"><span class="h1">Add folder</span></div>
+    <div class="radios"><label><input type="radio" name="k2"> New folder</label><label><input type="radio" name="k2" checked> Existing folder</label></div>
+    <div class="card" style="gap:12px">
+      <span class="label" style="margin:0">Folder</span>
+      <div class="choices" style="grid-template-columns:1fr">
+        <button class="choice selected">Music<span>Mirror · Home NAS: music · alice-desktop</span></button>
+        <button class="choice">Photos<span>Backup · Photos &amp; videos · Home NAS: photos · Pixel 8</span></button>
+      </div>
+      <div class="field"><span class="label">Direction</span>
+        <div class="radios"><label><input type="radio" name="d"> Upload: this computer is the original</label>
+          <label><input type="radio" name="d" checked> Download: this computer gets a copy</label></div></div>
+      <div class="field"><span class="label">Folder on this computer</span>
+        <div class="row" style="flex-wrap:nowrap"><input class="mono" value="/home/alice/Music" style="flex:1"><button class="secondary">Choose folder…</button></div></div>
+    </div>
+    <div class="footer"><button class="secondary">Cancel</button><button>Add folder</button></div>
+  </div>
+</div>
+<script src="../app-shared/shell.js"></script>
+</body>
+</html>

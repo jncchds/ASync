@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: app settings</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../app-shared/app.css">
+</head>
+<body>
+<div class="mock-note">Settings: Updates folded into "This app" (desktop only; phones have none). No "Open the web UI" button (the top bar has it,
+  plus the tray). Agent line without the pid. One GitHub link (About); the version pill is no longer a link.
+  Phones keep "Folders on this phone" and "Background sync" (shown at 390 px).</div>
+<div class="app">
+  <div class="content">
+    <div class="head"><span class="h1">Settings</span><button class="secondary">Done</button></div>
+
+    <div class="card" style="gap:12px">
+      <span class="h2">This app</span>
+      <label class="check desktop-only"><input type="checkbox" checked> Start ASync when I log in</label>
+      <label class="check"><input type="checkbox" checked> Notify me when a folder fails to sync or has conflicts</label>
+      <div><span class="label">Theme</span>
+        <div class="radios"><label><input type="radio" name="t"> Light</label><label><input type="radio" name="t"> Dark</label>
+          <label><input type="radio" name="t" checked> Same as the system</label></div></div>
+      <div class="desktop-only">
+        <label class="check"><input type="checkbox" checked> Check for new versions automatically</label>
+        <div class="row" style="margin-top:6px"><span class="muted small" style="flex:1">Up to date (checked 2 h ago).</span>
+          <button class="small secondary">Check now</button></div>
+      </div>
+    </div>
+
+    <div class="card" style="gap:10px">
+      <span class="h2">This device</span>
+      <div>alice-laptop · alice on https://async.example.net</div>
+      <label class="check"><input type="checkbox" checked> Allow browsing folders from the web</label>
+      <div class="muted small" style="margin-top:-6px">When you attach a folder in the web UI, you can pick its place on this computer instead of typing the
+        path. Nothing is listed unless you ask, and only while this computer is online.</div>
+      <div><button class="danger">Sign out of this device…</button></div>
+    </div>
+
+    <div class="card phone-only">
+      <span class="h2">Folders on this phone</span>
+      <div class="row"><span class="label" style="margin:0">All files access</span><span class="pill success">Allowed</span></div>
+      <div>Folders can use their real paths: faster, and changed files are noticed.</div>
+      <div><button class="secondary">Turn off in Android settings</button></div>
+    </div>
+
+    <div class="card phone-only" style="gap:12px">
+      <span class="h2">Background sync</span>
+      <div><span class="label">Battery</span><div>Unrestricted: ASync may run in the background.</div></div>
+      <div><span class="label">Wake-ups from the server</span><div>On, through ntfy.</div></div>
+      <div><span class="label">Remind me when nothing synced for</span><select style="max-width:180px"><option>7 days</option></select></div>
+    </div>
+
+    <div class="card" style="gap:6px">
+      <span class="h2">About</span>
+      <div>ASync 0.1.10</div>
+      <div class="muted">Agent 0.1.10 (background service)</div>
+      <div class="muted small">ASync by CHDS: created and maintained by CHDS, built together with Claude by Anthropic. MIT licence.</div>
+      <div><a href="#">Source code, releases and issues on GitHub</a></div>
+    </div>
+  </div>
+</div>
+<script src="../app-shared/shell.js"></script>
+<script>if (document.body.classList.contains('phone')) document.querySelectorAll('.desktop-only').forEach(e => e.remove())</script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+/* The desktop/phone app (Avalonia) drawn in HTML: the web UI's tokens (../web-shared/index.css), the app's shell and classes. */
+@font-face { font-family: 'Inter Variable'; src: url(../web-shared/inter.woff2) format('woff2'); font-weight: 100 900; }
+
+body { font-size: 14px; }
+.topbar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; }
+.logo svg { width: 16px; height: 16px; fill: var(--accent-contrast); }
+.brand { font-weight: 700; font-size: 16px; }
+.topbar .spacer { flex: 1; }
+.iconbtn {
+  background: transparent; color: var(--text-muted); border: none; padding: 5px 8px; font-weight: 500; font-size: 13.5px; gap: 6px;
+}
+.iconbtn:hover { background: var(--accent-faint); color: var(--text); }
+.ic { width: 16px; height: 16px; fill: currentColor; flex-shrink: 0; }
+.phone .bar-label { display: none; }
+
+.banner { padding: 8px 14px; background: var(--accent-faint); border-bottom: 1px solid var(--accent-soft); display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.banner span { flex: 1; }
+
+.content { max-width: 860px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.h1 { font-size: 20px; font-weight: 700; }
+.h2 { font-size: 15px; font-weight: 600; }
+.h3 { font-size: 13.5px; font-weight: 600; }
+.muted { color: var(--text-muted); }
+.small { font-size: 12.5px; }
+.mono { font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.label { font-size: 12.5px; color: var(--text-muted); margin-bottom: 4px; display: block; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.head { display: flex; align-items: center; gap: 8px; }
+.head > :first-child { flex: 1; }
+
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; background: var(--muted-faint); color: var(--text-muted); white-space: nowrap; }
+.pill.accent { background: var(--accent-faint); color: var(--accent); }
+.pill.success { background: var(--success-faint); color: var(--success); }
+.pill.warning { background: var(--warning-faint); color: var(--warning); }
+.pill.danger { background: var(--danger-faint); color: var(--danger); }
+
+.notice { border: 1px solid var(--warning-line); background: var(--warning-faint); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.notice.info { border-color: var(--accent-soft); background: var(--accent-faint); }
+.notice.error { border-color: var(--danger-line); background: var(--danger-faint); }
+.error-text { color: var(--danger); }
+
+/* Folder card: title and pills on the left, the main actions on the right (under it when narrow). */
+.folder-head { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.folder-head .title { flex: 1; min-width: 200px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.folder-head .title strong { font-size: 15.5px; font-weight: 600; margin-right: 4px; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; position: relative; }
+.phone .folder-head .actions { order: 3; width: 100%; }
+progress { width: 100%; height: 6px; accent-color: var(--accent); }
+
+/* The "More" menu (⋯), like the web UI's MoreMenu. */
+.menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 190px; padding: 4px; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow);
+}
+.phone .menu { right: auto; left: 0; }
+.menu button { justify-content: flex-start; background: transparent; color: var(--text); border: none; font-weight: 500; padding: 6px 10px; font-size: 13px; }
+.menu button:hover { background: var(--accent-faint); }
+.menu button.danger-item { color: var(--danger); }
+.menu hr { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
+
+/* Forms */
+input[type=text], input:not([type]), select {
+  width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--input-bg); color: var(--text);
+  font: inherit; font-size: 14px;
+}
+.field { display: flex; flex-direction: column; }
+.hint { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.phone .grid2 { grid-template-columns: 1fr; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px; }
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: 0; text-align: left; padding: 7px 11px; border-radius: 8px;
+  background: transparent; color: var(--text); border: 1px solid var(--border); font-weight: 600; }
+.choice span { font-weight: 400; font-size: 12.5px; color: var(--text-muted); }
+.choice.selected { border-color: var(--accent); background: var(--accent-faint); }
+.choice:hover { background: var(--accent-faint); color: var(--text); }
+.check { display: flex; gap: 8px; align-items: flex-start; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; margin-top: 2px; }
+.radios { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.radios label, label.check { display: flex; flex-direction: row; gap: 6px; align-items: center; font-size: 14px; color: var(--text); margin: 0; }
+.radios input, .check input { accent-color: var(--accent); width: auto; flex: none; }
+.advanced { border-top: 1px solid var(--border); padding-top: 10px; }
+.advanced > summary { color: var(--text-muted); font-weight: 600; font-size: 13px; cursor: pointer; }
+.advanced[open] > summary { margin-bottom: 12px; }
+.footer { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.footer .left { margin-right: auto; }
+
+/* The one dialog style: Border.dialog (card + Shadow token) over the Backdrop. */
+.stage { position: relative; }
+.backdrop { position: absolute; inset: 0; background: light-dark(#2a153066, #00000099); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.dialog {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; width: 100%; max-width: 460px;
+  box-shadow: 0 8px 32px var(--shadow); display: flex; flex-direction: column; gap: 12px;
+}
+.dialog.wide { max-width: 600px; }
+
+/* Log */
+.loglist { padding: 6px 12px; }
+.logline { display: grid; grid-template-columns: 76px auto auto 1fr; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); align-items: start; font-size: 13px; }
+.logline:last-child { border-bottom: none; }
+.phone .logline { grid-template-columns: auto auto 1fr; }
+.phone .logline .msg { grid-column: 1 / -1; }
+.logline .pill.source { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+body:not(.phone) .phone-only { display: none; }
+.mock-note { font-size: 12px; color: var(--accent-contrast); background: var(--accent); border-radius: 6px; padding: 4px 8px; margin: 12px 16px 0; }
+.frame { border-bottom: 6px dashed var(--border); padding-bottom: 12px; margin-bottom: 4px; }

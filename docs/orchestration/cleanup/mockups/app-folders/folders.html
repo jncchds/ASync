@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: app folders</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../app-shared/app.css">
+</head>
+<body>
+<div class="mock-note">Folders: the top bar's three buttons use one icon set. One "Add folder…" (new or existing). Each card: type pill + one state pill
+  (the web's wording and colours), two lines of text, the main actions and ⋯ for the rest.</div>
+<div class="app">
+  <div class="content">
+    <div class="card">
+      <div class="row"><span class="h1">alice-laptop</span><span class="pill success">Connected</span></div>
+      <div class="muted">alice on https://async.example.net</div>
+      <div class="row"><button>Sync all now</button><button class="secondary">Pause all</button></div>
+    </div>
+
+    <div class="head" style="margin:6px 0 0 2px"><span class="h2">Folders</span><button class="small">Add folder…</button></div>
+
+    <!-- Two-way, fine -->
+    <div class="card">
+      <div class="folder-head">
+        <div class="title"><strong>Documents</strong><span class="pill accent">Two-way sync</span><span class="pill success">Up to date</span></div>
+        <div class="actions"><button class="small">Sync now</button><button class="small secondary">Open folder</button>
+          <button class="small secondary" title="More"><i data-ic="more"></i></button></div>
+      </div>
+      <div class="mono muted">/home/alice/Documents</div>
+      <div class="small muted">Synced 3 min ago: 2 up, 0 down, 0 deleted · next run in 57 min</div>
+    </div>
+
+    <!-- Backup, syncing, More menu open -->
+    <div class="card">
+      <div class="folder-head">
+        <div class="title"><strong>Laptop backup</strong><span class="pill accent">Backup</span><span class="pill accent">Backing up</span></div>
+        <div class="actions"><button class="small" disabled>Sync now</button><button class="small secondary">Open folder</button>
+          <button class="small secondary" title="More"><i data-ic="more"></i></button>
+          <div class="menu">
+            <button>Pause</button>
+            <button>Change folder…</button>
+            <button>Ignored here…</button>
+            <button>Conditions…</button>
+            <hr>
+            <button class="danger-item">Stop syncing here…</button>
+          </div>
+        </div>
+      </div>
+      <div class="mono muted">/home/alice</div>
+      <progress value="42" max="100"></progress>
+      <div class="small">Uploading: 1,204 of 2,880 files · 1.2 GB of 2.9 GB</div>
+      <div class="small muted">Ignored here: node_modules  .cache  Downloads</div>
+    </div>
+
+    <!-- E2E, locked -->
+    <div class="card">
+      <div class="folder-head">
+        <div class="title"><strong>Vault</strong><span class="pill accent">Backup · 🔒 End-to-end</span><span class="pill warning">Locked</span></div>
+        <div class="actions"><button class="small">Unlock…</button>
+          <button class="small secondary" title="More"><i data-ic="more"></i></button></div>
+      </div>
+      <div class="mono muted">/home/alice/Vault</div>
+      <div class="notice small">Locked on this device: unlock it with the passphrase or the recovery key to back it up here.</div>
+    </div>
+
+    <!-- Failing with a server alert -->
+    <div class="card">
+      <div class="folder-head">
+        <div class="title"><strong>Music</strong><span class="pill accent">Mirror</span><span class="pill danger">⚠ Failing</span></div>
+        <div class="actions"><button class="small">Sync now</button><button class="small secondary">Open folder</button>
+          <button class="small secondary" title="More"><i data-ic="more"></i></button></div>
+      </div>
+      <div class="mono muted">/mnt/music · ↑ this device is the original</div>
+      <div class="small error-text">Failed 2 h ago: Cannot read /mnt/music: permission denied</div>
+    </div>
+
+    <!-- Phones only: Photos (main: Back up now, Photos…; ⋯: Pause, Restore…, Conditions…, Stop syncing here…) -->
+    <div class="card phone-only">
+      <div class="folder-head">
+        <div class="title"><strong>Photos</strong><span class="pill accent">Backup · Photos &amp; videos</span><span class="pill success">Up to date</span></div>
+        <div class="actions"><button class="small">Back up now</button><button class="small secondary">Photos…</button>
+          <button class="small secondary" title="More"><i data-ic="more"></i></button></div>
+      </div>
+      <div class="small muted">All photos and videos · 4,812 photos, 233 videos · 38.2 GB</div>
+      <div class="small muted">Backed up 20 min ago: 3 new · on Wi-Fi, while charging</div>
+    </div>
+
+    <!-- No local folder -->
+    <div class="card">
+      <div class="folder-head">
+        <div class="title"><strong>Projects</strong><span class="pill accent">Two-way sync</span><span class="pill warning">No local folder</span></div>
+        <div class="actions"><button class="small">Choose folder…</button>
+          <button class="small secondary" title="More"><i data-ic="more"></i></button></div>
+      </div>
+      <div class="small muted">Waits for a folder on this computer.</div>
+    </div>
+  </div>
+</div>
+<script src="../app-shared/shell.js"></script>
+</body>
+</html>
