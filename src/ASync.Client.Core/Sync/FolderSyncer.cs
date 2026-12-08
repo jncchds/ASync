@@ -212,6 +212,8 @@ public sealed class FolderSyncer
         Dictionary<string, LocalFile> local;
         if (full is null)
         {
+            // The watcher reports no event for the root's own permissions: a root made unreadable must not pass as "no changes".
+            ListOrRefuse("");
             Progress?.Step($"Checking {Count(changes!.Count, "changed local path")}");
             local = ScanChanged(changes!, result, unknown);
             result.Scan = $"{changes!.Count} changed path{(changes.Count == 1 ? "" : "s")}";
