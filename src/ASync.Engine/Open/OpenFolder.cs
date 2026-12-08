@@ -98,6 +98,20 @@ public sealed class OpenFolder : ILiveTreeAccess
         return new OpenFolder(storage, layout, history);
     }
 
+    /// <summary>Writes <c>layout.json</c> (a conversion changes its encryption).</summary>
+    public static Task WriteLayoutAsync(IStorageBackend storage, LayoutFile layout, CancellationToken ct = default) =>
+        storage.WriteAllBytesAsync(LayoutPath, JsonSerializer.SerializeToUtf8Bytes(layout, OpenJson.Default.LayoutFile), ct);
+
+    /// <summary>The folder over an existing history store, writing <c>layout.json</c> when it is missing (a conversion's last step).</summary>
+    public static async Task<OpenFolder> OpenOrCreateAsync(IStorageBackend storage, bool encrypted, Repo history, CancellationToken ct = default)
+    {
+        if (await ReadLayoutAsync(storage, ct) is { } existing) return new OpenFolder(storage, existing, history);
+        var layout = new LayoutFile(LayoutFile.OpenFormat, 1, Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)),
+            encrypted ? LayoutFile.Encrypted : LayoutFile.None, DateTimeOffset.UtcNow);
+        await WriteLayoutAsync(storage, layout, ct);
+        return new OpenFolder(storage, layout, history);
+    }
+
     /// <summary>Creates an unencrypted folder (its history keys in an open key file).</summary>
     public static Task<OpenFolder> CreateUnencryptedAsync(IStorageBackend storage, CancellationToken ct = default)
     {
