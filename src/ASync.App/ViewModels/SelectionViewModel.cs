@@ -307,12 +307,7 @@ public sealed partial class SelectionViewModel : ObservableObject, IOverlay
     [RelayCommand(CanExecute = nameof(CanSave))]
     private async Task Save()
     {
-        Working = true;
-        try
-        {
-            if (await _apply(this)) Close();
-        }
-        finally { Working = false; }
+        if (await BusyFlag.Run(b => Working = b, () => _apply(this))) Close();
     }
 
     [RelayCommand]

@@ -130,14 +130,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 
     private async Task SetBrowsingAsync(bool value)
     {
-        if (!await _shell.RunAsync(async (s, ct) => await s.SetBrowsingAsync(value, ct)))
-        {
-            Error = _shell.Message;
-            _updatingBrowsing = true;
-            AllowBrowsing = !value;
-            _updatingBrowsing = false;
-        }
-        else Error = null;
+        Error = await _shell.TryAsync(async (s, ct) => await s.SetBrowsingAsync(value, ct));
+        if (Error is null) return;
+        _updatingBrowsing = true;
+        AllowBrowsing = !value;
+        _updatingBrowsing = false;
     }
 
     public void Update(AgentStatusDto status)
@@ -196,9 +193,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
     private async Task ConfirmSignOut()
     {
         ConfirmingSignOut = false;
-        var ok = await _shell.RunAsync((s, ct) => s.ForgetAsync(ct)!);
-        if (ok) _shell.Close(this);
-        else if (_shell.MessageIsError) Error = _shell.Message;
+        Error = await _shell.TryAsync((s, ct) => s.ForgetAsync(ct)!);
+        if (Error is null) _shell.Close(this);
     }
 
     [RelayCommand]

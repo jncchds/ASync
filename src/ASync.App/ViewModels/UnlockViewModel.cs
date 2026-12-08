@@ -69,18 +69,8 @@ public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, 
     {
         var secret = Secret;
         Secret = "";
-        IsBusy = true;
-        Error = null;
-        try
-        {
-            var ok = await shell.RunAsync((s, ct) => s.UnlockAsync(FolderId, secret, ct)!);
-            if (ok) shell.Close(this);
-            else TakeError();
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        Error = await BusyFlag.Run(b => IsBusy = b, () => shell.TryAsync((s, ct) => s.UnlockAsync(FolderId, secret, ct)!));
+        if (Error is null) shell.Close(this);
     }
 
     private bool CanSetUp() => !IsBusy && Secret.Length > 0 && Confirm.Length > 0;
@@ -103,29 +93,13 @@ public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, 
             Error = "Choose a passphrase of at least 8 characters.";
             return;
         }
-        IsBusy = true;
-        try
+        string? key = null;
+        Error = await BusyFlag.Run(b => IsBusy = b, () => shell.TryAsync(async (s, ct) =>
         {
-            string? key = null;
-            var ok = await shell.RunAsync(async (s, ct) =>
-            {
-                key = await s.InitEncryptionAsync(FolderId, passphrase, ct);
-                return null;
-            });
-            if (ok && key is not null) RecoveryKey = key;
-            else TakeError();
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private void TakeError()
-    {
-        if (!shell.MessageIsError) return;
-        Error = shell.Message;
-        shell.ShowMessage(null);
+            key = await s.InitEncryptionAsync(FolderId, passphrase, ct);
+            return null;
+        }));
+        RecoveryKey = key;
     }
 
     bool IOverlay.IsDialog => true;

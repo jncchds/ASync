@@ -404,21 +404,26 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     public async Task<bool> RunAsync(Func<IAgentSession, CancellationToken, Task<string?>> action)
     {
-        if (Session is not { } session)
-        {
-            ShowMessage("The ASync agent is not running.", error: true);
-            return false;
-        }
+        if (await TryAsync(action) is not { } error) return true;
+        ShowMessage(error, error: true);
+        return false;
+    }
+
+    /// <summary>
+    /// Like <see cref="RunAsync"/>, but the error is returned for a form or dialog to show beside its fields, not at the top.
+    /// Null when it worked (its message is shown at the top).
+    /// </summary>
+    public async Task<string?> TryAsync(Func<IAgentSession, CancellationToken, Task<string?>> action)
+    {
+        if (Session is not { } session) return "The ASync agent is not running.";
         try
         {
-            var message = await action(session, _stop.Token);
-            if (message is not null) ShowMessage(message);
-            return true;
+            if (await action(session, _stop.Token) is { } message) ShowMessage(message);
+            return null;
         }
         catch (Exception e) when (AgentErrors.IsTransient(e))
         {
-            ShowMessage(e.Message, error: true);
-            return false;
+            return e.Message;
         }
     }
 

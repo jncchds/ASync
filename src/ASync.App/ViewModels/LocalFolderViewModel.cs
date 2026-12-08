@@ -20,20 +20,34 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
     private readonly Func<Task> _systemPicker;
     private readonly string? _startAt;
 
-    /// <param name="apply">Sets the chosen real path as the folder's local path; false when that failed (the dialog stays).</param>
-    /// <param name="systemPicker">Today's system picker (ACTION_OPEN_DOCUMENT_TREE), the fallback without the permission.</param>
-    /// <param name="startAt">The folder's current local path (a real path or a document tree), where the picker opens.</param>
-    public LocalFolderViewModel(ShellViewModel shell, IStorageAccess storage, string folderName, Func<string, Task<bool>> apply, Func<Task> systemPicker, string? startAt)
+    private LocalFolderViewModel(ShellViewModel shell, IStorageAccess storage, string title, Func<string, Task<bool>> apply, Func<Task> systemPicker, string? startAt)
     {
         _shell = shell;
         _storage = storage;
         _apply = apply;
         _systemPicker = systemPicker;
         _startAt = startAt;
-        Title = $"Where \"{folderName}\" syncs on this {shell.Platform.DeviceNoun}";
+        Title = title;
         storage.Changed += OnStorageChanged;
         if (storage.HasAllFilesAccess) StartPicking();
         else IsExplaining = true;
+    }
+
+    /// <summary>
+    /// Chooses where a folder lives on this device. On a phone: the in-app picker over real paths with All files access, else first
+    /// the screen that explains it, which also offers the system's picker (a document tree). Elsewhere the platform's own picker.
+    /// </summary>
+    /// <param name="title">"Where "Docs" syncs on this phone".</param>
+    /// <param name="current">The folder's local path now (a real path or a document tree), where the pickers open.</param>
+    /// <param name="apply">Takes the chosen path; false when that failed (the in-app picker stays open).</param>
+    public static async Task ChooseAsync(ShellViewModel shell, string title, string? current, Func<string, Task<bool>> apply)
+    {
+        async Task SystemPicker()
+        {
+            if (await shell.Platform.PickFolderAsync(title, current) is { } picked) await apply(picked);
+        }
+        if (shell.Platform.Storage is { } storage) shell.Push(new LocalFolderViewModel(shell, storage, title, apply, SystemPicker, current));
+        else await SystemPicker();
     }
 
     public string Title { get; }
@@ -209,15 +223,7 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
             Error = invalid;
             return;
         }
-        Busy = true;
-        try
-        {
-            if (await _apply(CurrentPath)) Close();
-        }
-        finally
-        {
-            Busy = false;
-        }
+        if (await BusyFlag.Run(b => Busy = b, () => _apply(CurrentPath))) Close();
     }
 
     // ── The explanation ───────────────────────────────────────────────────────

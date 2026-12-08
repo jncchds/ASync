@@ -143,23 +143,13 @@ public sealed partial class EnrollViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanEnroll))]
     private async Task Enroll()
     {
-        IsBusy = true;
-        Error = null;
-        try
+        Error = await BusyFlag.Run(b => IsBusy = b, () => _shell.TryAsync(async (s, ct) =>
         {
-            var ok = await _shell.RunAsync(async (s, ct) =>
-            {
-                var status = await s.EnrollAsync(Server.Trim(), Code.Trim(), DeviceName.Trim(), _shell.Platform.Platform, ct);
-                Remember(status.Device?.ServerUrl);
-                return $"Enrolled \"{status.Device?.DeviceName}\". Attach folders to it in the web UI.";
-            });
-            if (ok) Code = "";
-            else TakeError();
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            var status = await s.EnrollAsync(Server.Trim(), Code.Trim(), DeviceName.Trim(), _shell.Platform.Platform, ct);
+            Remember(status.Device?.ServerUrl);
+            return $"Enrolled \"{status.Device?.DeviceName}\". Attach folders to it in the web UI.";
+        }));
+        if (Error is null) Code = "";
     }
 
     private bool CanStart() => !IsBusy && Server.Trim().Length > 0 && DeviceName.Trim().Length > 0;
@@ -167,30 +157,17 @@ public sealed partial class EnrollViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanStart))]
     private async Task StartDeviceCode()
     {
-        IsBusy = true;
-        Error = null;
-        try
+        PendingEnrollmentDto? started = null;
+        Error = await BusyFlag.Run(b => IsBusy = b, () => _shell.TryAsync(async (s, ct) =>
         {
-            PendingEnrollmentDto? started = null;
-            var ok = await _shell.RunAsync(async (s, ct) =>
-            {
-                started = await s.StartDeviceCodeAsync(Server.Trim(), DeviceName.Trim(), _shell.Platform.Platform, ct);
-                return null;
-            });
-            if (!ok || started is null)
-            {
-                TakeError();
-                return;
-            }
-            Pending = started;
-            Remember(started.Server);
-            // A phone shows the code to approve on a computer; it does not open its own browser.
-            if (_shell.Platform.OffersWebUi) await _shell.Platform.OpenUrlAsync(started.VerificationUri);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            started = await s.StartDeviceCodeAsync(Server.Trim(), DeviceName.Trim(), _shell.Platform.Platform, ct);
+            return null;
+        }));
+        if (started is null) return;
+        Pending = started;
+        Remember(started.Server);
+        // A phone shows the code to approve on a computer; it does not open its own browser.
+        if (_shell.Platform.OffersWebUi) await _shell.Platform.OpenUrlAsync(started.VerificationUri);
     }
 
     [RelayCommand]
@@ -209,14 +186,6 @@ public sealed partial class EnrollViewModel : ObservableObject
             return null;
         });
         Pending = null;
-    }
-
-    /// <summary>The error goes next to the form rather than into the banner.</summary>
-    private void TakeError()
-    {
-        if (!_shell.MessageIsError) return;
-        Error = _shell.Message;
-        _shell.ShowMessage(null);
     }
 
     private void Remember(string? server)

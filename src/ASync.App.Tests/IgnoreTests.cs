@@ -174,8 +174,8 @@ public sealed class IgnoreTests
     {
         var docs = Statuses.Folder() with { FolderExcludes = ["*.tmp"], DeviceExcludes = ["/Videos"] };
         var photos = Statuses.Folder(2, "Camera", "") with { Kind = FolderKind.Photos, DeviceExcludes = [] };
-        var older = Statuses.Folder(3, "Old", "/home/alice/Old"); // an older agent: no excludes reported
-        await using var f = await new ShellFixture().StartAndWait(Statuses.Connected(docs, photos, older));
+        var unplaced = Statuses.Folder(3, "Unplaced", ""); // no local path yet
+        await using var f = await new ShellFixture().StartAndWait(Statuses.Connected(docs, photos, unplaced));
         var card = f.Shell.Dashboard.Folders.Single(x => x.Id == 1);
         Assert.True(card.CanIgnore);
         Assert.Equal("Ignored on this computer: /Videos", card.IgnoreText);

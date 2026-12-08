@@ -111,8 +111,14 @@ public sealed class Automation : BroadcastReceiver
                 // "choose <folder> [content://…/document/… to open the picker at]": the real system picker; the test taps it.
                 var a = arg.Split(' ', 2);
                 AndroidPlatform.PickerStartOverride = a.Length > 1 ? a[1] : null;
-                _ = Folder(a[0]).ChooseSystemFolderCommand.ExecuteAsync(null); // returns when the picker closes
+                var folder = Folder(a[0]);
+                _ = PickSystemAsync(); // returns when the picker closes
                 return "picker open";
+
+                async Task PickSystemAsync()
+                {
+                    if (await shell.Platform.PickFolderAsync(folder.Name, null) is { } picked) await folder.SetPathAsync(picked);
+                }
             }
             case "choose-local":
             {

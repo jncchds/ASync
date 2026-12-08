@@ -213,6 +213,32 @@ public class ShellViewModelTests
     private sealed class OtherOverlay : IOverlay;
 
     [Fact]
+    public async Task BusyFlag_IsSetWhileTheWorkRuns_AndClearedWhenItEndsOrThrows()
+    {
+        var seen = new List<bool>();
+        var gate = new TaskCompletionSource<int>();
+        var run = BusyFlag.Run(seen.Add, () => gate.Task);
+        Assert.Equal([true], seen);
+        gate.SetResult(7);
+        Assert.Equal(7, await run);
+        Assert.Equal([true, false], seen);
+
+        await Assert.ThrowsAsync<IOException>(() => BusyFlag.Run(seen.Add, () => Task.FromException(new IOException("gone"))));
+        Assert.Equal([true, false, true, false], seen);
+    }
+
+    [Fact]
+    public async Task TryAsync_ReturnsTheError_ForAFormToShow_InsteadOfTheBanner()
+    {
+        await using var f = new ShellFixture().Start(Statuses.Connected());
+        await ShellFixture.Until(() => f.Shell.Session is not null, "the session");
+        Assert.Equal("refused", await f.Shell.TryAsync((_, _) => Task.FromException<string?>(new ControlException("refused"))));
+        Assert.Null(f.Shell.Message);
+        Assert.Null(await f.Shell.TryAsync((_, _) => Task.FromResult<string?>("done")));
+        Assert.Equal("done", f.Shell.Message);
+    }
+
+    [Fact]
     public async Task Overlays_PushAndPop_DialogsSitOverCovers_AndEachIsClosedOnce()
     {
         await using var f = new ShellFixture().Start(Statuses.Connected());

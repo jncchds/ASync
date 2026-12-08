@@ -207,18 +207,16 @@ public sealed partial class IgnoreViewModel : ObservableObject, IOverlay
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private async Task Save()
     {
-        IsBusy = true;
         Error = null;
         try
         {
-            if (await _apply(Excludes)) _close();
+            if (await BusyFlag.Run(b => IsBusy = b, () => _apply(Excludes))) _close();
             else Error ??= "Could not save.";
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException)
         {
             Error = e.Message;
         }
-        finally { IsBusy = false; }
     }
 
     private bool NotBusy() => !IsBusy;

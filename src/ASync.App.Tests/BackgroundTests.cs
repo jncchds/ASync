@@ -30,7 +30,7 @@ public class BackgroundTests
 
         f.Agent.PushFolder(WithConditions(RunConditionsDto.None));
         await ShellFixture.Until(() => folder.ConditionsText is null);
-        Assert.Null(folder.WaitingText);
+        Assert.DoesNotContain("Wi-Fi", folder.NextRunText);
         Assert.Null(FolderViewModel.Describe(new RunConditionsDto()));
         Assert.Equal("Runs by itself only when the battery is not low", FolderViewModel.Describe(new RunConditionsDto(BatteryNotLow: true)));
     }

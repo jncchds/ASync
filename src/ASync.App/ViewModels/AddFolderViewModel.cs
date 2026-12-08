@@ -279,21 +279,12 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
             Error = "The ASync agent is not running.";
             return;
         }
-        IsBusy = true;
         Error = null;
-        try
+        await BusyFlag.Run(b => IsBusy = b, async () =>
         {
-            var options = await session.FolderOptionsAsync(CancellationToken.None);
-            Apply(options);
-        }
-        catch (Exception e) when (AgentErrors.IsTransient(e))
-        {
-            Error = e.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            try { Apply(await session.FolderOptionsAsync(CancellationToken.None)); }
+            catch (Exception e) when (AgentErrors.IsTransient(e)) { Error = e.Message; }
+        });
     }
 
     private bool NotBusy() => !IsBusy;
@@ -511,34 +502,16 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
 
     private static string Quote(string name) => name.StartsWith("the ", StringComparison.Ordinal) ? name : $"\"{name}\"";
 
-    /// <summary>
-    /// The platform's picker: on a phone the All files access picker (or first its explanation, which offers the system
-    /// picker), elsewhere the native folder picker.
-    /// </summary>
+    /// <summary>Where it lives here (<see cref="LocalFolderViewModel.ChooseAsync"/>).</summary>
     [RelayCommand]
-    private async Task ChooseLocal()
-    {
-        var title = $"Where {Quote(FolderLabel)} lives on this {DeviceNoun}";
-        if (_shell.Platform.Storage is { } storage)
-        {
-            _shell.Push(new LocalFolderViewModel(_shell, storage, FolderLabel, path =>
-            {
-                LocalPath = path;
-                return Task.FromResult(true);
-            }, ChooseSystemLocalAsync, HasLocalPath ? LocalPath : null));
-            return;
-        }
-        if (await _shell.Platform.PickFolderAsync(title, HasLocalPath ? LocalPath : null) is { } picked) LocalPath = picked;
-    }
-
-    private async Task ChooseSystemLocalAsync()
+    private Task ChooseLocal() => LocalFolderViewModel.ChooseAsync(_shell, LocalTitle, HasLocalPath ? LocalPath : null, path =>
     {
         var previous = LocalPath;
-        if (await _shell.Platform.PickFolderAsync(LocalTitle, HasLocalPath ? LocalPath : null) is not { } picked) return;
-        LocalPath = picked;
+        LocalPath = path;
         // A document tree this form took and no longer uses gives its permission back.
-        if (previous.StartsWith("content://", StringComparison.Ordinal) && previous != picked) _shell.Platform.Storage?.ReleaseTree(previous);
-    }
+        if (previous.StartsWith("content://", StringComparison.Ordinal) && previous != path) _shell.Platform.Storage?.ReleaseTree(previous);
+        return Task.FromResult(true);
+    });
 
     // ── Submitting ────────────────────────────────────────────────────────────
 
@@ -555,25 +528,23 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
             Error = "The ASync agent is not running.";
             return;
         }
-        IsBusy = true;
         Error = null;
-        try
+        await BusyFlag.Run(b => IsBusy = b, async () =>
         {
-            if (IsJoining) await JoinAsync(session);
-            else await CreateAsync(session);
-        }
-        catch (ControlException e) when (e.Refused)
-        {
-            Refusal = e.Message; // turned off in the meantime: the page's state
-        }
-        catch (Exception e) when (AgentErrors.IsTransient(e))
-        {
-            Error = e.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            try
+            {
+                if (IsJoining) await JoinAsync(session);
+                else await CreateAsync(session);
+            }
+            catch (ControlException e) when (e.Refused)
+            {
+                Refusal = e.Message; // turned off in the meantime: the page's state
+            }
+            catch (Exception e) when (AgentErrors.IsTransient(e))
+            {
+                Error = e.Message;
+            }
+        });
     }
 
     private async Task CreateAsync(IAgentSession session)
