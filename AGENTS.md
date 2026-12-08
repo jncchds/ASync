@@ -1418,8 +1418,7 @@ loop with `Task.Run`, so a slow disk does not hold up events) and reports the st
 **The setting "Allow browsing folders from the web"** (default on; since task 19 it also covers a phone's photo albums, see "Extra
 data sources") belongs to the agent, since the agent answers:
 `agent-settings.json` in its config directory (`AgentSettings`), changed with the control operation `set-browsing
-{enabled}` (still protocol 1; `AgentStatusDto.Browsing {allowed, locked, unavailable}`; an older agent sends none and
-the app hides the setting). The desktop app and the Android app show it in Settings ("This device"); the CLI has
+{enabled}` (still protocol 1; `AgentStatusDto.Browsing {allowed, locked, unavailable}`). The desktop app and the Android app show it in Settings ("This device"); the CLI has
 `async-cli browsing [--on|--off]` (through the running agent, else it writes the file). `async-cli run --no-browse`
 and `ASYNC_ALLOW_BROWSE=0|false|off|no` (any host, e.g. the Docker image or a service unit) force it off for the
 process: the status says `locked`, the app's checkbox is disabled with the reason, and `set-browsing on` is refused.
@@ -1516,12 +1515,13 @@ server, so nothing was changed: …", an older server (a bare 404/405) as "The s
 update it."; then the agent reloads its folders, so the new one runs at once. `leave-folder` treats a folder the server no
 longer lists for this device (deleted, or detached in the web UI meanwhile), or a 404 with our message from the leave
 itself, as already left: it reloads (the worker stops) and answers "… it was already removed on the server", not an error. The desktop app reaches these over the
-control channel, the Android app in process (`InProcessAgentConnector`); an older agent answers "Unknown operation".
+control channel, the phone apps in process (`InProcessAgentConnector`).
 
-**App** (`AddFolderViewModel`, `Views/AddFolderView.axaml`, shown over the page like the settings: `ShellViewModel.
-AddFolderPage`, opened by the dashboard's *New folder…* and *Add to a folder…*, closed by Back after the folder picker):
+**App** (`AddFolderViewModel`, `Views/AddFolderView.axaml`, a cover over the page like the settings, opened by the dashboard's *New folder…* and *Add to a folder…*, closed by Back after the folder picker):
 - It asks `folder-options` first. With the flag off it shows the refusal ("… Allowed in the web UI under Devices") with *Try
-  again*; a 403 arriving later (switched off while the form was open) turns into the same.
+  again*; a 403 arriving later (switched off while the form was open) comes as a refused `ControlException`
+  (`ControlResponse.Refused`) and turns into the same. The form is a folder kind (`FolderKind`) and a mode (`SyncMode`),
+  chosen together from one list of types, plus the encryption (`FolderEncryption`).
 - *New folder:* name; Two-way / Mirror / Backup (a hint each); Mirror direction ("Upload: this phone is the original",
   "Download: this phone gets a copy"); end-to-end encryption (any mode); "Where photos go" (Photos folders, the path template); storage (a combo of
   the owner's back-ends: "NAS (SFTP)", "Server disk (server disk, shared)"); the directory on the storage, filled in from the
@@ -1583,7 +1583,7 @@ the combined list makes the next run list the storage in full, as a change of th
   `DeviceCreateFolderRequest` / `DeviceJoinFolderRequest`); null keeps them, `[]` clears them. Cleaned like the folder's
   (`ExcludeRules.Clean`: trimmed, no empty lines, no duplicates); at most 200 patterns of at most 1000 characters.
 - Shown in `FolderDeviceDto.Excludes` (the web UI's *Ignores N* pill), `DeviceFolderDto.DeviceExcludes`, and to the apps in
-  `FolderStatusDto.FolderExcludes` / `DeviceExcludes` (null from an older agent: the app then hides *Ignored here…*).
+  `FolderStatusDto.FolderExcludes` / `DeviceExcludes`.
 - Control channel: `set-excludes` (folderId, excludes: the whole list), and `join-folder` / `create-folder` carry them.
 
 **Pattern rules** are the engine's `Glob`, repeated in `ASync.Contracts.ExcludeRules` (the apps and server do not reference the
@@ -1594,7 +1594,7 @@ matches (a wildcard, the folder's excludes, an ignored folder above) are shown u
 
 **The ignore tree.** Web UI: `IgnoreTree` in the device-folder form, below the path (*Choose what to ignore…*); it lists through the
 device browse endpoint (task 17), so it needs the device online and browsable; offline, patterns can still be typed. Apps:
-`IgnoreViewModel` / `IgnoreView`, a dialog over the shell (`ShellViewModel.IgnoreDialog`), opened from *New folder* / *Add to a
+`IgnoreViewModel` / `IgnoreView`, a dialog overlay, opened from *New folder* / *Add to a
 folder* (*Choose what to ignore…*) and from each Files folder card (*Ignored here…*, saved with `set-excludes`). It reads the folder
 with `System.IO` (hidden entries too, links not followed, 1000 entries per directory); a folder chosen with Android's picker (a
 `content://` tree) has no tree, only patterns.
@@ -1617,7 +1617,7 @@ the device's own view, set/cleared by the device, 200 limit, create and join wit
 `ControlChannelTests` (`set-excludes`, `join-folder` with and without), `ASync.App.Tests` `IgnoreTests` (ticks, folder replacing
 inner patterns, locked entries and notes, typed patterns, save/failure, document tree and unreadable folder, presets on a Linux
 computer and a phone with an SD card, the explanation without All files access, join and create sending the patterns, the card's
-*Ignored here…* through `set-excludes`, an older agent, the dialog at 360 px and Back).
+*Ignored here…* through `set-excludes`, the dialog at 360 px and Back).
 
 ## Web UI: files, versions and trash of plain folders
 
@@ -1840,7 +1840,7 @@ runs two agents of one user.
     the prefix then dropped), else the logger's category. The apps' **Log page** (`LogViewModel`, ☰ in the top bar) asks
     for the newest 300, follows with `after` once a second while open and not paused, pages back with `before`, and
     filters by level (Everything / Info + / Warnings + / Errors), source (exact: folders may differ only in case) and text;
-    an exception's text is the line's `detail`, shown on demand. An older agent answers "Unknown operation", shown as is;
+    an exception's text is the line's `detail`, shown on demand;
   - `subscribe`: the connection then carries only events: a full `status` first, then `folder` changes, `run-finished`
     with the result, progress twice a second while it moves, `status` on connection or folder-list changes. A
     subscriber that does not keep up loses its oldest events (bounded channel of 256) instead of slowing the agent.
@@ -1871,6 +1871,43 @@ active after READY, status through the service, the first sync on start, a route
 pause and resume, a watcher sync, journald lines, `systemctl --user restart` with a clean stop and a new pid, then
 `service uninstall` leaving nothing behind (unit, process, socket, endpoint file) and the CLI in-process again. It
 refuses to run when the user already has an `async-agent.service`, and removes its unit even when it fails half-way.
+
+## App structure (every head)
+
+The shared `ASync.App` holds the views, view models and the interfaces the heads implement; the heads hold only what
+their platform needs.
+
+**Navigation.** `ShellViewModel.Page` is the page the agent's status decides (service setup, enrollment, dashboard).
+Everything opened over it is an **overlay** on one stack (`IOverlay`: `Push`, `Pop`, `Close`, `Open<T>`, `Current`):
+*covers* (Settings, Log, New folder / Add to a folder) fill the page area in `ShellView`'s cover host, *dialogs*
+(`IOverlay.IsDialog`: unlock, the folder picker, the ignore tree, the selection dialog) sit over everything on a backdrop
+in the dialog host. Pushing an overlay of a type already open replaces it; each overlay's `OnClosed` runs once when it
+leaves (unsubscribing, clearing secrets). Back (Android's back button, Escape where a dialog has a Cancel button) pops
+the top one, then clears the message banner.
+
+**Shared helpers.** `BusyFlag.Run` sets a view model's busy flag around a request; `ShellViewModel.RunAsync` shows a
+request's error in the banner, `TryAsync` returns it for a form or dialog to show beside its fields (enrollment,
+unlock, settings); `AgentErrors.IsTransient` is the one filter of the errors an agent request may end with;
+`ShellViewModel.Post` puts work on the UI thread; `LocalFolderViewModel.ChooseAsync` is the one local-folder chooser
+(the folder cards and the New folder page). `SelectionViewModel` is the one selection dialog of Photos, Contacts and
+Calendars folders (`ForPhotos`, `ForCollections`), each with its platform's words. `FolderViewModel` is split by job:
+status and commands, `.Membership.cs` (local path, ignores, leaving), `.Conditions.cs`, `.Restore.cs`.
+
+**Platform code.** What differs per platform is behind `IPlatformServices` (with default members for the theme and start
+at login, which only the desktop overrides), `IStorageAccess` (Android's shared storage: volumes, what is out of reach,
+document trees; `StorageVolumes` holds the generic path helpers), `IPhotoAccess`/`ICollectionAccess` (with their
+platform's `PhotoTexts`) and `IBackgroundServices` (with its `BackgroundTexts`). Android's rules and words live in
+`src/ASync.App.Android/Shared` (`PhoneStorage`, `AndroidTexts`, `PhoneBrowseScope`), iOS's in `src/ASync.App.iOS/Shared`;
+both folders are plain C#, linked into `ASync.App.Tests`.
+
+**Phone agent code, once.** Both phone heads run the agent in process: the head builds its `AgentRuntime` with its
+platform's parts, and `InAppAgent` (`ASync.Agent`) runs it and runs every folder when the app comes to the front (once a
+minute at most; at a cold start once the folder list is loaded). `LineLoggerProvider` hands log lines to logcat or the
+console, `NoAgentService` stands in for the service manager, and `PairingLinkInbox` keeps an opened `async://pair` link
+until the enrollment form shows.
+
+**Checks without the workloads.** `scripts/check-android.sh` and `scripts/check-ios.sh` compile the phone heads' C# on
+Linux against the platforms' reference assemblies (no app is built).
 
 ## Desktop app (M3-2)
 
@@ -1940,7 +1977,7 @@ ua.pp.chds.async.desktop`, the LaunchAgent `ua.pp.chds.async.app`, or `HKCU\…\
 **Settings** of the app itself (`AppSettings`: theme, notifications, last server) live in `app-settings.json` in the
 config directory; everything about folders stays on the server.
 
-**Look:** the web UI's tokens (`index.css`) as theme dictionaries (`Bg`, `Surface`, `Surface2`, `BorderBrush`, `Text`,
+**Look:** the web UI's tokens (`index.css`) as theme dictionaries (`Bg`, `Surface`, `BorderBrush`, `Text`,
 `TextMuted`, `Accent`…, the `*Faint`/`*Line` mixes written out with alpha), Fluent's palette and text-box keys set to
 the same colours, and the family's components as style classes: `Border.card`, `Border.pill.success|warning|danger|
 accent`, `Border.notice(.danger|.info)`, `Button` (primary), `.secondary`, `.danger`, `.small`, `.link`, `.icon`,
@@ -2196,8 +2233,9 @@ privacy"): with "All files access" folders can use real paths instead (next sect
 Decided (task 16): do what FolderSync, Solid Explorer and Syncthing-fork do and ask for `MANAGE_EXTERNAL_STORAGE`. The APK
 is distributed by us (GitHub releases, no Google Play, whose policy restricts the permission to file managers and the
 like). SAF stays as the fallback for people who decline, and for other apps' document providers. Code:
-`ASync.App/Services/PhoneStorage.cs` (BCL: volumes, paths, `IStorageAccess`), `ViewModels/LocalFolderViewModel.cs`,
-`StorageViewModel.cs`, the Android head's `AndroidStorage.cs` and `AndroidTreeFactory` (`SafTree.cs`).
+`ASync.App/Services/StorageAccess.cs` (`IStorageAccess`, `StorageVolumes`), the Android head's `Shared/PhoneStorage.cs`
+(BCL: the volume mapping, what is out of reach, document-tree paths), `ViewModels/LocalFolderViewModel.cs`,
+`StorageViewModel.cs`, `AndroidStorage.cs` and `AndroidTreeFactory` (`SafTree.cs`).
 
 - **Permission:** manifest `MANAGE_EXTERNAL_STORAGE` (Android 11+, granted only by the person on the system's page), plus
   `WRITE/READ_EXTERNAL_STORAGE` with `maxSdkVersion=29` and `requestLegacyExternalStorage` for Android 8–10 (the runtime
@@ -2206,9 +2244,8 @@ like). SAF stays as the fallback for people who decline, and for other apps' doc
   for `package:ua.pp.chds.async`, else `ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION`. The app learns the answer when it comes
   back to the front (`MainActivity.OnResume` → `AndroidStorage.NotifyChanged` → `IStorageAccess.Changed`).
 - **The flow (shared UI, `IPlatformServices.Storage`, null on desktops):** *Choose/Change folder…* opens
-  `ShellViewModel.FolderDialog` (`LocalFolderViewModel`; the Back button closes it). Without the permission: one short
-  screen on why, *Allow all files access* or *Use the system picker* (the old `PickFolderAsync`, now the folder's
-  `ChooseSystemFolder` command); coming back without it says it is still off, with it the dialog turns into the picker.
+  `LocalFolderViewModel.ChooseAsync` (a dialog overlay; the Back button closes it). Without the permission: one short
+  screen on why, *Allow all files access* or *Use the system picker* (`PickFolderAsync`); coming back without it says it is still off, with it the dialog turns into the picker.
   With it: ASync's own picker over real paths (System.IO): the volumes as buttons, the current place as a breadcrumb
   ("Internal storage › DCIM") and its path, subdirectories (hidden ones and Android/data, Android/obb left out), Up,
   *New folder here*, *Use this folder*. A chosen real path is stored on the server as is (`/storage/emulated/0/DCIM`:
@@ -2296,7 +2333,7 @@ the battery/vendor side), the shared decisions in `ASync.Client.Core/Background/
 buckets, constraints) and the app's process lifetime agree. The agent still runs on triggers while its process lives:
 requests (*Sync now*, the workers), the server's `folder.changed` while connected, a reconnect (which now triggers the
 download folders, since events were missed while the process was frozen), and the app coming to the front
-(`AndroidAgent.AppOpened`, at most once a minute, runs every folder).
+(`AndroidAgent.AppOpened` → the shared `InAppAgent.AppOpened`, at most once a minute, runs every folder).
 - **Periodic work** (`folder-<id>`, `ExistingPeriodicWorkPolicy.UPDATE`): every unpaused folder with a local folder, at
   max(interval, 15 min) (WorkManager's minimum), with its conditions as constraints (`UNMETERED`/`CONNECTED`, charging,
   battery not low). `BackgroundPlanner.Plan`/`Diff` keep it in line with the folder list on every change of it
@@ -2598,7 +2635,7 @@ developed: on Linux first, then one batched run on a Mac.
 (NSURL bookmarks), `QrScanner.cs`, `Automation.cs` (tests only), and `Shared/`: plain C# (BCL, the engine, the client library)
 compiled into the head **and linked into `ASync.App.Tests`**, where it is tested on Linux: `IosFolders.cs` (locations, the
 bookmark store, the tree factory and trees), `IosSecrets.cs` (the sealing format, the public key's encoding),
-`IosBrowseScope.cs`, `PairingLinkInbox.cs`. The project keeps room for an app extension and an app group (task 25):
+`IosBrowseScope.cs`. The project keeps room for an app extension and an app group (task 25):
 `Entitlements.plist` is used only when the app is signed and holds the Keychain group (`$(AppIdentifierPrefix)ua.pp.chds.async`)
 that the extension will share; the app group and `aps-environment` go there with their tasks. The plists carry no XML
 comments (the build's plist reader); the csproj explains them.
@@ -2636,7 +2673,7 @@ cannot compile ahead (`MtouchInterpreter=-all`; the client library's reflection 
 
 **Enrollment** (the shared `EnrollViewModel`): server and code; a pasted `async://pair` link; an **opened** one: `CFBundleURLTypes`
 registers `async`, Avalonia hands opened URLs (also the one that launched the app, from the scene's connection options) to
-`IActivatableLifetime.Activated` as `ProtocolActivatedEventArgs`, and `PairingLinkInbox` keeps the link until the shell shows the
+`IActivatableLifetime.Activated` as `ProtocolActivatedEventArgs`, and the shared `PairingLinkInbox` (Android uses it too) keeps the link until the shell shows the
 enrollment form (a cold start first connects to the agent) and drops it when the device is enrolled already (tested); *Scan the
 QR code* (`QrScanner`: an `AVCaptureSession` with `AVCaptureMetadataOutput` for QR codes, the system's decoder, no third-party SDK,
 `NSCameraUsageDescription`; not offered without a camera, as on the simulator) enrolls at once; the device-code flow.
@@ -2869,10 +2906,8 @@ system.
   (`Library/Application Support/async` of the group's container: identity, token, unlocked keys of end-to-end folders, the sync
   state, bookmarks, app settings) and `Library/Application Support/fileprovider/` (the account file, the signals, the change log,
   the extension's log and footprint, the written-folders note).
-- **The store's move** (`StoreMigration`): at the first start with the group, task 21's store in the app's container is moved
-  entry by entry (a rename: same volume; across volumes a copy under a temporary name, then a rename), a marker making a cut-short
-  move continue at the next start; both stores present without the marker: the group's is used and the app's left alone (logged);
-  the move failing: the old store stays in use and no domain is registered. Without the group the store stays where it is.
+- **No store move:** a build with the group keeps its store there from the start; a build without it keeps the store in the
+  app's container. (The one-time move of older installs' store into the group was removed in the cleanup series.)
 - **The Keychain** needs no move: the device key (Secure Enclave) and the sealing key were made in the app's default Keychain group,
   which is its application identifier `$(AppIdentifierPrefix)ua.pp.chds.async`, the group already in task 21's `keychain-access-groups`.
   The extension lists the same group, so it reads both (queries search every group the process has).
@@ -3256,7 +3291,7 @@ folder of `Kind = Photos`, each device in it with a media selection instead of a
 sidecar each, a stable readable tree, iOS (PhotoKit, task 23: "iOS photos" below) without server or format changes. Code: `ASync.Contracts/Media.cs`,
 `ASync.Client.Core/Media/` (`MediaLibrary.cs`, `MediaLayout.cs`, `MediaTree.cs`, `MediaRestorer.cs`), the Android head's
 `AndroidMedia.cs`, `ASync.Api/Services/DeviceListService.cs`, `Controllers/DeviceListsController.cs`, the web UI's
-`components/SelectionFields.tsx`, the app's `PhotosViewModel` / `Views/PhotosView.axaml`.
+`components/SelectionFields.tsx`, the app's `SelectionViewModel` / `Views/SelectionView.axaml`.
 
 **Model** (migration `PhotosMediaSelection`; see "Data model"):
 - A Photos folder is a Backup folder like any other (Transport or end-to-end, its retention, prune and check, recovery key). Several
@@ -3366,7 +3401,7 @@ device's `IMediaLibrary` and the membership's selection instead of `LocalTrees.O
   is: plain originals and sidecars, by year and month. The web snapshot browser shows the same tree and downloads originals (no
   thumbnails yet).
 
-**App** (`PhotosViewModel`, `ShellViewModel.PhotosDialog`, over the page like the folder picker; Back closes it): first, while ASync
+**App** (`SelectionViewModel.ForPhotos`, a dialog overlay like the folder picker; Back closes it): first, while ASync
 may not read photos, one screen on why it asks and what it reads (originals as they are, never changed or deleted, only to the own
 server's storage; the location only with the permission; Android 14's "Select photos" explained), *Allow access to photos and
 videos* (the system's dialog) and *Open the app's settings*; then *All photos and videos* or *Chosen albums* (the phone's own list
@@ -3388,7 +3423,7 @@ and the last backup's counts and bytes.
 
 The iPhone backs up its photo library exactly as Android does, with the same server, Contracts, selection, tree, sidecar format
 (`source` = `ios-photokit`), `MediaTree`, `MediaRestorer`, album hub request and `PUT /api/sync/media/albums`, and the same
-`PhotosViewModel`/`PhotosView`. Code: `src/ASync.App.iOS/PhotoLibrary.cs` (PhotoKit: `PhotoKitBridge`, `IosPhotoAccess`,
+`SelectionViewModel`/`SelectionView`. Code: `src/ASync.App.iOS/PhotoLibrary.cs` (PhotoKit: `PhotoKitBridge`, `IosPhotoAccess`,
 `IosPhotos`), `Shared/IosPhotos.cs` (everything that decides: `IPhotoKit`, `IosPhotoMapping`, `IosMediaLibrary`,
 `IosRestorePlan`, `PhotoReadStream`, `PhotoChangeDebouncer`, `IosPhotoSettings`; linked into ASync.App.Tests), `Shared/IosPhotoTexts.cs`,
 `PhotosAutomation.cs` (tests only).
@@ -3522,7 +3557,7 @@ is behind interfaces with fakes for tests. Code: `ASync.Contracts/Collections.cs
 `Calendars.cs`: the platform-neutral models and `IContactsSource` / `ICalendarSource`; `VCard.cs`, `ICalendar.cs`: the writers and
 readers; `CollectionLayout.cs`; `CollectionTree.cs`; `CollectionRestorer.cs`), the Android head's `AndroidCollections.cs`,
 `ASync.Api/Services/DeviceListService.cs`, `Controllers/DeviceListsController.cs`, `SnapshotService.cs`'s `CollectionMerge`, the
-web UI's `components/SelectionFields.tsx`, the app's `CollectionsViewModel` / `Views/CollectionsView.axaml`.
+web UI's `components/SelectionFields.tsx`, the app's `SelectionViewModel` / `Views/SelectionView.axaml`.
 
 **Model** (migration `ContactsCalendarsCollections`; see "Data model"):
 - Two folder kinds, **Contacts** and **Calendars**, Backup only (like Photos: Transport or end-to-end, retention, prune, check, recovery
@@ -3652,7 +3687,7 @@ agent runs it; `AgentStatusDto.CollectionRestore` (a `MediaRestoreDto`) is shown
   a download link with `merge: true`; `CollectionMerge`: the
   cards one after the other, or one VCALENDAR with each zone once, every VEVENT, and `X-WR-CALNAME` from calendar.json).
 
-**App** (`CollectionsViewModel`, `ShellViewModel.CollectionsDialog`): first, while ASync may not read them, why it asks and what it reads
+**App** (`SelectionViewModel.ForCollections`, the same dialog as Photos'): first, while ASync may not read them, why it asks and what it reads
 (never changed or deleted, only to the own server's storage; adding asked only for a restore), *Allow access to contacts / calendars*
 and *Open the app's settings*; then *All contacts* / *All calendars* or *Chosen accounts* / *Chosen calendars* (the phone's own list,
 `collection-list`, with counts, the account and the calendar's colour; chosen ones the phone no longer lists are kept), and for calendars
