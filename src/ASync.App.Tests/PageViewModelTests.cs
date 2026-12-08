@@ -101,7 +101,7 @@ public class PageViewModelTests
         }));
         var folder = f.Shell.Dashboard.Folders.Single();
 
-        Assert.Equal(("Docs", "Mirror ↓ from server", true), (folder.Name, folder.ModeText, folder.IsEndToEnd));
+        Assert.Equal(("Docs", "Mirror · 🔒 End-to-end"), (folder.Name, folder.ModeText));
         Assert.Equal("/home/alice/Docs", folder.LocalPath);
         Assert.Equal(("Syncing", PillKind.Accent), (folder.State.Text, folder.State.Kind));
         Assert.True(folder.IsBusy);
@@ -127,11 +127,13 @@ public class PageViewModelTests
     }
 
     [Theory]
-    [InlineData("paused", "Paused", PillKind.Muted)]
+    [InlineData("paused", "Paused", PillKind.Warning)]
     [InlineData("locked", "Locked", PillKind.Warning)]
     [InlineData("no-path", "No local folder", PillKind.Warning)]
     [InlineData("failed", "Failed", PillKind.Danger)]
-    [InlineData("overdue", "Overdue", PillKind.Warning)]
+    [InlineData("overdue", "⚠ Overdue", PillKind.Warning)]
+    [InlineData("check-failed", "⚠ Verify failed", PillKind.Danger)]
+    [InlineData("over-quota", "⚠ Quota full", PillKind.Danger)]
     [InlineData("ok", "Up to date", PillKind.Success)]
     [InlineData("new", "Waiting", PillKind.Muted)]
     public async Task AFolder_StatePill(string state, string text, PillKind kind)
@@ -144,6 +146,8 @@ public class PageViewModelTests
             "no-path" => Statuses.Folder(path: ""),
             "failed" => Statuses.Folder() with { LastResult = ok with { Ok = false } },
             "overdue" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.Overdue, "late", DateTimeOffset.UtcNow)] },
+            "check-failed" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.CheckFailed, "bad pack", DateTimeOffset.UtcNow)] },
+            "over-quota" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.OverQuota, "full", DateTimeOffset.UtcNow)] },
             "ok" => Statuses.Folder() with { LastResult = ok },
             _ => Statuses.Folder(),
         };

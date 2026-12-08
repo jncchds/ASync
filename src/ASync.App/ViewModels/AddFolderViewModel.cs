@@ -54,7 +54,7 @@ public sealed record JoinableFolder(DeviceJoinableFolderDto Folder)
     {
         get
         {
-            var what = Format.Mode(Folder.Mode) +(Folder.Encryption == FolderEncryption.EndToEnd ? ", end-to-end" : "");
+            var what = Format.FolderPill(Folder.Mode, Folder.Kind, Folder.Encryption);
             var where = $"{Folder.StorageBackendName}: {Folder.RootPath}";
             var devices = Folder.Devices.Length == 0 ? "no devices yet" : string.Join(", ", Folder.Devices);
             return $"{what} · {where} · {devices}";

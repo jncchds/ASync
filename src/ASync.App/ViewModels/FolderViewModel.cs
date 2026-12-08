@@ -19,7 +19,6 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
 
     [ObservableProperty] public partial string Name { get; private set; } = "";
     [ObservableProperty] public partial string ModeText { get; private set; } = "";
-    [ObservableProperty] public partial bool IsEndToEnd { get; private set; }
     [ObservableProperty] public partial string LocalPath { get; private set; } = "";
     [ObservableProperty] public partial bool HasLocalPath { get; private set; }
     [ObservableProperty] public partial bool Paused { get; private set; }
@@ -88,8 +87,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     {
         _folder = f;
         Name = f.Name;
-        ModeText = Format.Mode(f.Mode, f.Direction);
-        IsEndToEnd = f.Encryption == FolderEncryption.EndToEnd;
+        ModeText = Format.FolderPill(f.Mode, f.Kind, f.Encryption);
         IsPhotos = f.Kind == FolderKind.Photos;
         Kind = f.Kind;
         IsCollection = f.Kind is FolderKind.Contacts or FolderKind.Calendars;
@@ -158,16 +156,15 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             { Activity: FolderActivity.Syncing } => new Pill("Syncing", PillKind.Accent),
             { Activity: FolderActivity.BackingUp } => new Pill("Backing up", PillKind.Accent),
             { Activity: FolderActivity.Maintenance } => new Pill("Maintenance", PillKind.Accent),
-            { Paused: true } => new Pill("Paused", PillKind.Muted),
-            { NeedsSetup: true } => new Pill("Not set up", PillKind.Warning),
+            { Paused: true } => new Pill("Paused", PillKind.Warning),
+            { NeedsSetup: true } => new Pill("Not set up yet", PillKind.Warning),
             { Locked: true } => new Pill("Locked", PillKind.Warning),
             { Kind: FolderKind.Photos } when PhotoAccess is MediaAccess.None or MediaAccess.Unsupported => new Pill("No access", PillKind.Warning),
             { Kind: FolderKind.Contacts or FolderKind.Calendars } when (CollectionAccess?.Access ?? MediaAccess.Unsupported) is MediaAccess.None or MediaAccess.Unsupported
                 => new Pill("No access", PillKind.Warning),
             { Kind: FolderKind.Files, LocalPath.Length: 0 } => new Pill("No local folder", PillKind.Warning),
             { LastResult: { Ok: false, Skipped: false } } => new Pill("Failed", PillKind.Danger),
-            { Alerts: [{ Kind: AlertKind.Failing or AlertKind.CheckFailed or AlertKind.PruneFailed }, ..] } => new Pill("Problem", PillKind.Danger),
-            { Alerts: [{ Kind: AlertKind.Overdue }, ..] } => new Pill("Overdue", PillKind.Warning),
+            { Alerts: [var alert, ..] } => new Pill($"⚠ {Format.Alert(alert.Kind)}", Format.AlertTone(alert.Kind)),
             { Waiting: not null } => new Pill("Waiting", PillKind.Muted),
             { ChangesWaitingUntil: not null } => new Pill("Changes waiting", PillKind.Muted),
             { LastResult: not null } => new Pill("Up to date", PillKind.Success),

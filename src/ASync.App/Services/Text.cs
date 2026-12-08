@@ -1,5 +1,6 @@
 using System.Globalization;
 using ASync.Agent.Control;
+using ASync.App.ViewModels;
 using ASync.Contracts;
 
 namespace ASync.App.Services;
@@ -77,26 +78,37 @@ public static class Format
         return $"in {(int)d.TotalDays} days";
     }
 
-    public static string Mode(SyncMode mode, MirrorDirection? direction) => mode switch
-    {
-        SyncMode.TwoWay => "Two-way",
-        SyncMode.Mirror => direction == MirrorDirection.Download ? "Mirror ↓ from server" : "Mirror ↑ to server",
-        _ => "Backup",
-    };
+    // ── The web UI's labels (src/async-ui/src/utils): the same words for the same things ──
 
-    /// <summary>A folder's mode without a device's direction (a folder to join).</summary>
     public static string Mode(SyncMode mode) => mode switch
     {
-        SyncMode.TwoWay => "Two-way",
+        SyncMode.TwoWay => "Two-way sync",
         SyncMode.Mirror => "Mirror",
         _ => "Backup",
     };
 
+    /// <summary>"Two-way sync", "Backup · Photos &amp; videos" (the web's folderTypeLabel).</summary>
+    public static string FolderType(SyncMode mode, FolderKind kind) => kind switch
+    {
+        FolderKind.Photos => $"{Mode(mode)} · Photos & videos",
+        FolderKind.Contacts => $"{Mode(mode)} · Contacts",
+        FolderKind.Calendars => $"{Mode(mode)} · Calendars",
+        _ => Mode(mode),
+    };
+
+    /// <summary>The folder's type pill: its type, plus how it is encrypted (the web's encryptionLabel).</summary>
+    public static string FolderPill(SyncMode mode, FolderKind kind, FolderEncryption encryption) => encryption switch
+    {
+        FolderEncryption.EndToEnd => $"{FolderType(mode, kind)} · 🔒 End-to-end",
+        FolderEncryption.Transport => $"{FolderType(mode, kind)} · 🔒 Encrypted",
+        _ => FolderType(mode, kind),
+    };
+
     public static string StorageType(StorageBackendType type) => type switch
     {
-        StorageBackendType.Local => "server disk",
-        StorageBackendType.S3 => "S3",
-        StorageBackendType.WebDav => "WebDAV",
+        StorageBackendType.Local => "Server disk",
+        StorageBackendType.S3 => "S3-compatible",
+        StorageBackendType.WebDav => "WebDAV / Nextcloud",
         StorageBackendType.Sftp => "SFTP",
         StorageBackendType.Smb => "SMB",
         _ => type.ToString(),
@@ -106,10 +118,16 @@ public static class Format
     {
         AlertKind.Overdue => "Overdue",
         AlertKind.Failing => "Failing",
-        AlertKind.CheckFailed => "Check failed",
-        AlertKind.PruneFailed => "Prune failed",
+        AlertKind.CheckFailed => "Verify failed",
+        AlertKind.PruneFailed => "Freeing space failed",
+        AlertKind.QuotaWarning => "Nearly full",
+        AlertKind.OverQuota => "Quota full",
+        AlertKind.StorageFailing => "Storage failing",
         _ => kind.ToString(),
     };
+
+    /// <summary>Amber for what needs attention soon (overdue, nearly full), red for the rest (the web's alertTone).</summary>
+    public static PillKind AlertTone(AlertKind kind) => kind is AlertKind.Overdue or AlertKind.QuotaWarning ? PillKind.Warning : PillKind.Danger;
 
     public static string Progress(ProgressDto p)
     {

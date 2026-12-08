@@ -51,7 +51,7 @@ public sealed class AddFolderTests : IDisposable
         Assert.Contains("folder-options", f.Agent.Calls);
         Assert.True(page.ShowNewForm);
         Assert.False(page.IsRefused);
-        Assert.Equal(["NAS (SFTP)", "Server disk (server disk, shared)"], page.Storages.Select(s => s.Label));
+        Assert.Equal(["NAS (SFTP)", "Server disk (Server disk, shared)"], page.Storages.Select(s => s.Label));
         Assert.Equal(7, page.SelectedStorage?.Id);
         Assert.Equal(SyncMode.TwoWay, page.Mode);
         Assert.Equal(60, page.SelectedInterval.Minutes);
@@ -233,8 +233,8 @@ public sealed class AddFolderTests : IDisposable
         var page = await OpenAsync(f, join: true);
         Assert.Equal("Add this computer to a folder", page.Title);
         Assert.Equal(["Music", "Photos", "Vault"], page.JoinableFolders.Select(j => j.Name));
-        Assert.Equal("Mirror · NAS: music · no devices yet", page.JoinableFolders[0].Description);
-        Assert.Equal("Backup, end-to-end · NAS: vault · laptop", page.JoinableFolders[2].Description);
+        Assert.Equal("Mirror · 🔒 Encrypted · NAS: music · no devices yet", page.JoinableFolders[0].Description);
+        Assert.Equal("Backup · 🔒 End-to-end · NAS: vault · laptop", page.JoinableFolders[2].Description);
         Assert.False(page.SubmitCommand.CanExecute(null));
 
         page.SelectedFolder = page.JoinableFolders[0];

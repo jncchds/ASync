@@ -72,8 +72,7 @@
                         Classes.danger="{Binding State.IsDanger}" Classes.accent="{Binding State.IsAccent}">
                   <TextBlock Text="{Binding State.Text}" />
                 </Border>
-                <Border Classes="pill"><TextBlock Text="{Binding ModeText}" /></Border>
-                <Border Classes="pill accent" IsVisible="{Binding IsEndToEnd}"><TextBlock Text="🔒 End-to-end" /></Border>
+                <Border Classes="pill accent"><TextBlock Text="{Binding ModeText}" /></Border>
               </WrapPanel>
 
               <TextBlock Classes="muted small mono" Text="{Binding LocalPath}" />

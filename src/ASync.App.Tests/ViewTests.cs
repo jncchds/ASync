@@ -95,7 +95,7 @@ public class ViewTests
         Assert.Contains("Docs", texts);
         Assert.Contains("Up to date", texts);
         Assert.Contains("No local folder", texts);
-        Assert.Contains("🔒 End-to-end", texts);
+        Assert.Contains("Two-way sync · 🔒 End-to-end", texts);
         var buttons = All<Button>(window).Where(b => b.IsEffectivelyVisible).Select(b => b.Content as string).ToList();
         Assert.Contains("Choose folder…", buttons); // Photos has no path
         Assert.Contains("Unlock…", buttons);        // Vault is locked

@@ -53,7 +53,7 @@ public class PhoneOnlyTests
     {
         await using var f = await Phone().StartAndWait(Statuses.Connected(NewEndToEnd()));
         var folder = f.Shell.Dashboard.Folders.Single();
-        Assert.Equal(("Not set up", false), (folder.State.Text, folder.CanBeUnlocked));
+        Assert.Equal(("Not set up yet", false), (folder.State.Text, folder.CanBeUnlocked));
         Assert.False(folder.UnlockCommand.CanExecute(null));
         folder.SetUpEncryptionCommand.Execute(null);
         var dialog = f.Shell.Open<UnlockViewModel>()!;
