@@ -18,6 +18,17 @@ public enum FolderEncryption
     Transport,
     /// <summary>Encrypted on the device; the server and storage back-ends only see ciphertext.</summary>
     EndToEnd,
+    /// <summary>Not encrypted: the storage shows the files as they are (open layout only).</summary>
+    None,
+}
+
+/// <summary>How a folder is kept on its storage (<c>docs/design/open-layout.md</c>).</summary>
+public enum FolderLayout
+{
+    /// <summary>The repository layout (Backup folders made before the open layout): kept readable, and convertible.</summary>
+    Repository,
+    /// <summary>The folder's tree as it is, plain or encrypted, with its history in <c>.async/</c>.</summary>
+    Open,
 }
 
 /// <summary>What a folder contains.</summary>

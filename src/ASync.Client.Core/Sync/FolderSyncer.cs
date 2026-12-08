@@ -62,6 +62,12 @@ public sealed record SyncOptions
     public IRemoteChangeFeed? RemoteFeed { get; init; }
     /// <summary>List the storage in full this run, for this reason (the full-rescan schedule), whatever the change log says.</summary>
     public string? RemoteFullReason { get; init; }
+    /// <summary>
+    /// Backup folders of the open layout: called before the storage's file at a path is replaced or deleted, to keep it in the
+    /// history store (<see cref="ASync.Engine.Open.OpenFolder.PreserveAsync"/>); true when it moved the file away. Such folders
+    /// keep no versions or trash: their snapshots are the history.
+    /// </summary>
+    public Func<string, CancellationToken, Task<bool>>? Preserve { get; init; }
 }
 
 public sealed record SyncResult
@@ -125,12 +131,12 @@ public sealed class FolderSyncer
     /// <param name="local">The device's side: a directory (<see cref="FileSystemTree"/>) or another <see cref="ILocalTree"/>.</param>
     public FolderSyncer(IStorageBackend remote, ILocalTree local, string stateDirectory, SyncOptions options)
     {
-        _remote = new PlainStore(remote);
+        _remote = new PlainStore(remote, options.Preserve);
         _tree = local;
         _statePath = Path.Combine(stateDirectory, "sync-state.json");
         _options = options;
         _excludes = new Glob(options.Excludes);
-        if (options.Mode == SyncMode.Backup) throw new ArgumentException("Backup folders are not synced file by file.");
+        if (options.Mode == SyncMode.Backup && options.Preserve is null) throw new ArgumentException("A Backup folder's sync needs its history store.");
         if (options.Mode == SyncMode.Mirror && options.Direction is null) throw new ArgumentException("A Mirror folder needs a direction.");
     }
 
@@ -439,6 +445,16 @@ public sealed class FolderSyncer
             case (SyncMode.Mirror, MirrorDirection.Download):
                 if (r is null) return l is not null ? Action.DeleteLocal : Action.Forget;
                 return localChanged || remoteChanged || l is null ? Action.Download : Action.None;
+
+            // Backup (open layout): this device's files go up; the storage keeps files other devices or programs put there, and
+            // a file someone else changed there stays theirs until this device changes its own copy.
+            case (SyncMode.Backup, _):
+                if (l is null)
+                    return b is null ? Action.None
+                        : r is not null && !remoteChanged ? Action.DeleteRemote : Action.Forget;
+                if (r is null) return Action.Upload;
+                if (b is null) return l.Size == r.Size ? Action.Compare : Action.Upload; // adopting a tree that is already there
+                return localChanged ? Action.Upload : Action.None;
         }
 
         // TwoWay
@@ -493,13 +509,15 @@ public sealed class FolderSyncer
                 result.DeletedLocal++;
                 return;
             case Action.Compare:
-                if (await SameContentAsync(path, ct))
+                // The same size and time, or the same content: one file in both places (a tree adopted with its first sync).
+                if ((_options.Mode == SyncMode.Backup && l!.Modified == r!.Modified) || await SameContentAsync(path, ct))
                 {
                     // Same file on both sides (e.g. the first sync of a folder that already existed in both places).
                     _state.Set(path, new BaseEntry(l!.Size, l.Modified, r!.Size, r.Modified));
                     return;
                 }
-                await ResolveConflictAsync(path, r!, result, ct);
+                if (_options.Mode == SyncMode.Backup) await UploadAsync(path, l!, result, ct);
+                else await ResolveConflictAsync(path, r!, result, ct);
                 return;
             case Action.Conflict:
                 await ResolveConflictAsync(path, r!, result, ct);

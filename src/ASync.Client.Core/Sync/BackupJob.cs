@@ -3,6 +3,7 @@ using ASync.Engine.Backup;
 using ASync.Engine.Crypto;
 using ASync.Engine.Local;
 using ASync.Engine.Maintenance;
+using ASync.Engine.Open;
 using ASync.Engine.Repository;
 using ASync.Engine.Storage;
 using Repo = ASync.Engine.Repository.Repository;
@@ -10,45 +11,72 @@ using Repo = ASync.Engine.Repository.Repository;
 namespace ASync.Client.Core.Sync;
 
 /// <summary>
-/// Opens a Backup folder's repository on a device: with the server-held key (Transport encryption) or with the
-/// keys this device unlocked with the user's passphrase (end-to-end).
+/// Opens a folder's history on a device: a Backup folder's repository (repository layout) or an open-layout folder's history
+/// store, with the server-held key (Transport), the keys this device unlocked with the person's passphrase (end-to-end), or no
+/// secret at all (unencrypted open-layout folders).
 /// </summary>
 public static class RepositoryAccess
 {
+    /// <summary>
+    /// The repository snapshots, restores and maintenance work on. For an open-layout folder: its history store, which reads
+    /// content still in the live tree through the folder (see <see cref="OpenFolderAsync"/>).
+    /// </summary>
     public static async Task<Repo> OpenAsync(AsyncApiClient api, IClientStore store, DeviceFolderDto folder, IStorageBackend backend,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        folder.Layout == FolderLayout.Open
+            ? (await OpenFolderAsync(api, store, folder, backend, ct)).History
+            : await OpenHistoryAsync(api, store, folder, backend, ct);
+
+    /// <summary>An open-layout folder: its live tree (decrypted when encrypted) and its history store.</summary>
+    public static Task<OpenFolder> OpenFolderAsync(AsyncApiClient api, IClientStore store, DeviceFolderDto folder, IStorageBackend backend,
+        CancellationToken ct = default) =>
+        OpenFolder.OpenAsync(backend, history => OpenHistoryAsync(api, store, folder, history, ct), ct);
+
+    private static async Task<Repo> OpenHistoryAsync(AsyncApiClient api, IClientStore store, DeviceFolderDto folder, IStorageBackend backend,
+        CancellationToken ct)
     {
         if (!folder.RepositoryReady)
             throw new SyncRefusedException($"The end-to-end encrypted folder \"{folder.Name}\" is not set up yet: run `async-cli init-encryption --folder {folder.FolderId}` on one device.");
-        if (folder.Encryption == FolderEncryption.Transport)
-            return await Repo.OpenAsync(backend, await api.GetRepositoryKeyAsync(folder.FolderId, ct), ct);
-
+        switch (folder.Encryption)
+        {
+            case FolderEncryption.None:
+                return await Repo.OpenWithSecretAsync(backend, "", ct); // its key file is open
+            case FolderEncryption.Transport:
+                return await Repo.OpenAsync(backend, await api.GetRepositoryKeyAsync(folder.FolderId, ct), ct);
+        }
         var keys = store.LoadRepositoryKeys(folder.FolderId)
                    ?? throw new SyncRefusedException($"\"{folder.Name}\" is end-to-end encrypted: unlock it on this device with `async-cli unlock --folder {folder.FolderId}`.");
         return await Repo.OpenWithKeysAsync(backend, RepositoryKeys.Deserialize(keys), ct);
     }
 
+    /// <summary>Where the folder's history store is on its storage (the folder's root itself for the repository layout).</summary>
+    private static IStorageBackend HistoryOf(DeviceFolderDto folder, IStorageBackend backend) =>
+        folder.Layout == FolderLayout.Open ? OpenFolder.HistoryBackend(backend) : backend;
+
     /// <summary>
-    /// Creates an end-to-end repository protected by <paramref name="passphrase"/> and a new recovery key (returned:
-    /// show it to the user once), and keeps the unlocked keys on this device.
+    /// Creates an end-to-end folder's history (an open-layout folder with its encrypted tree, or a repository) protected by
+    /// <paramref name="passphrase"/> and a new recovery key (returned: show it to the user once), and keeps the unlocked keys
+    /// on this device.
     /// </summary>
     public static async Task<string> InitializeEndToEndAsync(AsyncApiClient api, IClientStore store, DeviceFolderDto folder,
         IStorageBackend backend, string passphrase, CancellationToken ct = default)
     {
         if (folder.Encryption != FolderEncryption.EndToEnd) throw new InvalidOperationException("This folder is not end-to-end encrypted.");
-        if (await Repo.ExistsAsync(backend, ct)) throw new InvalidOperationException("This folder's repository already exists: use unlock.");
+        if (await Repo.ExistsAsync(HistoryOf(folder, backend), ct)) throw new InvalidOperationException("This folder's repository already exists: use unlock.");
         var keys = RepositoryKeys.Generate();
         var recovery = RecoveryKey.Generate();
-        await Repo.InitAsync(backend, keys, [KeyFile.ForPassphrase(keys, passphrase), KeyFile.ForRecoveryKey(keys, recovery)], ct: ct);
+        KeyFile[] keyFiles = [KeyFile.ForPassphrase(keys, passphrase), KeyFile.ForRecoveryKey(keys, recovery)];
+        if (folder.Layout == FolderLayout.Open) await OpenFolder.CreateAsync(backend, encrypted: true, keys, keyFiles, ct);
+        else await Repo.InitAsync(backend, keys, keyFiles, ct: ct);
         store.SaveRepositoryKeys(folder.FolderId, keys.Serialize());
         await api.MarkRepositoryReadyAsync(folder.FolderId, ct);
         return recovery;
     }
 
-    /// <summary>Unlocks an end-to-end repository on this device with the passphrase or recovery key.</summary>
+    /// <summary>Unlocks an end-to-end folder on this device with the passphrase or recovery key.</summary>
     public static async Task UnlockAsync(IClientStore store, DeviceFolderDto folder, IStorageBackend backend, string secret, CancellationToken ct = default)
     {
-        var repo = await Repo.OpenAsync(backend, secret, ct); // throws WrongKeyException
+        var repo = await Repo.OpenAsync(HistoryOf(folder, backend), secret, ct); // throws WrongKeyException
         store.SaveRepositoryKeys(folder.FolderId, repo.Keys.Serialize());
     }
 }
@@ -92,27 +120,12 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
     public async Task<BackupJobResult> RunAsync(IProgress<BackupProgress>? progress = null, CancellationToken ct = default)
     {
         var tree = local ?? new FileSystemTree(folder.LocalPath);
-        if (!tree.Exists())
-            throw new SyncRefusedException(tree.UnavailableReason ?? (tree.FileSystemPath is null
-                ? $"The folder {tree.Location} cannot be used (was it deleted, or its permission taken back?). Choose the folder again."
-                : $"The folder {folder.LocalPath} does not exist (is the disk mounted?)."));
+        RefuseMissing(tree, folder);
 
         var steps = progress as RunProgress;
         steps?.Step("Reading the snapshots");
         var parent = (await repository.ListSnapshotsAsync(ct)).LastOrDefault(s => s.Source == Source);
-        // A photo library that shows nothing of the selection any more (the album emptied or moved, the access narrowed) makes no
-        // empty snapshot over the last good one: that one keeps the photos, and "restore the newest" still brings them back.
-        if (tree is Media.MediaTree photos && parent is not null && photos.Counts() is { Photos: 0, Videos: 0 })
-            throw new SyncRefusedException(
-                "The photo library shows nothing of what this folder backs up now (were the photos deleted or moved, or ASync's access " +
-                "narrowed?). No snapshot was made: the last one keeps them. Restore it, or choose other albums.");
-        // The same for contacts and calendars (an account removed from the phone, a calendar wiped): the last snapshot keeps them.
-        if (tree is Collections.CollectionTree collection && parent is not null && collection.Counts() is { Items: 0 })
-            throw new SyncRefusedException(collection.Kind == FolderKind.Contacts
-                ? "The phone shows none of the contacts this folder backs up now (was the account removed, or the contacts deleted?). " +
-                  "No snapshot was made: the last one keeps them. Restore it, or choose other accounts."
-                : "The phone shows no events in the calendars this folder backs up now (was the calendar removed or emptied?). " +
-                  "No snapshot was made: the last one keeps them. Restore it, or choose other calendars.");
+        RefuseEmptySource(tree, parent is not null);
         var options = new BackupOptions
         {
             Source = Source,
@@ -134,14 +147,46 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
         // newest snapshot, not from now), so it is not run either.
         if (BackupRunner.IsUnchanged(snapshot, options)) return new BackupJobResult(snapshot, 0, Unchanged: true) { Scan = Scan };
 
+        steps?.Step("Applying the retention policy");
+        var forgotten = await new RepositoryMaintenance(repository).ForgetAsync(Policy(folder), ct);
+        return new BackupJobResult(snapshot, forgotten.Count, Unchanged: false) { Scan = Scan };
+    }
+
+    internal static void RefuseMissing(ILocalTree tree, DeviceFolderDto folder)
+    {
+        if (!tree.Exists())
+            throw new SyncRefusedException(tree.UnavailableReason ?? (tree.FileSystemPath is null
+                ? $"The folder {tree.Location} cannot be used (was it deleted, or its permission taken back?). Choose the folder again."
+                : $"The folder {folder.LocalPath} does not exist (is the disk mounted?)."));
+    }
+
+    /// <summary>The folder's retention policy.</summary>
+    internal static RetentionPolicy Policy(DeviceFolderDto folder)
+    {
         var r = folder.Retention;
-        var policy = new RetentionPolicy
+        return new RetentionPolicy
         {
             Last = r.Last, Hourly = r.Hourly, Daily = r.Daily, Weekly = r.Weekly, Monthly = r.Monthly, Yearly = r.Yearly,
             Within = r.WithinHours is int h and > 0 ? TimeSpan.FromHours(h) : null,
         };
-        steps?.Step("Applying the retention policy");
-        var forgotten = await new RepositoryMaintenance(repository).ForgetAsync(policy, ct);
-        return new BackupJobResult(snapshot, forgotten.Count, Unchanged: false) { Scan = Scan };
+    }
+
+    /// <summary>
+    /// A photo library that shows nothing of the selection any more (the album emptied or moved, the access narrowed) makes no
+    /// empty snapshot over the last good one: that one keeps the photos, and "restore the newest" still brings them back. The
+    /// same for contacts and calendars (an account removed from the phone, a calendar wiped).
+    /// </summary>
+    internal static void RefuseEmptySource(ILocalTree tree, bool hasSnapshot)
+    {
+        if (tree is Media.MediaTree photos && hasSnapshot && photos.Counts() is { Photos: 0, Videos: 0 })
+            throw new SyncRefusedException(
+                "The photo library shows nothing of what this folder backs up now (were the photos deleted or moved, or ASync's access " +
+                "narrowed?). No snapshot was made: the last one keeps them. Restore it, or choose other albums.");
+        if (tree is Collections.CollectionTree collection && hasSnapshot && collection.Counts() is { Items: 0 })
+            throw new SyncRefusedException(collection.Kind == FolderKind.Contacts
+                ? "The phone shows none of the contacts this folder backs up now (was the account removed, or the contacts deleted?). " +
+                  "No snapshot was made: the last one keeps them. Restore it, or choose other accounts."
+                : "The phone shows no events in the calendars this folder backs up now (was the calendar removed or emptied?). " +
+                  "No snapshot was made: the last one keeps them. Restore it, or choose other calendars.");
     }
 }

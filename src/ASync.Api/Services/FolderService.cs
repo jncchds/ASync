@@ -74,15 +74,14 @@ public class FolderService(
         if (root.Length == 0) return ServiceResult<CreatedFolder>.Fail("Choose a directory on the storage for this folder, e.g. \"photos\".");
         if (root.Split('/')[0] == ".async") return ServiceResult<CreatedFolder>.Fail("That directory name is reserved.");
         if (ValidateCommon(req) is { } invalid) return ServiceResult<CreatedFolder>.Fail(invalid);
-        if (req.Encryption == FolderEncryption.EndToEnd && req.Mode != SyncMode.Backup)
-            return ServiceResult<CreatedFolder>.Fail("End-to-end encryption is available for Backup folders.");
         if (req.Kind != FolderKind.Files && req.Mode != SyncMode.Backup)
             return ServiceResult<CreatedFolder>.Fail("Photos, contacts and calendars are backed up (Backup mode).");
         var adoptWith = string.IsNullOrWhiteSpace(req.RecoveryKey) ? null : req.RecoveryKey.Trim();
-        if (adoptWith is not null && (req.Mode != SyncMode.Backup || req.Encryption != FolderEncryption.Transport))
+        if (adoptWith is not null && req.Encryption != FolderEncryption.Transport)
             return ServiceResult<CreatedFolder>.Fail(req.Encryption == FolderEncryption.EndToEnd
                 ? "An end-to-end folder needs no recovery key here: create it, and its devices unlock the existing repository with `async-cli unlock`."
-                : "Only Backup folders have a repository to take over.");
+                : "An unencrypted folder needs no recovery key: what is in the directory is adopted as it is.");
+        if (req.Kind == FolderKind.Photos && PathTemplates.Problem(req.PathTemplate) is { } badTemplate) return ServiceResult<CreatedFolder>.Fail(badTemplate);
 
         // Folders of this user on this back-end (on a shared back-end, other users have their own areas).
         foreach (var other in await folders.GetOnBackendAsync(backend.Id))
@@ -102,6 +101,8 @@ public class FolderService(
             Mode = req.Mode,
             Encryption = req.Encryption,
             Kind = req.Kind,
+            Layout = FolderLayout.Open,
+            PathTemplate = req.Kind == FolderKind.Photos && !string.IsNullOrWhiteSpace(req.PathTemplate) ? req.PathTemplate.Trim() : null,
             StorageBackendId = backend.Id,
             StorageBackend = backend,
             RootPath = root,
@@ -125,11 +126,11 @@ public class FolderService(
         }
 
         string? recoveryKey = null;
-        if (folder.Mode == SyncMode.Backup && folder.Encryption == FolderEncryption.Transport)
+        if (folder.Encryption != FolderEncryption.EndToEnd)
         {
             try
             {
-                (folder.ProtectedRepositoryKey, recoveryKey, folder.RecoveryKeyCreatedAt) = await repositories.CreateOrAdoptAsync(folder, adoptWith, ct);
+                (folder.ProtectedRepositoryKey, recoveryKey, folder.RecoveryKeyCreatedAt) = await repositories.SetUpAsync(folder, adoptWith, ct);
             }
             catch (RepositorySetupException e)
             {
@@ -138,19 +139,15 @@ public class FolderService(
             // Any storage failure (SDK exceptions such as AmazonS3Exception included) is a message for the user, not a 500.
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                return ServiceResult<CreatedFolder>.Fail($"Could not create the backup repository on the storage: {e.Message}");
+                return ServiceResult<CreatedFolder>.Fail($"Could not set the folder up on the storage: {e.Message}");
             }
             folder.RepositoryReady = true;
         }
-        else if (folder.Mode == SyncMode.Backup)
-        {
-            // End-to-end: a device creates the repository, unless one is already there (a folder re-created after
-            // losing the server's database): then its devices unlock it with the passphrase or recovery key.
-            folder.RepositoryReady = await repositories.ExistsAsync(folder, ct);
-        }
         else
         {
-            folder.RepositoryReady = true;
+            // End-to-end: a device creates the history store, unless one is already there (a folder re-created after
+            // losing the server's database): then its devices unlock it with the passphrase or recovery key.
+            folder.RepositoryReady = await repositories.ExistsAsync(folder, ct);
         }
 
         await folders.AddAsync(folder);

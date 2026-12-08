@@ -433,14 +433,26 @@ public sealed class SyncAgent : IAsyncDisposable
                     : null;
                 var collection = folder.Kind is FolderKind.Contacts or FolderKind.Calendars ? CollectionTreeFor(folder) : null;
                 progress?.Step("Opening the backup repository");
-                var repo = await RepositoryAccess.OpenAsync(_api, _store, folder, backend, ct);
-                var backup = await new BackupJob(repo, folder, identity.DeviceId, identity.DeviceName,
-                    (ILocalTree?)photos ?? (ILocalTree?)collection ?? LocalTrees.Open(folder.LocalPath))
-                    { Changes = photos is null && collection is null ? changes : null }.RunAsync(progress, ct);
+                var tree = (ILocalTree?)photos ?? (ILocalTree?)collection ?? LocalTrees.Open(folder.LocalPath);
+                var treeChanges = photos is null && collection is null ? changes : null;
+                BackupJobResult backup;
+                SyncResult? synced = null; // open layout: the sync of the live tree that came before the snapshot
+                if (folder.Layout == FolderLayout.Open)
+                {
+                    var open = await RepositoryAccess.OpenFolderAsync(_api, _store, folder, backend, ct);
+                    var run = await new OpenBackupJob(open, folder, identity.DeviceId, identity.DeviceName, tree, _store.StateDirectory(folder.FolderId))
+                        { Changes = treeChanges }.RunAsync(progress, ct);
+                    (synced, backup) = (run.Sync, run.Backup);
+                }
+                else
+                {
+                    var repo = await RepositoryAccess.OpenAsync(_api, _store, folder, backend, ct);
+                    backup = await new BackupJob(repo, folder, identity.DeviceId, identity.DeviceName, tree) { Changes = treeChanges }.RunAsync(progress, ct);
+                }
                 var (snapshot, forgotten) = backup;
                 var s = snapshot.Stats;
                 // Files the library could not give now (iCloud-only originals): kept from earlier snapshots, read next run, no error.
-                var errors = photos is null ? s.Errors : [.. s.Errors.Where(e => !photos.IsPostponed(e))];
+                List<string> errors = [.. synced?.Errors ?? [], .. photos is null ? s.Errors : s.Errors.Where(e => !photos.IsPostponed(e))];
                 var counts = photos?.Counts();
                 var items = collection?.Counts();
                 var message = (backup.Unchanged
@@ -455,7 +467,8 @@ public sealed class SyncAgent : IAsyncDisposable
                                       : $"{Plural(i.Items, "event")} in {Plural(i.Collections, "calendar")} ({Size(i.Bytes)}), "
                                   : "") +
                               $"{s.FilesNew} new, {s.FilesChanged} changed, {s.FilesUnmodified} unchanged, " +
-                              $"{Size(s.BytesAdded)} added{(forgotten > 0 ? $", {forgotten} old snapshots forgotten" : "")}" +
+                              (synced is { } up ? $"{up.Uploaded} uploaded ({Size(up.Bytes)}), {up.DeletedRemote} deleted" : $"{Size(s.BytesAdded)} added") +
+                              (forgotten > 0 ? $", {forgotten} old snapshots forgotten" : "") +
                               (photos is { Postponed: > 0 } p ? $", {p.Postponed} left for the next run ({p.PostponedReason})" : "") +
                               (errors.Count > 0 ? $", {errors.Count} unreadable: {errors[0]}" : "");
                 outcome = new FolderRunResult(folder.FolderId, folder.Name, errors.Count == 0, message, Media: counts, Collections: items)
@@ -465,8 +478,8 @@ public sealed class SyncAgent : IAsyncDisposable
                     Snapshot = snapshot.Id,
                     NextFull = s.Errors.Count > 0 ? "the last backup could not read every file" : null,
                 };
-                report = new SyncReportRequest(errors.Count == 0, message, Uploaded: s.FilesNew + s.FilesChanged, Bytes: s.BytesAdded, Media: counts,
-                    Collections: items);
+                report = new SyncReportRequest(errors.Count == 0, message, Uploaded: synced?.Uploaded ?? s.FilesNew + s.FilesChanged,
+                    Deleted: synced?.DeletedRemote ?? 0, Bytes: synced?.Bytes ?? s.BytesAdded, Media: counts, Collections: items);
                 if (photos is not null) await ReportAlbumsAsync(ct);
                 if (collection is not null) await ReportCollectionsAsync(folder.Kind, ct);
             }
@@ -481,7 +494,11 @@ public sealed class SyncAgent : IAsyncDisposable
                     var renewing = RenewLeaseAsync(folder.FolderId, lease.LeaseId, renew.Token);
                     try
                     {
-                        result = await new FolderSyncer(backend, LocalTrees.Open(folder.LocalPath), _store.StateDirectory(folder.FolderId), new SyncOptions
+                        // An encrypted open-layout folder is synced through its decrypting view; an unencrypted one is the storage as it is.
+                        var remote = folder.Encryption == FolderEncryption.None || folder.Layout == FolderLayout.Repository
+                            ? backend
+                            : (await RepositoryAccess.OpenFolderAsync(_api, _store, folder, backend, ct)).Live;
+                        result = await new FolderSyncer(remote, LocalTrees.Open(folder.LocalPath), _store.StateDirectory(folder.FolderId), new SyncOptions
                         {
                             Mode = folder.Mode, Direction = folder.Direction, Excludes = folder.AllExcludes, DeviceName = identity.DeviceName,
                             VersionsKeepDays = folder.VersionsKeepDays, TrashKeepDays = folder.TrashKeepDays,

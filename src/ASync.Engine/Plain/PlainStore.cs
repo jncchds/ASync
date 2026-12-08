@@ -28,7 +28,11 @@ public sealed record TrashedFile(string Path, string StoragePath, DateTimeOffset
 /// A stamp is the UTC time plus a random suffix (<c>20261111T120000123Z-3fa2</c>), so two changes in the same
 /// millisecond never collide.
 /// </summary>
-public sealed class PlainStore(IStorageBackend backend)
+/// <param name="preserve">
+/// Open-layout Backup folders: called before a file is replaced or deleted (it moves the file into the history store and
+/// returns true, or leaves it); then no version or trash entry is made. Null: versions and trash as above.
+/// </param>
+public sealed class PlainStore(IStorageBackend backend, Func<string, CancellationToken, Task<bool>>? preserve = null)
 {
     public const string MetaDirectory = ".async";
     public const string Versions = MetaDirectory + "/versions";
@@ -66,7 +70,8 @@ public sealed class PlainStore(IStorageBackend backend)
             throw new ArgumentException("An upload key is letters and digits only.", nameof(uploadKey));
         var incoming = $"{Incoming}/{uploadKey ?? Guid.NewGuid().ToString("N")}";
         await backend.WriteAsync(incoming, content, lastModified, ct);
-        if (keepVersion && await backend.StatAsync(path, ct) is { IsDirectory: false })
+        if (preserve is not null) await preserve(path, ct);
+        else if (keepVersion && await backend.StatAsync(path, ct) is { IsDirectory: false })
             await backend.MoveAsync(path, VersionPath(path, DateTimeOffset.UtcNow), ct);
         await backend.MoveAsync(incoming, path, ct);
     }
@@ -78,6 +83,11 @@ public sealed class PlainStore(IStorageBackend backend)
     {
         path = CheckPath(path);
         if (await backend.StatAsync(path, ct) is not { IsDirectory: false }) return false;
+        if (preserve is not null)
+        {
+            if (!await preserve(path, ct)) await backend.DeleteAsync(path, ct);
+            return true;
+        }
         await backend.MoveAsync(path, $"{Trash}/{Stamp(DateTimeOffset.UtcNow)}/{path}", ct);
         return true;
     }
@@ -86,7 +96,8 @@ public sealed class PlainStore(IStorageBackend backend)
     {
         from = CheckPath(from);
         to = CheckPath(to);
-        if (await backend.StatAsync(to, ct) is { IsDirectory: false }) await backend.MoveAsync(to, VersionPath(to, DateTimeOffset.UtcNow), ct);
+        if (preserve is not null) await preserve(to, ct);
+        else if (await backend.StatAsync(to, ct) is { IsDirectory: false }) await backend.MoveAsync(to, VersionPath(to, DateTimeOffset.UtcNow), ct);
         await backend.MoveAsync(from, to, ct);
     }
 

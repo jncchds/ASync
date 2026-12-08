@@ -293,7 +293,7 @@ public class PlainFileServiceTests : IAsyncLifetime
         _service = new PlainFileService(_cache, _leases, _notifier, TimeProvider.System);
         _folder = new Folder
         {
-            Id = 3, UserId = 1, Name = "Documents", Mode = SyncMode.Mirror, Encryption = FolderEncryption.Transport,
+            Id = 3, UserId = 1, Name = "Documents", Mode = SyncMode.Mirror, Encryption = FolderEncryption.None,
             StorageBackendId = backend.Id, StorageBackend = backend, RootPath = "docs",
             Devices =
             [

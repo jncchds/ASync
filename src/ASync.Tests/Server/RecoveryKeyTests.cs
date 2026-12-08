@@ -8,6 +8,7 @@ using ASync.Core.Interfaces;
 using ASync.Core.Models;
 using ASync.Engine.Backup;
 using ASync.Engine.Crypto;
+using ASync.Engine.Open;
 using ASync.Engine.Repository;
 using ASync.Engine.Storage;
 using ASync.Tests.Engine;
@@ -89,7 +90,9 @@ public class RecoveryKeyTests : IDisposable
         }
     }
 
-    private LocalBackend Storage(string root) => new(Path.Combine(_store.Path, root));
+    /// <summary>Where a folder's history is: <c>.async/history</c> in the open layout, the root for a repository of the earlier layout.</summary>
+    private LocalBackend Storage(string root) =>
+        new(File.Exists(Path.Combine(_store.Path, root, ".async", "layout.json")) ? Path.Combine(_store.Path, root, ".async", "history") : Path.Combine(_store.Path, root));
 
     private async Task<Snapshot> BackUpAsync(Repo repo, string file, int seed)
     {
@@ -126,7 +129,7 @@ public class RecoveryKeyTests : IDisposable
     {
         await using var server = await Server.StartAsync(_store.Path, _clock);
         Assert.Null((await server.CreateAsync("e2e", encryption: FolderEncryption.EndToEnd)).Value!.RecoveryKey);
-        Assert.Null((await server.CreateAsync("mirror", mode: SyncMode.Mirror)).Value!.RecoveryKey);
+        Assert.Null((await server.CreateAsync("mirror", mode: SyncMode.Mirror, encryption: FolderEncryption.None)).Value!.RecoveryKey);
         Assert.False(Directory.Exists(Path.Combine(_store.Path, "e2e")));
 
         var e2e = server.Folders.Folders[0];
@@ -359,5 +362,72 @@ public class RecoveryKeyTests : IDisposable
         var method = typeof(FoldersController).GetMethod(nameof(FoldersController.IssueRecoveryKey))!;
         Assert.Null(method.GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Null(method.GetCustomAttribute<AuthorizeAttribute>()); // nothing that widens the controller's rule
+    }
+
+    [Fact]
+    public async Task NewFolders_UseTheOpenLayout_AnUnencryptedOneNeedsNoKey_AndIsAdoptedWhenMadeAgain()
+    {
+        await using (var server = await Server.StartAsync(_store.Path, _clock))
+        {
+            var (folder, recoveryKey) = (await server.CreateAsync("plain", encryption: FolderEncryption.None)).Value!;
+            Assert.Null(recoveryKey);
+            Assert.Equal(FolderLayout.Open, folder.Layout);
+            Assert.True(folder.RepositoryReady);
+            Assert.Equal(LayoutFile.None, (await OpenFolder.ReadLayoutAsync(new LocalBackend(Path.Combine(_store.Path, "plain"))))!.Encryption);
+            await using var backend = new LocalBackend(Path.Combine(_store.Path, "plain"));
+            Assert.Empty(await (await server.Repositories.OpenHistoryAsync(folder, backend, default)).ListSnapshotsAsync());
+            Assert.False((await server.Repositories.IssueRecoveryKeyAsync(folder, default)).Success);
+        }
+        _store.File("plain/notes.txt", "kept"u8.ToArray());
+
+        // Another server (its database lost): the same directory is taken over with its history, no key needed.
+        await using var fresh = await Server.StartAsync(_store.Path, _clock);
+        var again = await fresh.CreateAsync("plain", encryption: FolderEncryption.None);
+        Assert.True(again.Success, again.Error);
+        Assert.True(File.Exists(Path.Combine(_store.Path, "plain", "notes.txt")));
+        // An encrypted folder is not made over it, and an unencrypted one not over an encrypted one.
+        await using var third = await Server.StartAsync(_store.Path, _clock);
+        Assert.False((await third.CreateAsync("plain")).Success);
+        await third.CreateAsync("secret", mode: SyncMode.Mirror);
+        await using var fourth = await Server.StartAsync(_store.Path, _clock);
+        Assert.Contains("encrypted", (await fourth.CreateAsync("secret", encryption: FolderEncryption.None)).Error);
+    }
+
+    [Fact]
+    public async Task AnEncryptedMirrorFolder_KeepsEncryptedNames_TheServerReadsItsTree()
+    {
+        await using var server = await Server.StartAsync(_store.Path, _clock);
+        var (folder, recoveryKey) = (await server.CreateAsync("docs", mode: SyncMode.Mirror)).Value!;
+        Assert.NotNull(recoveryKey);
+        Assert.Equal(FolderLayout.Open, folder.Layout);
+
+        await using var backend = new LocalBackend(Path.Combine(_store.Path, "docs"));
+        var open = await server.Repositories.OpenFolderAsync(folder, backend, default);
+        Assert.True(open.Encrypted);
+        await open.Live.WriteAsync("report.txt", new MemoryStream("secret text"u8.ToArray()));
+
+        var stored = Directory.EnumerateFiles(Path.Combine(_store.Path, "docs")).Select(Path.GetFileName).ToList();
+        Assert.Single(stored);
+        Assert.DoesNotContain("report", stored[0]);
+        Assert.DoesNotContain("secret text", File.ReadAllText(Path.Combine(_store.Path, "docs", stored[0]!)));
+        await using var read = await open.Live.OpenReadAsync("report.txt");
+        Assert.Equal("secret text", await new StreamReader(read).ReadToEndAsync());
+    }
+
+    [Fact]
+    public async Task ARepositoryOfTheEarlierLayout_IsTakenOverAsItIs_AndNotByAnUnencryptedFolder()
+    {
+        var keys = RepositoryKeys.Generate();
+        var recovery = RecoveryKey.Generate();
+        await Repo.InitAsync(Storage("old"), keys, [KeyFile.ForRecoveryKey(keys, recovery)]);
+        await using var server = await Server.StartAsync(_store.Path, _clock);
+
+        Assert.Contains("older ASync", (await server.CreateAsync("old", encryption: FolderEncryption.None)).Error);
+        var taken = await server.CreateAsync("old", recovery);
+        Assert.True(taken.Success, taken.Error);
+        Assert.Equal(FolderLayout.Repository, taken.Value!.Folder.Layout);
+        Assert.False(File.Exists(Path.Combine(_store.Path, "old", ".async", "layout.json")));
+        await using var backend = new LocalBackend(Path.Combine(_store.Path, "old"));
+        await server.Repositories.OpenHistoryAsync(taken.Value.Folder, backend, default);
     }
 }

@@ -8,7 +8,7 @@ using Repo = ASync.Engine.Repository.Repository;
 namespace ASync.Api.Services;
 
 /// <summary>
-/// Prunes and checks Transport-encrypted Backup folders on the server, which holds their key: directly against the
+/// Prunes and checks Backup folders the server can read (unencrypted, or with its key) on the server, which holds their key: directly against the
 /// back-end, not through a device. (End-to-end folders are done by their devices: <see cref="ClaimMaintenance"/>.)
 /// <list type="bullet">
 /// <item>A job is due per the folder's schedule (<see cref="MaintenanceSchedule"/>).</item>
@@ -94,7 +94,7 @@ public class FolderMaintenanceService(
         try
         {
             await using var backend = await backends.OpenDedicatedAsync(folder);
-            var repository = await Repo.OpenAsync(backend, repositories.ServerKey(folder), ct);
+            var repository = await repositories.OpenHistoryAsync(folder, backend, ct);
             outcome = kind == MaintenanceKind.Prune
                 ? await MaintenanceRunner.PruneAsync(repository, ct)
                 : await MaintenanceRunner.CheckAsync(repository, folder.CheckReadDataPercent, ct);

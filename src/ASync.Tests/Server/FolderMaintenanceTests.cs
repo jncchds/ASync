@@ -79,7 +79,8 @@ public class FolderMaintenanceTests : IAsyncLifetime
         return result.Value!.Folder;
     }
 
-    private string RepositoryPath(Folder folder) => Path.Combine(_store.Path, folder.RootPath);
+    private string RepositoryPath(Folder folder) =>
+        folder.Layout == FolderLayout.Open ? Path.Combine(_store.Path, folder.RootPath, ".async", "history") : Path.Combine(_store.Path, folder.RootPath);
 
     /// <summary>The repository as a device opens it (in production through the gateway; here straight from the disk).</summary>
     private Task<Repo> DeviceRepositoryAsync(Folder folder) => Repo.OpenAsync(new LocalBackend(RepositoryPath(folder)), _repositories.ServerKey(folder));
@@ -268,22 +269,22 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var kept = await BackUpTwiceAndForgetTheFirstAsync(folder);
         var expected = await File.ReadAllBytesAsync(Path.Combine(_source.Path, "keep.bin"));
 
-        async Task<byte[]> ReadKeepAsync() => await _snapshots.ReadAsync(folder, () => _repositories.ServerKey(folder), kept.Id, async browser =>
+        async Task<byte[]> ReadKeepAsync() => await _snapshots.ReadAsync(folder, b => _repositories.OpenHistoryAsync(folder, b, default), kept.Id, async browser =>
         {
             var node = await browser.FindAsync(await browser.LoadSnapshotAsync(kept.Id), "keep.bin");
             using var buffer = new MemoryStream();
-            await browser.CopyFileAsync(node, buffer);
+            await browser.CopyFileAsync(node, "keep.bin", buffer);
             return buffer.ToArray();
         });
 
         // The browser caches the repository with the index as it is before the prune.
         Assert.Equal(expected, await ReadKeepAsync());
-        var cached = await _snapshots.OpenAsync(folder, () => _repositories.ServerKey(folder), kept.Id);
+        var cached = await _snapshots.OpenAsync(folder, b => _repositories.OpenHistoryAsync(folder, b, default), kept.Id);
 
         // The server prunes: keep.bin's chunks move to a new pack and the old pack is deleted.
         var outcome = await _maintenance.RunAsync(folder, MaintenanceKind.Prune);
         Assert.True(outcome.Ok && outcome.Prune!.PacksRepacked > 0, outcome.Message);
-        Assert.NotSame(cached, await _snapshots.OpenAsync(folder, () => _repositories.ServerKey(folder), kept.Id)); // cache dropped
+        Assert.NotSame(cached, await _snapshots.OpenAsync(folder, b => _repositories.OpenHistoryAsync(folder, b, default), kept.Id)); // cache dropped
         Assert.Equal(expected, await ReadKeepAsync());
 
         // A device prunes without the server noticing (no invalidation): a failed read reloads the index once.
@@ -298,11 +299,11 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var devicePrune = await new RepositoryMaintenance(device).PruneAsync();
         Assert.True(devicePrune.PacksRepacked + devicePrune.PacksDeleted > 0, devicePrune.ToString());
 
-        var afterDevicePrune = await _snapshots.ReadAsync(folder, () => _repositories.ServerKey(folder), fourth.Id, async browser =>
+        var afterDevicePrune = await _snapshots.ReadAsync(folder, b => _repositories.OpenHistoryAsync(folder, b, default), fourth.Id, async browser =>
         {
             var node = await browser.FindAsync(await browser.LoadSnapshotAsync(fourth.Id), "keep.bin");
             using var buffer = new MemoryStream();
-            await browser.CopyFileAsync(node, buffer);
+            await browser.CopyFileAsync(node, "keep.bin", buffer);
             return buffer.ToArray();
         });
         Assert.Equal(expected, afterDevicePrune);

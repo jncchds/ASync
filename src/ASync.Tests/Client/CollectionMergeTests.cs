@@ -45,13 +45,13 @@ public class CollectionMergeTests : IDisposable
 
         var cBrowser = new SnapshotBrowser(cRepo);
         using var vcf = new MemoryStream();
-        await CollectionMerge.WriteAsync(cBrowser, await cBrowser.FindAsync(cSnap, CollectionLayout.AccountDirectory(google)), calendars: false, vcf, default);
+        await CollectionMerge.WriteAsync(cBrowser, await cBrowser.FindAsync(cSnap, CollectionLayout.AccountDirectory(google)), CollectionLayout.AccountDirectory(google), false, vcf, default);
         var cards = VCard.Parse(vcf.ToArray());
         Assert.Equal(["Ann Lee", "Bob Smith"], cards.Select(c => c.DisplayName).Order());
 
         var kBrowser = new SnapshotBrowser(kRepo);
         using var ics = new MemoryStream();
-        await CollectionMerge.WriteAsync(kBrowser, await kBrowser.FindAsync(kSnap, CollectionLayout.CalendarDirectory(work)), calendars: true, ics, default);
+        await CollectionMerge.WriteAsync(kBrowser, await kBrowser.FindAsync(kSnap, CollectionLayout.CalendarDirectory(work)), CollectionLayout.CalendarDirectory(work), true, ics, default);
         var text = Encoding.UTF8.GetString(ics.ToArray());
         Assert.StartsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ASync//Calendars 1//EN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:Work\\; and more\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Kyiv\r\n", text);
         Assert.Equal(1, CountOf(text, "BEGIN:VTIMEZONE"));

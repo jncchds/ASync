@@ -202,11 +202,11 @@ public class UsageService(
             }
             long? dataBytes = null;
             int? snapshots = null;
-            if (folder.Mode == SyncMode.Backup && folder.Encryption == FolderEncryption.Transport && folder.ProtectedRepositoryKey is not null && files > 0)
+            if (folder.Mode == SyncMode.Backup && BackupRepositoryService.ServerReadable(folder) && files > 0)
             {
                 try
                 {
-                    var repository = await Repo.OpenAsync(backend, repositories.ServerKey(folder), ct);
+                    var repository = await repositories.OpenHistoryAsync(folder, backend, ct);
                     dataBytes = (await repository.StatsAsync(ct)).DataBytes;
                     snapshots = (await repository.ListSnapshotsAsync(ct)).Count;
                 }

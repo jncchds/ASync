@@ -29,7 +29,7 @@ public record FolderDto(
     MaintenanceStatusDto? LastPrune = null, MaintenanceStatusDto? LastCheck = null,
     DateTime? RecoveryKeyCreatedAt = null, string? RecoveryKey = null, FolderUsageDto? Usage = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
-    int FullRescanHours = ChangeDelayDefaults.FullRescanHours);
+    int FullRescanHours = ChangeDelayDefaults.FullRescanHours, FolderLayout Layout = FolderLayout.Repository, string? PathTemplate = null);
 
 /// <summary>
 /// The wait after local changes (TwoWay and Mirror Upload folders): a run starts once no file changed for the quiet
@@ -105,7 +105,7 @@ public record SaveFolderRequest(
     int PruneIntervalDays = MaintenanceDefaults.PruneIntervalDays, int CheckIntervalDays = MaintenanceDefaults.CheckIntervalDays,
     int CheckReadDataPercent = MaintenanceDefaults.CheckReadDataPercent, string? RecoveryKey = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
-    int FullRescanHours = ChangeDelayDefaults.FullRescanHours);
+    int FullRescanHours = ChangeDelayDefaults.FullRescanHours, string? PathTemplate = null);
 
 /// <summary>
 /// Make a new recovery key for a Transport Backup folder (it replaces the previous one). People with a password
@@ -136,7 +136,8 @@ public record DeviceFolderDto(
     long Revision, bool RepositoryReady, string LocalPath, MirrorDirection? Direction, bool Paused, RunConditionsDto? Conditions = null,
     MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
-    int FullRescanHours = ChangeDelayDefaults.FullRescanHours, string[]? DeviceExcludes = null)
+    int FullRescanHours = ChangeDelayDefaults.FullRescanHours, string[]? DeviceExcludes = null, FolderLayout Layout = FolderLayout.Repository,
+    string? PathTemplate = null)
 {
     /// <summary>Every pattern the device applies to this folder: the folder's, then its own.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

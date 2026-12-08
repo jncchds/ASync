@@ -4,15 +4,19 @@ using ASync.Contracts;
 using ASync.Core.Interfaces;
 using ASync.Core.Models;
 using ASync.Engine.Crypto;
+using ASync.Engine.Open;
+using ASync.Engine.Storage;
 using Microsoft.AspNetCore.DataProtection;
 using Repo = ASync.Engine.Repository.Repository;
 
 namespace ASync.Api.Services;
 
 /// <summary>
-/// The backup repository behind a Backup folder: a Transport one is created (or taken over) when the folder is, opened by a
-/// server-held key (<see cref="Folder.ProtectedRepositoryKey"/>) and by a recovery key shown to the person once, so the backups
-/// survive losing this server's database. An end-to-end one is created by its first device with the user's passphrase.
+/// A folder's history: the repository behind a Backup folder of the repository layout, or the history store
+/// (<c>.async/history</c>) of an open-layout folder (<c>docs/design/open-layout.md</c>). A Transport one is created (or taken over)
+/// when the folder is, opened by a server-held key (<see cref="Folder.ProtectedRepositoryKey"/>) and by a recovery key shown to
+/// the person once, so the history survives losing this server's database. An unencrypted open-layout folder's opens without a
+/// secret. An end-to-end one is created by its first device with the user's passphrase.
 /// </summary>
 public class BackupRepositoryService(IFolderRepository folders, FolderBackendCache backendCache, IDataProtectionProvider dataProtection,
     ISyncNotifier notifier, TimeProvider clock, ILogger<BackupRepositoryService> logger)
@@ -23,10 +27,69 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
     private IDataProtector Protector => dataProtection.CreateProtector(RepositoryKeyPurpose);
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    public byte[] ServerKey(Folder folder) =>
+    public byte[] ServerKey(Folder folder) => ServerKey(folder, dataProtection);
+
+    /// <summary>The key the server opens the folder's history with (for services that are not scoped).</summary>
+    public static byte[] ServerKey(Folder folder, IDataProtectionProvider dataProtection) =>
         folder.ProtectedRepositoryKey is { } p
-            ? Convert.FromBase64String(Protector.Unprotect(p))
+            ? Convert.FromBase64String(dataProtection.CreateProtector(RepositoryKeyPurpose).Unprotect(p))
             : throw new InvalidOperationException("This folder's repository is not opened by a server key.");
+
+    /// <summary>Whether the server can read the folder's history and files: unencrypted, or encrypted with its key.</summary>
+    public static bool ServerReadable(Folder folder) =>
+        folder.Encryption == FolderEncryption.None || (folder.Encryption == FolderEncryption.Transport && folder.ProtectedRepositoryKey is not null);
+
+    /// <summary>Where the folder's history is on its storage: the folder's root (repository layout) or <c>.async/history</c>.</summary>
+    public static IStorageBackend HistoryOf(Folder folder, IStorageBackend backend) =>
+        folder.Layout == FolderLayout.Open ? OpenFolder.HistoryBackend(backend) : backend;
+
+    /// <summary>Opens the history of a folder the server can read (see <see cref="ServerReadable"/>) on <paramref name="backend"/>, the folder's root.</summary>
+    public async Task<Repo> OpenHistoryAsync(Folder folder, IStorageBackend backend, CancellationToken ct) =>
+        folder.Layout == FolderLayout.Open
+            ? (await OpenFolderAsync(folder, backend, ct)).History
+            : await Repo.OpenAsync(backend, ServerKey(folder), ct);
+
+    /// <summary>An open-layout folder the server can read: its live tree (decrypted) and its history store.</summary>
+    public Task<OpenFolder> OpenFolderAsync(Folder folder, IStorageBackend backend, CancellationToken ct) =>
+        OpenFolderAsync(folder, backend, dataProtection, ct);
+
+    /// <inheritdoc cref="OpenFolderAsync(Folder, IStorageBackend, CancellationToken)"/>
+    public static Task<OpenFolder> OpenFolderAsync(Folder folder, IStorageBackend backend, IDataProtectionProvider dataProtection, CancellationToken ct) =>
+        OpenFolder.OpenAsync(backend, history => folder.Encryption == FolderEncryption.None
+            ? Repo.OpenWithSecretAsync(history, "", ct)
+            : Repo.OpenAsync(history, ServerKey(folder, dataProtection), ct), ct);
+
+    /// <summary>
+    /// Sets up a new open-layout folder that is not end-to-end: an unencrypted one needs no key (an existing tree, or an earlier
+    /// unencrypted ASync folder there, is adopted as it is); an encrypted one is made like a Transport repository
+    /// (<see cref="CreateOrAdoptAsync"/>).
+    /// </summary>
+    public async Task<(string? ProtectedKey, string? RecoveryKey, DateTime? RecoveryKeyCreatedAt)> SetUpAsync(Folder folder, string? adoptWith, CancellationToken ct)
+    {
+        await using var backend = await backendCache.OpenDedicatedAsync(folder);
+        if (folder.Encryption != FolderEncryption.None)
+        {
+            // A repository of an earlier version there (a folder re-created after losing the server's database): taken over in
+            // the repository layout; it can be converted to the open layout afterwards.
+            if (folder.Mode == SyncMode.Backup && await Repo.ExistsAsync(backend, ct)) folder.Layout = FolderLayout.Repository;
+            return await CreateOrAdoptAsync(folder, adoptWith, ct);
+        }
+        if (await Repo.ExistsAsync(backend, ct))
+            throw new RepositorySetupException("That directory holds a backup repository of an older ASync. Choose another directory, or create the " +
+                                               "folder with standard encryption and its recovery key to keep using it.");
+        switch ((await OpenFolder.ReadLayoutAsync(backend, ct))?.Encryption)
+        {
+            case null:
+                await OpenFolder.CreateUnencryptedAsync(backend, ct);
+                break;
+            case LayoutFile.None:
+                await OpenFolder.OpenUnencryptedAsync(backend, ct); // an ASync folder already: kept with its history
+                break;
+            default:
+                throw new RepositorySetupException("That directory is an encrypted ASync folder. Create the folder encrypted, with its recovery key.");
+        }
+        return (null, null, null);
+    }
 
     /// <summary>
     /// Creates a repository opened by a random server key and by a new recovery key, or, given
@@ -38,7 +101,8 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
     {
         // Not the cached connection: the cache is keyed by folder id, and a folder being created has none yet (0),
         // so a second new folder would get the first one's directory.
-        await using var backend = await backendCache.OpenDedicatedAsync(folder);
+        await using var root = await backendCache.OpenDedicatedAsync(folder);
+        var backend = HistoryOf(folder, root);
         var serverKey = RandomNumberGenerator.GetBytes(RepositoryKeys.KeySize);
         var protectedKey = Protector.Protect(Convert.ToBase64String(serverKey));
 
@@ -68,7 +132,16 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
                                                "or leave the recovery key empty to start a new one.");
         var keys = RepositoryKeys.Generate();
         var recoveryKey = RecoveryKey.Generate();
-        await Repo.InitAsync(backend, keys, [KeyFile.ForServerKey(keys, serverKey), KeyFile.ForRecoveryKey(keys, recoveryKey)], ct: ct);
+        KeyFile[] newKeyFiles = [KeyFile.ForServerKey(keys, serverKey), KeyFile.ForRecoveryKey(keys, recoveryKey)];
+        if (folder.Layout == FolderLayout.Open)
+        {
+            try { await OpenFolder.CreateAsync(root, encrypted: true, keys, newKeyFiles, ct); }
+            catch (InvalidOperationException e) { throw new RepositorySetupException(e.Message); }
+        }
+        else
+        {
+            await Repo.InitAsync(backend, keys, newKeyFiles, ct: ct);
+        }
         return (protectedKey, recoveryKey, Now);
     }
 
@@ -77,7 +150,12 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
         try
         {
             await using var backend = await backendCache.OpenDedicatedAsync(folder);
-            return await Repo.ExistsAsync(backend, ct);
+            if (folder.Mode == SyncMode.Backup && await Repo.ExistsAsync(backend, ct))
+            {
+                folder.Layout = FolderLayout.Repository; // an earlier version's repository, see SetUpAsync
+                return true;
+            }
+            return await Repo.ExistsAsync(HistoryOf(folder, backend), ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -94,14 +172,15 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
     /// </summary>
     public async Task<ServiceResult<RecoveryKeyDto>> IssueRecoveryKeyAsync(Folder folder, CancellationToken ct)
     {
-        if (folder.Mode != SyncMode.Backup || folder.Encryption != FolderEncryption.Transport || folder.ProtectedRepositoryKey is null)
+        if (folder.Encryption != FolderEncryption.Transport || folder.ProtectedRepositoryKey is null)
             return ServiceResult<RecoveryKeyDto>.Fail(folder.Encryption == FolderEncryption.EndToEnd
                 ? "End-to-end folders have the recovery key that `async-cli init-encryption` printed; the server cannot make one."
-                : "Only standard-encryption Backup folders have a recovery key.");
+                : "Only folders encrypted with the server's key have a recovery key.");
         var recoveryKey = RecoveryKey.Generate();
         try
         {
-            await using var backend = await backendCache.OpenDedicatedAsync(folder);
+            await using var root = await backendCache.OpenDedicatedAsync(folder);
+            var backend = HistoryOf(folder, root);
             var repo = await Repo.OpenAsync(backend, ServerKey(folder), ct);
             var previous = await Repo.ListKeyFilesAsync(backend, ct);
             await repo.AddKeyFileAsync(KeyFile.ForRecoveryKey(repo.Keys, recoveryKey), ct);
