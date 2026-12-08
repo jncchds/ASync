@@ -77,6 +77,31 @@ public class SingleInstanceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASocketSubscriber_GetsTheRuntimesEvents()
+    {
+        var runtime = Runtime();
+        using var stop = new CancellationTokenSource();
+        runtime.Start();
+        var running = runtime.RunAsync(stop.Token);
+        await using var client = await ControlClient.TryConnectAsync(_config.Path);
+        Assert.NotNull(client);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var states = new List<AgentState>();
+        await foreach (var e in client.SubscribeAsync(timeout.Token))
+        {
+            if (e.Status is not { } status) continue;
+            states.Add(status.State);
+            if (states.Count == 1) await stop.CancelAsync(); // the runtime publishes "stopping" as it ends
+            if (status.State == AgentState.Stopping) break;
+        }
+
+        Assert.Equal([AgentState.NotEnrolled, AgentState.Stopping], states);
+        await running.WaitAsync(TimeSpan.FromSeconds(10));
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
     public async Task DisposingTwice_IsHarmless()
     {
         // The Generic Host disposes the runtime (a singleton), and AgentHost disposes it again for the paths where the host never started.

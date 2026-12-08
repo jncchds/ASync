@@ -253,7 +253,8 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         _lock = AgentLock.TryAcquire(_store.Root) ?? throw new AgentAlreadyRunningException(_store.Root);
         if (!_options.ControlChannel) return;
         var endpoint = ControlEndpoint.ForConfigDirectory(_store.Root);
-        var server = new ControlServer(endpoint, this, _options.SystemService, m => _logger.LogDebug("{Message}", m));
+        // The runtime's own hub: socket subscribers get the same events as in-process ones.
+        var server = new ControlServer(endpoint, this, _options.SystemService, m => _logger.LogDebug("{Message}", m), _events);
         try
         {
             server.Start();

@@ -56,7 +56,8 @@
   ("Connected (live updates on)", "Offline: …", "Removed from the account: …"). Removed: the hand-over of an app
   installed before v0.1.6 on Android (its scheduled work under the old worker names) and of an iOS store kept outside
   the app group. Fixed: on Android the New folder form gives a document tree's permission back also when a folder from
-  the in-app picker replaces it.
+  the in-app picker replaces it. Fixed: the desktop app follows the agent live again (enrolling, folders attached
+  in the web UI, sync progress); the agent sent its events only to in-process listeners, not over the control channel.
 
 ## v0.1.9 — 2026-12-07
 
