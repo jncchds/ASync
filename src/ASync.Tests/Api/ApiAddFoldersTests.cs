@@ -19,7 +19,7 @@ namespace ASync.Tests.Api;
 public class ApiAddFoldersTests(ApiWorld world) : IClassFixture<ApiWorld>
 {
     private static SaveFolderRequest Folder(string name, string root, int backend, SyncMode mode = SyncMode.TwoWay,
-        FolderEncryption encryption = FolderEncryption.Transport) =>
+        FolderEncryption encryption = FolderEncryption.None) =>
         new(name, mode, encryption, FolderKind.Files, backend, root, IntervalMinutes: 15);
 
     private async Task<HttpResponseMessage> CreateAsync(string deviceToken, SaveFolderRequest folder, string localPath = "/home/alice/new",
@@ -158,7 +158,7 @@ public class ApiAddFoldersTests(ApiWorld world) : IClassFixture<ApiWorld>
         Assert.False(Directory.Exists(Path.Combine(world.StorageRoot, "alice", "nowhere")));
 
         // A Transport Backup folder: its repository and recovery key, once (not cached).
-        using (var backup = await CreateAsync(phoneToken, Folder("Phone backup", "phone-backup", world.AliceBackend, SyncMode.Backup)))
+        using (var backup = await CreateAsync(phoneToken, Folder("Phone backup", "phone-backup", world.AliceBackend, SyncMode.Backup, FolderEncryption.Transport)))
         {
             Assert.Equal(HttpStatusCode.OK, backup.StatusCode);
             Assert.Equal("no-store", backup.Headers.CacheControl?.ToString());

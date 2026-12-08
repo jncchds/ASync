@@ -542,7 +542,14 @@ async Task<int> RunAsync()
 
     // Only the storage's contents and the key: a copy of the directory, and an agent that was never enrolled.
     var copy = Path.Combine(work, "recover-storage");
+    // docker cp reads the directory as a tar: a lock file the server rewrites meanwhile (its maintenance) can cut it short.
     var copied = await Docker(["cp", $"{serverContainer}:{storageRoot}/recover", copy]);
+    for (var attempt = 1; attempt < 4 && copied.Exit != 0; attempt++)
+    {
+        if (Directory.Exists(copy)) Directory.Delete(copy, recursive: true);
+        await Task.Delay(2000);
+        copied = await Docker(["cp", $"{serverContainer}:{storageRoot}/recover", copy]);
+    }
     Check(copied.Exit == 0 && File.Exists(Path.Combine(copy, ".async", "layout.json")), "copy the folder's directory off the storage (open layout)", copied.Output);
     var offline = new Agent("offline", Path.Combine(work, "offline"));
     var offlineKey = Path.Combine(work, "recover-key.txt");
@@ -605,9 +612,10 @@ async Task<int> RunAsync()
 
     // ── prune and check ───────────────────────────────────────────────────────
     Section("prune");
+    // The whole folder on the storage: its tree and .async/ (a deleted file waits in .async/history/pending until a prune).
     async Task<long> StoredBytes(string folderName)
     {
-        var du = await Docker(["exec", serverContainer, "du", "-sb", $"{storageRoot}/{folderName}/.async/history/data"]);
+        var du = await Docker(["exec", serverContainer, "du", "-sb", $"{storageRoot}/{folderName}"]);
         return long.TryParse(du.Output.Split('\t', ' ')[0], out var n) ? n : -1;
     }
     var wrongMode = await Cli(a, ["prune", "--folder", $"{two}"]);

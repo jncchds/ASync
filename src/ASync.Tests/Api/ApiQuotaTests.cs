@@ -49,21 +49,25 @@ public class ApiQuotaTests(ApiWorld world) : IClassFixture<ApiWorld>
         Assert.Equal(10_000, usage.Folders.Single().PendingBytes);
 
         // The scan lists the folder (only a.bin is there): the seeded 12,345 were never real, and pending is spent.
+        long meta;
         await using (var scope = world.Server.Services.CreateAsyncScope())
         {
             var service = scope.ServiceProvider.GetRequiredService<UsageService>();
             Assert.Equal(1, await service.ScanAsync(world.AliceId, default));
             var row = (await scope.ServiceProvider.GetRequiredService<IUsageRepository>().GetAsync(world.AliceFolder))!;
-            Assert.Equal((10_000L, 1L, 0L, 0L), (row.Bytes, row.Files, row.PendingBytes, row.HistoryBytes!.Value));
+            // The file, and the folder's .async/ (layout and history store), which counts as history.
+            Assert.Equal((10_000L, 0L), (row.Bytes - row.HistoryBytes!.Value, row.PendingBytes));
+            Assert.True(row.Files > 1 && row.HistoryBytes > 0, $"{row.Files} files, {row.HistoryBytes} bytes of history");
+            meta = row.HistoryBytes.Value;
         }
         using (var again = await PutFileAsync("b.bin", 10_000)) Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
 
         // The folder list carries the counts; the admin's user list the totals.
         var folders = (await (await world.SendAsync(HttpMethod.Get, "api/folders", world.AliceToken)).Content.ReadFromJsonAsync<FolderDto[]>(ApiWorld.Json))!;
-        Assert.Equal((10_000L, 10_000L), (folders[0].Usage!.Bytes, folders[0].Usage!.PendingBytes));
+        Assert.Equal((10_000L + meta, 10_000L), (folders[0].Usage!.Bytes, folders[0].Usage!.PendingBytes));
         var users = (await (await world.SendAsync(HttpMethod.Get, "api/users", world.AliceToken)).Content.ReadFromJsonAsync<AdminUserDto[]>(ApiWorld.Json))!;
         var alice = users.Single(u => u.Id == world.AliceId).Quota;
-        Assert.Equal((25_000L, 20_000L, QuotaState.Ok), (alice.QuotaBytes!.Value, alice.UsedBytes, alice.State));
+        Assert.Equal((25_000L, 20_000L + meta, QuotaState.Ok), (alice.QuotaBytes!.Value, alice.UsedBytes, alice.State));
 
         using (var clear = await world.SendAsync(HttpMethod.Put, $"api/users/{world.AliceId}/quota", world.AliceToken, new SetQuotaRequest(null)))
             Assert.Null((await clear.Content.ReadFromJsonAsync<AdminUserDto>(ApiWorld.Json))!.Quota.QuotaBytes);
