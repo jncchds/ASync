@@ -33,7 +33,7 @@
     <!-- New folder: the web form's order. -->
     <Border Classes="card" Name="NewFolderForm" IsVisible="{Binding ShowNewForm}">
       <StackPanel Spacing="14">
-        <ItemsControl Name="Types" ItemsSource="{Binding Types}">
+        <ItemsControl Name="Types" ItemsSource="{Binding Types}" Margin="0,0,-8,-8">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>

@@ -1517,17 +1517,19 @@ longer lists for this device (deleted, or detached in the web UI meanwhile), or 
 itself, as already left: it reloads (the worker stops) and answers "… it was already removed on the server", not an error. The desktop app reaches these over the
 control channel, the phone apps in process (`InProcessAgentConnector`).
 
-**App** (`AddFolderViewModel`, `Views/AddFolderView.axaml`, a cover over the page like the settings, opened by the dashboard's *New folder…* and *Add to a folder…*, closed by Back after the folder picker):
+**App** (`AddFolderViewModel`, `Views/AddFolderView.axaml`, a cover over the page like the settings, opened by the dashboard's *Add folder…*, closed by Back after the folder picker; tabs *New folder* and *Existing folder*):
 - It asks `folder-options` first. With the flag off it shows the refusal ("… Allowed in the web UI under Devices") with *Try
   again*; a 403 arriving later (switched off while the form was open) comes as a refused `ControlException`
   (`ControlResponse.Refused`) and turns into the same. The form is a folder kind (`FolderKind`) and a mode (`SyncMode`),
   chosen together from one list of types, plus the encryption (`FolderEncryption`).
-- *New folder:* name; Two-way / Mirror / Backup (a hint each); Mirror direction ("Upload: this phone is the original",
-  "Download: this phone gets a copy"); end-to-end encryption (any mode); "Where photos go" (Photos folders, the path template); storage (a combo of
-  the owner's back-ends: "NAS (SFTP)", "Server disk (server disk, shared)"); the directory on the storage, filled in from the
-  name ("Holiday Photos" → `holiday-photos`) until edited; how often (5 min … once a day, default an hour); where it lives
-  on this device. Retention, excludes and the rest keep the server's defaults and are edited in the web UI.
-- *Add to a folder:* the folders the device could join with what they are ("Mirror · NAS: music · laptop"), the
+- *New folder,* in the web form's order and words (task C6): the type picker (Backup "Snapshots you can go back to",
+  Two-way sync, Mirror, and a phone's Photos & videos, Contacts, Calendars); Mirror direction ("Upload: this phone is the
+  original", "Download: this phone gets a copy"); name; storage (a combo of the owner's back-ends: "NAS (SFTP)", "Server
+  disk (Server disk, shared)"); the directory on the storage, filled in from the name ("Holiday Photos" →
+  `holiday-photos`) until edited; Sync every (5 min … once a day, default an hour); Encryption (the web's three choices
+  with their hints); the folder on this device. *Advanced* holds Wait after changes, the preset, what to ignore and
+  "Where photos go" (the path template). Retention and the rest keep the server's defaults and are edited in the web UI.
+- *Existing folder:* the folders the device could join with what they are ("Mirror · NAS: music · laptop"), the
   direction for a Mirror folder, where it lives here.
 - **Where it lives** comes from the platform's pickers: on a phone the All files access picker (`LocalFolderViewModel` with
   an apply that fills the form instead of calling `set-path`) or, without the permission, its explanation and the system's
@@ -1537,9 +1539,9 @@ control channel, the phone apps in process (`InProcessAgentConnector`).
   recovery key on the page until *I have written it down* (not kept); joining an end-to-end folder opens *Unlock* (or the
   setup when its repository is not made yet). Refusals (overlapping roots, a changed folder, offline) stay on the form,
   which keeps what was typed.
-- The dashboard's hint for an empty device names the two buttons.
-- **Stop syncing here…** on every folder card (`FolderViewModel.AskLeave`/`ConfirmLeave`/`CancelLeave`): an inline danger
-  notice asks first ("Stop syncing "Docs" on this phone?", nothing deleted, *Add to a folder* brings it back), then
+- The dashboard's hint for an empty device names the button.
+- **Stop syncing here…** in every folder card's ⋯ menu (`FolderViewModel.AskLeave`/`ConfirmLeave`/`CancelLeave`): a dialog
+  asks first ("Stop syncing "Docs" on this phone?", nothing deleted, *Add folder* brings it back), then
   `leave-folder`; a refusal stays on the card with the agent's message, success closes it and the card goes with the next
   status. A document-tree (`content://`) folder gives its permission back (`IStorageAccess.ReleaseTree`).
 
@@ -1837,9 +1839,9 @@ runs two agents of one user.
     with the sources in memory and the capacity (`ActivityLog`: a ring of the last 5,000 lines, filled by
     `ActivityLogProvider`, which `AgentRuntime` adds to its `ILoggerFactory`, so it sees what the host's level filters
     let through). A line's source is the folder its `Name` argument names when the message quotes it (`"Docs": …`,
-    the prefix then dropped), else the logger's category. The apps' **Log page** (`LogViewModel`, ☰ in the top bar) asks
+    the prefix then dropped), else the logger's category. The apps' **Log page** (`LogViewModel`, the log icon in the top bar) asks
     for the newest 300, follows with `after` once a second while open and not paused, pages back with `before`, and
-    filters by level (Everything / Info + / Warnings + / Errors), source (exact: folders may differ only in case) and text;
+    filters by level (one drop-down: Debug / Info / Warning / Error, each with the levels above it), source (exact: folders may differ only in case) and text;
     an exception's text is the line's `detail`, shown on demand;
   - `subscribe`: the connection then carries only events: a full `status` first, then `folder` changes, `run-finished`
     with the result, progress twice a second while it moves, `status` on connection or folder-list changes. A
@@ -1879,7 +1881,7 @@ their platform needs.
 
 **Navigation.** `ShellViewModel.Page` is the page the agent's status decides (service setup, enrollment, dashboard).
 Everything opened over it is an **overlay** on one stack (`IOverlay`: `Push`, `Pop`, `Close`, `Open<T>`, `Current`):
-*covers* (Settings, Log, New folder / Add to a folder) fill the page area in `ShellView`'s cover host, *dialogs*
+*covers* (Settings, Log, Add folder) fill the page area in `ShellView`'s cover host, *dialogs*
 (`IOverlay.IsDialog`: unlock, the folder picker, the ignore tree, the selection dialog) sit over everything on a backdrop
 in the dialog host. Pushing an overlay of a type already open replaces it; each overlay's `OnClosed` runs once when it
 leaves (unsubscribing, clearing secrets). Back (Android's back button, Escape where a dialog has a Cancel button) pops
@@ -1939,22 +1941,33 @@ window closed or the app ended, and the CLI and the app always see the same agen
   device-code flow: shows the code, opens the approval page, the agent polls; Cancel = `forget`). Errors appear next to
   the form; the last server is remembered.
 - *Enrolled* → `DashboardViewModel`: device, account and server, connection state and problem, Sync all, Pause/Resume
-  all; a card per folder (`FolderViewModel`): mode, end-to-end, local path, a state pill (Syncing, Backing up, Paused,
-  Locked, Failed, Overdue, Up to date…), live progress (a bar with files and bytes when the totals are known,
-  indeterminate for backups), the current file, the last result and how long ago, the next run, the server's alerts,
-  and Sync now, Pause/Resume, Open folder, Change folder… (native folder picker → `set-path`), Unlock…. Since task 18
-  *New folder…* and *Add to a folder…* above the cards open `AddFolderViewModel` over the page (see "Adding folders from
-  the apps").
+  all; a card per folder (`FolderViewModel`), laid out like the web's folder rows (task C6): the type pill in the web's
+  words with the encryption ("Backup · 🔒 End-to-end", `Format.FolderPill`) and one state pill (the web's `StatusPill`:
+  Syncing, Backing up, Paused, Locked, Not set up yet, ⚠ and the alert's name…), the place (local path, a Mirror's
+  direction, or what a phone backup holds and its counts), live progress, one status line (last run · result · next
+  run), the conditions and ignore summaries and the notices. The **main actions** stay on the card (Sync/Back up now,
+  Open folder, Photos…/Contacts…/Calendars…, or the one that unblocks it: Unlock…, Set up encryption…, Choose folder…);
+  the rest is in the **⋯ menu**, built from `FolderViewModel.MoreActions` (label + command: Pause/Resume, Change
+  folder…, Ignored here…, Restore…, Conditions…, Stop syncing here…), so tests and the automation use it without opening
+  the flyout. Choose folder… and Change folder… are the same command (native folder picker → `set-path`). One *Add
+  folder…* above the cards opens `AddFolderViewModel` over the page (see "Adding folders from the apps").
+- **Dialogs over a card or the settings** (`PanelDialog`, one `PanelDialogView`): *Stop syncing here*, *Conditions*,
+  *Restore* and *Sign out* keep their flags and commands on their view models (`ConfirmingLeave`, `EditingConditions`,
+  `ChoosingRestore`, `ConfirmingSignOut`); setting a flag pushes a `PanelDialog` on the overlay stack, and closing it
+  (Escape, Back, Cancel) clears the flag.
 - `UnlockViewModel` (a dialog): passphrase or recovery key in a masked text box; the secret goes only to the agent's
   `unlock`, the field is cleared as soon as it is sent, and nothing logs it.
-- `UpdatesViewModel` (M3-3): the update banner over the page and the Updates card of the settings.
-- `SettingsViewModel` (over the page): start at login, notifications, updates, theme (light/dark/system, applied at once), "Allow browsing folders from the web" (the agent's `set-browsing`, task 17),
-  open the web UI, versions of the app and the agent, and *Sign out of this device* (a confirmation, then `forget`).
+- `UpdatesViewModel` (M3-3): the update banner over the page and the update lines of the settings' *This app* card
+  (desktops only).
+- `SettingsViewModel` (over the page): start at login, notifications, updates (desktops), theme (light/dark/system,
+  applied at once), "Allow browsing folders from the web" (the agent's `set-browsing`, task 17), versions of the app and
+  the agent, About with the one GitHub link, and *Sign out of this device* (a dialog, then `forget`). The web UI opens
+  from the top bar and the tray only.
 - The shell reconnects when the agent goes away ("The agent stopped", tray: problem) and refreshes "5 min ago" every
   30 seconds. All state changes happen on the UI thread (the loop is started there and awaits continue there).
 
-**Tray** (`TrayIcon` with a `NativeMenu`): icons drawn at start-up (`TrayIcons`: the logo plus a green, white/fuchsia or
-red dot) for ok, syncing and problem (agent missing or not enrolled, offline, revoked, a failed run, a server alert, a
+**Tray** (`TrayIcon` with a `NativeMenu`): icons drawn at start-up (`TrayIcons`: the logo plus a dot in the light
+palette's Success, white/fuchsia or Danger; the menu itself is the OS's and takes no theme) for ok, syncing and problem (agent missing or not enrolled, offline, revoked, a failed run, a server alert, a
 locked folder); the tooltip says which. Menu: Sync now, Pause all/Resume all, Open ASync, Open the web UI, Quit
 ASync. Closing the window hides it while a tray host exists (on Linux a StatusNotifierWatcher on the session bus,
 checked with `gdbus`; `ASYNC_APP_TRAY=0/1` overrides); without one, closing ends the app. Quit ends the app, never the
@@ -1977,12 +1990,23 @@ ua.pp.chds.async.desktop`, the LaunchAgent `ua.pp.chds.async.app`, or `HKCU\…\
 **Settings** of the app itself (`AppSettings`: theme, notifications, last server) live in `app-settings.json` in the
 config directory; everything about folders stays on the server.
 
-**Look:** the web UI's tokens (`index.css`) as theme dictionaries (`Bg`, `Surface`, `BorderBrush`, `Text`,
-`TextMuted`, `Accent`…, the `*Faint`/`*Line` mixes written out with alpha), Fluent's palette and text-box keys set to
-the same colours, and the family's components as style classes: `Border.card`, `Border.pill.success|warning|danger|
-accent`, `Border.notice(.danger|.info)`, `Button` (primary), `.secondary`, `.danger`, `.small`, `.link`, `.icon`,
-`TextBlock.h1|h2|muted|label`. Inter from `Avalonia.Fonts.Inter`. Layouts use `WrapPanel`s and wrapping text and fit a
-360-pixel-wide window (tested headless), since the shared views will run on phones.
+**Look:** the web UI's tokens (`index.css`) as theme dictionaries in `Theme/Tokens.axaml` (`Bg`, `Surface`,
+`BorderBrush`, `BorderHover`, `Text`, `TextMuted`, `Placeholder`, `InputBg`, `Accent`…, the `*Faint`/`*Line` mixes
+written out with alpha, `Shadow` as `BoxShadows`); Fluent's text-box keys are `StaticResource` aliases of the tokens
+inside each theme dictionary, so they follow the theme. The family's components are style classes in
+`Theme/Controls.axaml`, and views use them instead of inline styles:
+`Border.card`, `Border.dialog` (a card with the shadow: every dialog), `Border.pill.success|warning|danger|accent`,
+`Border.notice` (warning) `.error` / `.info`, `Border.banner(.error)` (the strips under the top bar),
+`StackPanel.footer` (a dialog's or form's buttons, Cancel then the primary, bottom right), `Button` (primary),
+`.secondary`, `.danger`, `.small`, `.link`, `.icon`, `RadioButton.tab` / `.type` (the web form's tabs and type cards),
+`TextBlock.h1|h2|h3|muted|small|label|mono`; every `TextBlock` wraps. Icons are one set (Material Design Icons, filled)
+as `*Glyph` geometries in `Tokens.axaml`, drawn with `PathIcon` at 16 px. Inter from `Avalonia.Fonts.Inter`. Layouts use
+`WrapPanel`s, a `ContainerQuery` (a card's actions go under its title below 560 px) and fit a 360-pixel-wide window
+(tested headless), since the shared views run on phones.
+
+**Wording** shared with the web UI lives in `Services/Text.cs` (`Format`): modes and kinds (`Mode`, `FolderType`,
+`FolderPill`), encryption, storage types, alert names and tones, sizes and times, taken from the web's
+`utils/folders.ts`, `utils/alerts.ts`, `utils/storage.ts` and `StatusPill`. Change both together.
 
 **Automation (tests only):** with `ASYNC_APP_AUTOMATION=<socket>` the app accepts line commands (state, type into or
 click a named control, a button of a folder card, a tray menu item, the folder picker's answer, screenshot, resize,
