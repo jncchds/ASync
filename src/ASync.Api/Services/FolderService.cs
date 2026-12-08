@@ -74,6 +74,8 @@ public class FolderService(
         if (root.Length == 0) return ServiceResult<CreatedFolder>.Fail("Choose a directory on the storage for this folder, e.g. \"photos\".");
         if (root.Split('/')[0] == ".async") return ServiceResult<CreatedFolder>.Fail("That directory name is reserved.");
         if (ValidateCommon(req) is { } invalid) return ServiceResult<CreatedFolder>.Fail(invalid);
+        if (req.Encryption == FolderEncryption.EndToEnd && req.Mode != SyncMode.Backup)
+            return ServiceResult<CreatedFolder>.Fail("End-to-end encryption is available for Backup folders; Mirror and two-way folders can be encrypted with the server's key.");
         if (req.Kind != FolderKind.Files && req.Mode != SyncMode.Backup)
             return ServiceResult<CreatedFolder>.Fail("Photos, contacts and calendars are backed up (Backup mode).");
         var adoptWith = string.IsNullOrWhiteSpace(req.RecoveryKey) ? null : req.RecoveryKey.Trim();

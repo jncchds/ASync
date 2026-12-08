@@ -29,14 +29,22 @@ public static class RepositoryAccess
 
     /// <summary>An open-layout folder: its live tree (decrypted when encrypted) and its history store.</summary>
     public static Task<OpenFolder> OpenFolderAsync(AsyncApiClient api, IClientStore store, DeviceFolderDto folder, IStorageBackend backend,
-        CancellationToken ct = default) =>
-        OpenFolder.OpenAsync(backend, history => OpenHistoryAsync(api, store, folder, history, ct), ct);
+        CancellationToken ct = default)
+    {
+        RefuseNotSetUp(folder); // before looking for .async/layout.json, which an end-to-end folder gets at its set-up
+        return OpenFolder.OpenAsync(backend, history => OpenHistoryAsync(api, store, folder, history, ct), ct);
+    }
+
+    private static void RefuseNotSetUp(DeviceFolderDto folder)
+    {
+        if (!folder.RepositoryReady)
+            throw new SyncRefusedException($"The end-to-end encrypted folder \"{folder.Name}\" is not set up yet: run `async-cli init-encryption --folder {folder.FolderId}` on one device.");
+    }
 
     private static async Task<Repo> OpenHistoryAsync(AsyncApiClient api, IClientStore store, DeviceFolderDto folder, IStorageBackend backend,
         CancellationToken ct)
     {
-        if (!folder.RepositoryReady)
-            throw new SyncRefusedException($"The end-to-end encrypted folder \"{folder.Name}\" is not set up yet: run `async-cli init-encryption --folder {folder.FolderId}` on one device.");
+        RefuseNotSetUp(folder);
         switch (folder.Encryption)
         {
             case FolderEncryption.None:

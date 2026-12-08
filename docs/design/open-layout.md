@@ -2,6 +2,11 @@
 
 Status: **approved** by the user on 2026-12-08 (one copy of history; Mirror/TwoWay keep versions and trash; new folders default to no encryption; devices of a Backup folder share one tree). AGENTS.md links here; this file is the reference for the format.
 
+Implementation (task D1): the engine (sections 1–6), device backup runs and Mirror/TwoWay on encrypted trees, server
+set-up, browsing, maintenance and purges, the web UI and app choice of encryption. Left for the next task: Photos,
+Contacts and Calendars in the open layout with templates (section 7; they keep the repository layout until then),
+conversion (section 9) and adoption by a gateway hash (section 10). See AGENTS.md "Open layout".
+
 The goal, in the user's words: *"an easy conversion between an existing backup via Nextcloud or similar and ASync."*
 A folder on storage is an ordinary tree that Nextcloud, an SMB share or a bucket shows as it is. ASync keeps its
 history in `.async/` beside it. An existing tree can be adopted without uploading it again, and someone who leaves

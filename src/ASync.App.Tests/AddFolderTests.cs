@@ -85,7 +85,8 @@ public sealed class AddFolderTests : IDisposable
 
         await page.SubmitCommand.ExecuteAsync(null);
 
-        Assert.Contains("create-folder Camera Mirror Transport 8 camera 15 /home/me/Camera Download", f.Agent.Calls);
+        Assert.False(page.Encrypted); // ordinary files on the storage unless asked
+        Assert.Contains("create-folder Camera Mirror None 8 camera 15 /home/me/Camera Download", f.Agent.Calls);
         Assert.Null(f.Shell.AddFolderPage);
         Assert.Equal("\"Camera\" was created.", f.Shell.Message);
         Assert.Null(f.Shell.Dialog);

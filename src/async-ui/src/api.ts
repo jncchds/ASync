@@ -371,7 +371,10 @@ export const setStorageQuota = (id: number, quotaBytes: number | null) =>
 // ── Folders ──────────────────────────────────────────────────────────────────
 
 export type SyncMode = 'Backup' | 'Mirror' | 'TwoWay'
-export type FolderEncryption = 'Transport' | 'EndToEnd'
+/** None: readable files on the storage. Transport: encrypted there with a key the server holds. EndToEnd: only devices hold the key. */
+export type FolderEncryption = 'None' | 'Transport' | 'EndToEnd'
+/** Open: the folder is an ordinary tree on its storage, history in .async/. Repository: Backup folders made before it. */
+export type FolderLayout = 'Open' | 'Repository'
 export type FolderKind = 'Files' | 'Photos' | 'Contacts' | 'Calendars'
 export type MirrorDirection = 'Upload' | 'Download'
 
@@ -497,6 +500,8 @@ export interface Folder {
   revision: number
   /** False for an end-to-end folder until a device has set up its repository. */
   repositoryReady: boolean
+  /** How it is kept on its storage. */
+  layout: FolderLayout
   devices: FolderDevice[]
   createdAt: string
   /** Backup folders: days between prunes and between integrity checks (0 = never), and how much data a check reads back. */
@@ -505,7 +510,7 @@ export interface Folder {
   checkReadDataPercent: number
   lastPrune: MaintenanceStatus | null
   lastCheck: MaintenanceStatus | null
-  /** Standard-encryption Backup folders: when the current recovery key was made (null = none yet). */
+  /** Folders encrypted with the server's key: when the current recovery key was made (null = none yet). */
   recoveryKeyCreatedAt: string | null
   /** Only in the answer that created the folder: its recovery key, shown once. */
   recoveryKey: string | null
@@ -604,7 +609,7 @@ export interface SaveFolder {
   changeMaxDelaySeconds?: number
   fullRescanHours?: number
   expectedRevision?: number
-  /** Creating a standard-encryption Backup folder: take over the repository already in the directory. */
+  /** Creating a folder encrypted with the server's key: take over the one already in the directory, with its recovery key. */
   recoveryKey?: string
 }
 

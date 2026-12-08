@@ -4,7 +4,9 @@ import {
   type Folder, type FolderEncryption, type FolderKind, type Retention, type SaveFolder, type StorageBackend, type SyncMode,
 } from '../api'
 import { useAction } from '../hooks/useAction'
-import { changeCapFor, FOLDER_TYPES, folderTypeLabel, formatWait, RETENTION_PRESETS, retentionPreset } from '../utils/folders'
+import {
+  changeCapFor, ENCRYPTION_CHOICES, encryptionLabel, FOLDER_TYPES, folderTypeLabel, formatWait, RETENTION_PRESETS, retentionPreset,
+} from '../utils/folders'
 import ConflictNotice from './ConflictNotice'
 import { Dialog } from './ui/Dialog'
 import { ErrorMessage } from './ui/Feedback'
@@ -59,7 +61,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
   const [startRevision] = useState(existing?.revision)
   const [name, setName] = useState(existing?.name ?? '')
   const [mode, setMode] = useState<SyncMode>(existing?.mode ?? 'Backup')
-  const [encryption, setEncryption] = useState<FolderEncryption>(existing?.encryption ?? 'Transport')
+  const [encryption, setEncryption] = useState<FolderEncryption>(existing?.encryption ?? 'None')
   const [kind, setKind] = useState<FolderKind>(existing?.kind ?? 'Files')
   const [backendId, setBackendId] = useState<number>(existing?.storageBackendId ?? backends[0]?.id ?? 0)
   const [rootPath, setRootPath] = useState(existing?.rootPath ?? '')
@@ -81,12 +83,12 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
   const [conflict, setConflict] = useState(false)
 
   const changedElsewhere = existing !== undefined && existing.revision !== startRevision
-  const canTakeOver = mode === 'Backup' && encryption === 'Transport'
+  const canTakeOver = encryption === 'Transport'
 
   const chooseType = (m: SyncMode, k: FolderKind) => {
     setMode(m)
     setKind(k)
-    if (m !== 'Backup') setEncryption('Transport')
+    if (m !== 'Backup' && encryption === 'EndToEnd') setEncryption('None')
     // A phone folder's name and directory, unless something of one's own was typed.
     const defaults = ['', ...Object.values(KIND_DEFAULTS)]
     const next = KIND_DEFAULTS[k] ?? ''
@@ -118,7 +120,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
 
   const sub = existing && <>
     {folderTypeLabel(existing.mode, existing.kind)}
-    {existing.mode === 'Backup' && (existing.encryption === 'EndToEnd' ? ' · 🔒 End-to-end' : ' · Standard encryption')}
+    {encryptionLabel(existing.encryption) && ` · ${encryptionLabel(existing.encryption)}`}
     {' · '}{existing.storageBackendName} / <code>{existing.rootPath}</code>
   </>
 
@@ -161,18 +163,14 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
           Sync every (minutes)
           <input type="number" min={1} max={44640} value={interval} onChange={e => setIntervalMinutes(Number(e.target.value))} required />
         </label>
-        {!existing && mode === 'Backup' && (
+        {!existing && (
           <label className="full">
             Encryption
             <select value={encryption} onChange={e => setEncryption(e.target.value as FolderEncryption)}>
-              <option value="Transport">Standard: the server can show and restore files</option>
-              <option value="EndToEnd">End-to-end: only your devices can read the backups</option>
+              {ENCRYPTION_CHOICES.filter(c => !c.backupOnly || mode === 'Backup').map(c =>
+                <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
-            <span className="hint">
-              {encryption === 'EndToEnd'
-                ? 'Set it up afterwards on one of its devices. Keep the passphrase and recovery key safe: without them nobody can restore these backups.'
-                : 'You get a recovery key when the folder is created. It is shown once: keep it safe.'}
-            </span>
+            <span className="hint">{ENCRYPTION_CHOICES.find(c => c.value === encryption)?.hint}</span>
           </label>
         )}
       </div>

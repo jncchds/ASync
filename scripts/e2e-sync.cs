@@ -125,7 +125,7 @@ async Task<int> RunAsync()
 
     // ── TwoWay ────────────────────────────────────────────────────────────────
     Section("TwoWay");
-    var two = await Folder("two", "TwoWay", "Transport", (a, "two", null), (b, "two", null));
+    var two = await Folder("two", "TwoWay", "None", (a, "two", null), (b, "two", null));
     var folders = await Cli(b, ["folders"]);
     Check(folders.Exit == 0 && folders.Output.Contains("two") && folders.Output.Contains("TwoWay"), "B: `folders` lists the TwoWay folder", folders.Output);
     var unknown = await Cli(b, ["sync", "--folder", "999999"]);
@@ -179,7 +179,7 @@ async Task<int> RunAsync()
     Section("TwoWay large file: interrupted upload and download continue");
     var largeMb = int.TryParse(Environment.GetEnvironmentVariable("ASYNC_E2E_LARGE_MB"), out var mb) && mb > 0 ? mb : 200;
     var largeSize = (long)largeMb * 1024 * 1024 + 4321;
-    var large = await Folder("large", "TwoWay", "Transport", (a, "large", null), (b, "large", null));
+    var large = await Folder("large", "TwoWay", "None", (a, "large", null), (b, "large", null));
     var largeHash = WriteRandomFile(a.Path("large", "big.bin"), largeSize);
 
     // A's upload goes in parts (16 MB); the agent is killed once the server has stored two of them.
@@ -240,7 +240,7 @@ async Task<int> RunAsync()
     var resume = await Cli(b, ["resume", "--folder", $"{two}"]);
     Check(resume.Exit == 0 && !(await Cli(b, ["folders"])).Output.Contains("paused"), "B: resume", resume.Output);
 
-    var bulk = await Folder("bulk", "TwoWay", "Transport", (a, "bulk", null), (b, "bulk-old", null));
+    var bulk = await Folder("bulk", "TwoWay", "None", (a, "bulk", null), (b, "bulk-old", null));
     for (var i = 0; i < 12; i++) Write(a.Path("bulk", $"f{i}.txt"), $"file {i}");
     await Sync(a, bulk, "A uploads 12 files");
     var moved = await Cli(b, ["set-path", "--folder", $"{bulk}", "--path", b.Path("bulk")]);
@@ -261,7 +261,7 @@ async Task<int> RunAsync()
 
     // ── Mirror ────────────────────────────────────────────────────────────────
     Section("Mirror Upload → Download");
-    var mirror = await Folder("mirror", "Mirror", "Transport", (a, "mirror", "Upload"), (b, "mirror", "Download"));
+    var mirror = await Folder("mirror", "Mirror", "None", (a, "mirror", "Upload"), (b, "mirror", "Download"));
     Write(a.Path("mirror", "one.txt"), "one");
     Write(a.Path("mirror", "sub/two.bin"), RandomBytes(70_000));
     await Sync(a, mirror, "A (Upload) uploads");
@@ -284,7 +284,7 @@ async Task<int> RunAsync()
 
     // ── Files, versions and trash of a plain folder in the web UI ─────────────
     Section("web UI: files, versions and trash (TwoWay)");
-    var web = await Folder("webfiles", "TwoWay", "Transport", (a, "webfiles", null), (b, "webfiles", null));
+    var web = await Folder("webfiles", "TwoWay", "None", (a, "webfiles", null), (b, "webfiles", null));
     Write(a.Path("webfiles", "notes/plan.txt"), "v1");
     await Sync(a, web, "A uploads notes/plan.txt (v1)");
     Write(a.Path("webfiles", "notes/plan.txt"), "v2, longer");
@@ -458,6 +458,54 @@ async Task<int> RunAsync()
     Check(partial.Exit == 0 && File.Exists(Path.Combine(part, "notes", "today.txt")) && !File.Exists(Path.Combine(part, "photo.raw")),
         "a partial restore (--path notes) restores only that directory", partial.Output);
 
+    // ── Open layout: the folder is an ordinary tree on the storage ─────────────
+    Section("open layout");
+    var openBackup = await Folder("open", "Backup", "None", (a, "open", null));
+    Write(a.Path("open", "letters/first.txt"), "dear storage");
+    Write(a.Path("open", "big.bin"), RandomBytes(2 * 1024 * 1024));
+    var openFirst = await Sync(a, openBackup, "A backs up an unencrypted folder");
+    Check(openFirst.Exit == 0 && openFirst.Output.Contains("2 uploaded"), "the backup uploads the files into the stored tree", openFirst.Output);
+    var openStored = await Docker(["exec", serverContainer, "cat", $"{storageRoot}/open/letters/first.txt"]);
+    Check(openStored.Output.Trim() == "dear storage", "the file is on the storage as it is, where Nextcloud would show it", openStored.Output);
+    Check((await Docker(["exec", serverContainer, "test", "-e", $"{storageRoot}/open/.async/history/config"])).Exit == 0,
+        "the history is in .async/history");
+    // A file put there by another app, and a change on the device.
+    await Docker(["exec", serverContainer, "sh", "-c", $"echo from-elsewhere > {storageRoot}/open/added-by-nextcloud.txt"]);
+    Write(a.Path("open", "letters/first.txt"), "dear storage, again");
+    var openSecond = await Sync(a, openBackup, "A backs up again");
+    Check(openSecond.Exit == 0 && (await Docker(["exec", serverContainer, "test", "-e", $"{storageRoot}/open/added-by-nextcloud.txt"])).Exit == 0,
+        "a backup keeps a file other apps added to the stored tree", openSecond.Output);
+    var openRestore = Path.Combine(work, "restore-open");
+    var openRestored = await Cli(a, ["restore", "--folder", $"{openBackup}", "--target", openRestore]);
+    Check(openRestored.Exit == 0 && File.Exists(Path.Combine(openRestore, "added-by-nextcloud.txt"))
+          && File.ReadAllText(Path.Combine(openRestore, "letters", "first.txt")) == "dear storage, again",
+        "the newest snapshot holds the device's change and the file added on the storage", openRestored.Output);
+    var webSnaps = await Send(HttpMethod.Get, $"/api/folders/{openBackup}/snapshots", token: token);
+    Check(webSnaps.Status == HttpStatusCode.OK && webSnaps.Body?.AsArray().Count == 2, "the web UI lists the unencrypted folder's snapshots", webSnaps.Raw);
+    var firstSnap = webSnaps.Body?.AsArray().OrderBy(n => n?["time"]?.GetValue<DateTimeOffset>()).FirstOrDefault()?["id"]?.GetValue<string>() ?? "";
+    var olderRestore = Path.Combine(work, "restore-open-first");
+    var older = await Cli(a, ["restore", "--folder", $"{openBackup}", "--target", olderRestore, "--snapshot", firstSnap]);
+    Check(older.Exit == 0 && File.Exists(Path.Combine(olderRestore, "letters", "first.txt"))
+          && File.ReadAllText(Path.Combine(olderRestore, "letters", "first.txt")) == "dear storage",
+        "the replaced version restores from the first snapshot", older.Output);
+    var openCopy = Path.Combine(work, "open-storage");
+    await Docker(["cp", $"{serverContainer}:{storageRoot}/open", openCopy]);
+    var openOffline = await Cli(new Agent("offline-open", Path.Combine(work, "offline-open")), ["snapshots", "--repo", openCopy]);
+    Check(openOffline.Exit == 0 && openOffline.Output.Split('\n').Count(l => l.Contains("e2e-A")) == 2,
+        "offline: an unencrypted folder's copy lists its snapshots without any key", openOffline.Output);
+
+    // An encrypted two-way folder: names and contents encrypted on the storage, the devices see plain files.
+    var sealedFolder = await Folder("sealed", "TwoWay", "Transport", (a, "sealed", null), (b, "sealed", null));
+    Write(a.Path("sealed", "private/diary.txt"), "nobody reads this on the storage");
+    await Sync(a, sealedFolder, "A uploads into an encrypted two-way folder");
+    await Sync(b, sealedFolder, "B downloads it");
+    Check(Same(a.Path("sealed"), b.Path("sealed"), "private/diary.txt"), "the encrypted two-way folder syncs A → B");
+    var sealedList = await Docker(["exec", serverContainer, "sh", "-c", $"find {storageRoot}/sealed -type f -not -path '*/.async/*'; grep -rl 'nobody reads' {storageRoot}/sealed || true"]);
+    Check(!sealedList.Output.Contains("diary") && !sealedList.Output.Contains("private"), "the storage holds no plain name", sealedList.Output);
+    Check(!sealedList.Output.Contains("nobody reads"), "…and no plain content", sealedList.Output);
+    var sealedWeb = await Send(HttpMethod.Get, $"/api/folders/{sealedFolder}/files?path=private", token: token);
+    Check(sealedWeb.Status == HttpStatusCode.OK && sealedWeb.Raw.Contains("diary.txt"), "the web UI shows the encrypted folder's files by their names", sealedWeb.Raw);
+
     // ── Recovery key of a Transport folder: restore without the server, take the repository over ──
     Section("Transport recovery key");
     var recoverNew = await Send(HttpMethod.Post, "/api/folders", new
@@ -495,7 +543,7 @@ async Task<int> RunAsync()
     // Only the storage's contents and the key: a copy of the directory, and an agent that was never enrolled.
     var copy = Path.Combine(work, "recover-storage");
     var copied = await Docker(["cp", $"{serverContainer}:{storageRoot}/recover", copy]);
-    Check(copied.Exit == 0 && File.Exists(Path.Combine(copy, "config")), "copy the folder's directory off the storage", copied.Output);
+    Check(copied.Exit == 0 && File.Exists(Path.Combine(copy, ".async", "layout.json")), "copy the folder's directory off the storage (open layout)", copied.Output);
     var offline = new Agent("offline", Path.Combine(work, "offline"));
     var offlineKey = Path.Combine(work, "recover-key.txt");
     File.WriteAllText(offlineKey, recoverKey + "\n");
@@ -537,7 +585,7 @@ async Task<int> RunAsync()
         "the backup continues from the old snapshots (unchanged files reused)", continued.Output);
     var history = await Cli(a, ["snapshots", "--folder", $"{recovered}"]);
     Check(history.Exit == 0 && history.Output.Split('\n').Count(l => l.Contains("e2e-A")) == 3, "the history is intact: 3 snapshots", history.Output);
-    var keyFiles = await Docker(["exec", serverContainer, "ls", $"{storageRoot}/recover/keys"]);
+    var keyFiles = await Docker(["exec", serverContainer, "ls", $"{storageRoot}/recover/.async/history/keys"]);
     Check(keyFiles.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 2,
         "the repository has two key files: the new server key and the recovery key (the old server key is removed)", keyFiles.Output);
 
@@ -559,7 +607,7 @@ async Task<int> RunAsync()
     Section("prune");
     async Task<long> StoredBytes(string folderName)
     {
-        var du = await Docker(["exec", serverContainer, "du", "-sb", $"{storageRoot}/{folderName}/data"]);
+        var du = await Docker(["exec", serverContainer, "du", "-sb", $"{storageRoot}/{folderName}/.async/history/data"]);
         return long.TryParse(du.Output.Split('\t', ' ')[0], out var n) ? n : -1;
     }
     var wrongMode = await Cli(a, ["prune", "--folder", $"{two}"]);
@@ -603,7 +651,7 @@ async Task<int> RunAsync()
     Check(allGood.Exit == 0 && allGood.Output.Contains("backup…"), "A: `check` without --folder checks every Backup folder of the device", allGood.Output);
     // Overwrite 16 bytes in the middle of one pack file, as a failing disk or a bad copy would.
     var damage = await Docker(["exec", serverContainer, "sh", "-c",
-        $"f=$(find {storageRoot}/backup/data -type f | head -n 1) && printf 'ASYNC-E2E-DAMAGE' | dd of=\"$f\" bs=1 seek=40 conv=notrunc 2>/dev/null && echo altered $f"]);
+        $"f=$(find {storageRoot}/backup/.async/history/data -type f | head -n 1) && printf 'ASYNC-E2E-DAMAGE' | dd of=\"$f\" bs=1 seek=40 conv=notrunc 2>/dev/null && echo altered $f"]);
     Check(damage.Output.Contains("altered"), "alter a pack file on the storage", damage.Output);
     var bad = await Cli(b, ["check", "--folder", $"{backup}", "--read-data", "100"]);
     Check(bad.Exit == 1 && bad.Output.Contains("FAILED") && bad.Output.Contains("damaged"),
@@ -678,7 +726,7 @@ async Task<int> RunAsync()
     Check(e2ePrune.Exit == 0 && e2ePrune.Output.Contains("Nothing to remove"), "A: `prune` works on the end-to-end folder too", e2ePrune.Output);
 
     // A folder attached while the agent runs (config.changed).
-    var late = await Folder("late", "TwoWay", "Transport", (a, "late", null));
+    var late = await Folder("late", "TwoWay", "None", (a, "late", null));
     Write(a.Path("late", "x.txt"), "late folder");
     await Sync(a, late, "A fills a new folder");
     var attachB = await Send(HttpMethod.Put, $"/api/folders/{late}/devices", new { deviceId = b.Id, localPath = b.Path("late") }, token);
@@ -717,7 +765,7 @@ async Task<int> RunAsync()
     Check(browseByDevice.Status == HttpStatusCode.Forbidden, $"a device token cannot browse → {browseByDevice.Status}", browseByDevice.Raw);
 
     // The picked path becomes the folder's local path, and the folder syncs there.
-    var pickedFolder = await Folder("picked", "TwoWay", "Transport", (a, "picked", null));
+    var pickedFolder = await Folder("picked", "TwoWay", "None", (a, "picked", null));
     var attachPicked = await Send(HttpMethod.Put, $"/api/folders/{pickedFolder}/devices", new { deviceId = b.Id, localPath = picked }, token);
     Check(attachPicked.Status == HttpStatusCode.OK, "attach B to a folder at the picked path", attachPicked.Raw);
     Write(a.Path("picked", "chosen.txt"), "synced to the picked folder");
@@ -749,7 +797,7 @@ async Task<int> RunAsync()
     Write(Path.Combine(fromBDir, "made-on-b.txt"), "B made this folder");
     var createdFromB = await Send(HttpMethod.Post, "/api/sync/folders", new
     {
-        folder = new { name = "from B", mode = "TwoWay", encryption = "Transport", kind = "Files", storageBackendId = addStorage, rootPath = "from-b", intervalMinutes = 60 },
+        folder = new { name = "from B", mode = "TwoWay", encryption = "None", kind = "Files", storageBackendId = addStorage, rootPath = "from-b", intervalMinutes = 60 },
         localPath = fromBDir,
     }, bToken);
     var fromB = createdFromB.Body?["folder"]?["folderId"]?.GetValue<int>() ?? 0;
@@ -758,7 +806,7 @@ async Task<int> RunAsync()
     Check(seenFromB.Body?["addedFromDevice"]?.GetValue<string>() == b.Name, "the web UI lists it, \"added from\" B", seenFromB.Raw);
     var overlapping = await Send(HttpMethod.Post, "/api/sync/folders", new
     {
-        folder = new { name = "inside", mode = "TwoWay", encryption = "Transport", kind = "Files", storageBackendId = addStorage, rootPath = "from-b/inner", intervalMinutes = 60 },
+        folder = new { name = "inside", mode = "TwoWay", encryption = "None", kind = "Files", storageBackendId = addStorage, rootPath = "from-b/inner", intervalMinutes = 60 },
         localPath = b.Path("inner"),
     }, bToken);
     Check(overlapping.Status == HttpStatusCode.BadRequest && overlapping.Raw.Contains("overlaps"), "a root inside it is refused, as in the web UI", overlapping.Raw);
@@ -779,7 +827,7 @@ async Task<int> RunAsync()
     var refusedB = await Send(HttpMethod.Get, "/api/sync/folders/options", token: DeviceToken(b));
     var refusedCreate = await Send(HttpMethod.Post, "/api/sync/folders", new
     {
-        folder = new { name = "no", mode = "TwoWay", encryption = "Transport", kind = "Files", storageBackendId = addStorage, rootPath = "no", intervalMinutes = 60 },
+        folder = new { name = "no", mode = "TwoWay", encryption = "None", kind = "Files", storageBackendId = addStorage, rootPath = "no", intervalMinutes = 60 },
         localPath = b.Path("no"),
     }, DeviceToken(b));
     Check(flagOff.Status == HttpStatusCode.OK && refusedB.Body?["mayAddFolders"]?.GetValue<bool>() == false
@@ -857,7 +905,7 @@ async Task<int> RunAsync()
         var deviceCalls = await Send(HttpMethod.Get, "/api/alerts/channels", token: hookDeviceToken);
         Check(deviceCalls.Status == HttpStatusCode.Forbidden, $"a device token cannot read alert channels → {deviceCalls.Status}", deviceCalls.Raw);
 
-        var watch = await Folder("watch", "TwoWay", "Transport", (a, "watch", null));
+        var watch = await Folder("watch", "TwoWay", "None", (a, "watch", null));
         Write(a.Path("watch", "w.txt"), "watched");
         await Sync(a, watch, "A syncs the watched folder once");
         bool Mentions(JsonNode? body, string list, string kind) =>
@@ -967,7 +1015,7 @@ async Task<int> RunAsync()
     Write(a.Path("purge-me-not", "keep.txt"), "must survive");
     await Sync(a, purgeMe, "A backs up purge-me");
     await Sync(a, keepMe, "A backs up purge-me-not");
-    Check(await OnStorage($"{storageRoot}/purge-me/config") == true && await OnStorage($"{storageRoot}/purge-me-not/config") == true,
+    Check(await OnStorage($"{storageRoot}/purge-me/.async/history/config") == true && await OnStorage($"{storageRoot}/purge-me-not/.async/history/config") == true,
             "both repositories are on the storage");
     var asDeviceDelete = await Send(HttpMethod.Delete, $"/api/folders/{purgeMe}?purge=true&confirm=purge-me", token: deviceToken);
     Check(asDeviceDelete.Status == HttpStatusCode.Forbidden, $"a device token cannot delete a folder → {asDeviceDelete.Status}");
@@ -995,7 +1043,7 @@ async Task<int> RunAsync()
     var listed = (await Send(HttpMethod.Get, "/api/purges", token: token)).Body?.AsArray() ?? [];
     Check(listed.Any(j => j?["id"]?.GetValue<string>() == purgeId), "the purge is listed for the person who started it");
     Check(await OnStorage($"{storageRoot}/purge-me") == false, "purge-me's directory is gone from the storage");
-    Check(await OnStorage($"{storageRoot}/purge-me-not/config") == true, "purge-me-not's repository is untouched");
+    Check(await OnStorage($"{storageRoot}/purge-me-not/.async/history/config") == true, "purge-me-not's repository is untouched");
     var goneFolder = await Cli(a, ["sync", "--folder", $"{purgeMe}"]);
     Check(goneFolder.Exit != 0, "A cannot sync the deleted folder", goneFolder.Output);
     Write(a.Path("purge-me-not", "later.txt"), "still backing up");
@@ -1004,7 +1052,7 @@ async Task<int> RunAsync()
     Check(keptRestore.Exit == 0 && File.Exists(Path.Combine(work, "restore-kept", "keep.txt")), "purge-me-not still restores", keptRestore.Output);
     var reuse = await Send(HttpMethod.Post, "/api/folders", new
     {
-        name = "purge-me", mode = "Mirror", encryption = "Transport", kind = "Files", storageBackendId = backendId, rootPath = "purge-me", intervalMinutes = 60,
+        name = "purge-me", mode = "Mirror", encryption = "None", kind = "Files", storageBackendId = backendId, rootPath = "purge-me", intervalMinutes = 60,
     }, token);
     Check(reuse.Status == HttpStatusCode.OK, $"its directory can be used again once the purge is done → {reuse.Status}", reuse.Raw);
 
@@ -1027,7 +1075,7 @@ async Task<int> RunAsync()
     agentC.Id = Guid.Parse(JsonNode.Parse(File.ReadAllText(Path.Combine(agentC.Config, "identity.json")))!["deviceId"]!.GetValue<string>());
     var goneFolderRes = await goneBrowser.SendAsync(HttpMethod.Post, "/api/folders", new
     {
-        name = "gone-docs", mode = "TwoWay", encryption = "Transport", kind = "Files", storageBackendId = sharedId, rootPath = "docs", intervalMinutes = 60,
+        name = "gone-docs", mode = "TwoWay", encryption = "None", kind = "Files", storageBackendId = sharedId, rootPath = "docs", intervalMinutes = 60,
     }, tg);
     var goneFolderId = goneFolderRes.Body?["id"]?.GetValue<int>() ?? 0;
     Write(agentC.Path("docs", "letter.txt"), "goodbye");
@@ -1069,7 +1117,7 @@ async Task<int> RunAsync()
     Check(userPurge?["status"]?.GetValue<string>() == "Done" && userPurge?["filesDeleted"]?.GetValue<long>() >= 1,
         "the user's folder data is purged", userPurge?.ToJsonString());
     Check(await OnStorage(goneArea) == false, "their directory on the shared back-end is gone");
-    Check(await OnStorage($"{storageRoot}/purge-me-not/config") == true, "other folders' data stays");
+    Check(await OnStorage($"{storageRoot}/purge-me-not/.async/history/config") == true, "other folders' data stays");
     var backendList = (await Send(HttpMethod.Get, "/api/storage-backends", token: token)).Body?.AsArray() ?? [];
     Check(backendList.Any(x => x?["id"]?.GetValue<int>() == sharedId), "the shared back-end itself stays");
     if (!runC.Process.HasExited) runC.Process.Kill(entireProcessTree: true);
@@ -1090,7 +1138,7 @@ async Task<int> RunAsync()
         agentD.Id = Guid.Parse(JsonNode.Parse(File.ReadAllText(Path.Combine(agentD.Config, "identity.json")))!["deviceId"]!.GetValue<string>());
         var quotaFolderRes = await qb.SendAsync(HttpMethod.Post, "/api/folders", new
         {
-            name = "quota", mode = "TwoWay", encryption = "Transport", kind = "Files", storageBackendId = sharedId, rootPath = "quota",
+            name = "quota", mode = "TwoWay", encryption = "None", kind = "Files", storageBackendId = sharedId, rootPath = "quota",
             intervalMinutes = 60, trashKeepDays = 30,
         }, tq);
         var quotaFolder = quotaFolderRes.Body?["id"]?.GetValue<int>() ?? 0;

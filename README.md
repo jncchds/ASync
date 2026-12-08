@@ -58,6 +58,15 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     Forms open in a dialog. Name, storage, mode and encryption are on top; the rarely changed settings below are
     under *Advanced* (the folder's wait after changes, full reads, retention, housekeeping and excludes; a device's
     preset and ignore list). Retention is *Default*, *Keep more*, *Keep less* or *Custom*.
+  - **Folders are ordinary files on the storage.** A new folder is kept on its storage as the folder itself, so
+    Nextcloud, an SMB share or a bucket shows it as it is; ASync keeps its history beside it in `.async/`. A Backup
+    folder's snapshots keep earlier versions there, a file another app adds to the stored folder is in the next
+    snapshot, and a directory that already holds the files is taken over without uploading them again. If you stop
+    using ASync, the files are still there. Encryption is chosen when the folder is made: *None* (the default),
+    *Encrypted with the server's key* (names and contents unreadable on the storage; the server can still show and
+    restore them; you get a recovery key) or, for backups, *End-to-end* (only your devices can read them). Backup
+    folders from earlier versions keep their repository format and work as before; so do photo, contact and
+    calendar backups for now. Details: `docs/design/open-layout.md`.
   - Each card's and row's less common actions are in its **⋯** menu (*Recovery key…*, *Delete folder…*, *Remove from
     folder…*).
   - **Wait after changes** (two-way and mirror folders): how long a device waits after you change files before it
@@ -1096,7 +1105,7 @@ Identities made by earlier versions keep working and are moved to the new form t
 | `init-encryption --folder N` | Sets up an end-to-end encrypted Backup folder (on one device) and prints its recovery key. |
 | `unlock --folder N` | Unlocks an end-to-end encrypted folder on another device, with the passphrase or the recovery key. |
 | `snapshots`, `restore` | Lists a Backup folder's snapshots, and restores one (or `--path` a part of it) into `--target`. `--snapshot` takes the short id that `snapshots` and the web UI show (the id's last 8 digits), the start of the id, or `latest`. |
-| `snapshots --repo <dir>`, `restore --repo <dir>` | The same **without a server**, straight from the storage: `--repo` is the folder's directory (a local disk, a mounted share or a copy). For S3, WebDAV, SFTP or SMB add `--storage settings.json` (the connection settings, see below) and give the directory on that storage as `--repo`. Opens with the recovery key, an end-to-end passphrase, or an exported folder key, from `--key-file`, `ASYNC_RECOVERY_KEY` or typed in. Needs no enrolment. |
+| `snapshots --repo <dir>`, `restore --repo <dir>` | The same **without a server**, straight from the storage: `--repo` is the folder's directory (a local disk, a mounted share or a copy; an unencrypted folder needs no key). For S3, WebDAV, SFTP or SMB add `--storage settings.json` (the connection settings, see below) and give the directory on that storage as `--repo`. Opens with the recovery key, an end-to-end passphrase, or an exported folder key, from `--key-file`, `ASYNC_RECOVERY_KEY` or typed in. Needs no enrolment. |
 | `prune [--folder N]` | Frees the space of dropped snapshots in a Backup folder (or in all of this device's) now, and says what was removed and how much was freed. |
 | `check [--folder N] [--read-data <percent>]` | Verifies a Backup folder (or all of this device's): nothing missing, and with `--read-data` that this share of the stored data reads back correctly (100 = everything). Lists the problems and exits with code 1 when it finds any. |
 | `forget` | Removes this device's identity from the machine. |

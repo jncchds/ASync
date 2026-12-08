@@ -77,8 +77,8 @@ public sealed partial class Repository
 
     /// <summary>
     /// Opens the content of a snapshot's file node at <paramref name="path"/>: its blobs (version 1, converted and folded
-    /// content), a pending file, or the live file when it still has the node's size and modification time. Content read
-    /// from outside the packs is checked against the file id at its end.
+    /// content), a pending file, or the live file when it still has the node's size. Content read from outside the packs is
+    /// checked against the file id at its end (a live file changed outside ASync fails there).
     /// </summary>
     public async Task<Stream> OpenFileAsync(TreeNode node, string path, CancellationToken ct = default)
     {
@@ -88,7 +88,8 @@ public sealed partial class Repository
         var live = LiveTree ?? throw new LostContentException(path);
         if (await Backend.StatAsync(PendingPath(hash), ct) is { IsDirectory: false } pending)
             return Verify(live.DecodePending(await Backend.OpenReadAsync(pending.Path, ct: ct), pending.Size), hash, path);
-        if (await live.Live.StatAsync(path, ct) is { IsDirectory: false } current && Matches(current, node))
+        // Size only: a copy of the storage may not keep modification times, and the content is checked against the file id.
+        if (await live.Live.StatAsync(path, ct) is { IsDirectory: false } current && current.Size == node.Size)
             return Verify(await live.Live.OpenReadAsync(path, ct: ct), hash, path);
         throw new LostContentException(path);
     }
