@@ -256,6 +256,9 @@ public record FolderChangesDto(long Next, long Cursor, bool Complete, bool Trimm
 /// <summary>An entry of a folder's storage, as the gateway returns it.</summary>
 public record StorageEntryDto(string Path, bool IsDirectory, long Size, DateTimeOffset? LastModified);
 
+/// <summary>A storage file's SHA-256 as lowercase hex, which the gateway reads on the server's side (adopting a tree).</summary>
+public record StorageHashDto(string Sha256);
+
 public record StorageMoveRequest(string From, string To);
 
 // ── Resumable uploads through the gateway (/api/sync/folders/{id}/storage/uploads) ───

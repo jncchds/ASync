@@ -443,6 +443,7 @@ public sealed class FolderSyncer
         {
             case (SyncMode.Mirror, MirrorDirection.Upload):
                 if (l is null) return r is not null ? Action.DeleteRemote : Action.Forget;
+                if (b is null && r is not null && l.Size == r.Size) return Action.Compare; // adopting a tree that is already there
                 return localChanged || remoteChanged || r is null ? Action.Upload : Action.None;
 
             case (SyncMode.Mirror, MirrorDirection.Download):
@@ -513,13 +514,13 @@ public sealed class FolderSyncer
                 return;
             case Action.Compare:
                 // The same size and time, or the same content: one file in both places (a tree adopted with its first sync).
-                if ((_options.Mode == SyncMode.Backup && l!.Modified == r!.Modified) || await SameContentAsync(path, ct))
+                if ((Adopting && l!.Modified == r!.Modified) || await SameContentAsync(path, ct))
                 {
                     // Same file on both sides (e.g. the first sync of a folder that already existed in both places).
                     _state.Set(path, new BaseEntry(l!.Size, l.Modified, r!.Size, r.Modified, GeneratedHash(path)));
                     return;
                 }
-                if (_options.Mode == SyncMode.Backup) await UploadAsync(path, l!, result, ct);
+                if (Adopting) await UploadAsync(path, l!, result, ct);
                 else await ResolveConflictAsync(path, r!, result, ct);
                 return;
             case Action.Conflict:
@@ -647,12 +648,20 @@ public sealed class FolderSyncer
         }
     }
 
+    /// <summary>Only this device's files go up (Backup, Mirror Upload): a storage file that differs is replaced, not a conflict.</summary>
+    private bool Adopting => _options.Mode == SyncMode.Backup || _options is { Mode: SyncMode.Mirror, Direction: MirrorDirection.Upload };
+
+    /// <summary>The storage file's hash comes from the gateway when it can tell it (the server reads the file), else from reading it.</summary>
     private async Task<bool> SameContentAsync(string path, CancellationToken ct)
     {
         byte[] localHash;
         await using (var stream = OpenLocal(path)) localHash = await SHA256.HashDataAsync(stream, ct);
-        await using var remote = await _remote.OpenReadAsync(path, ct);
-        var remoteHash = await SHA256.HashDataAsync(remote, ct);
+        var remoteHash = _remote.Backend is IContentHashing hashing ? await hashing.Sha256Async(path, ct) : null;
+        if (remoteHash is null)
+        {
+            await using var remote = await _remote.OpenReadAsync(path, ct);
+            remoteHash = await SHA256.HashDataAsync(remote, ct);
+        }
         return localHash.AsSpan().SequenceEqual(remoteHash);
     }
 
