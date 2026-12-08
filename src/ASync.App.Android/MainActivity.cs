@@ -41,6 +41,12 @@ public sealed class AndroidShellApp : App
 
     public static ShellViewModel? Shell => _shell;
 
+    /// <summary>Pairing links from <see cref="LinkActivity"/>, kept until the enrollment form shows.</summary>
+    public static readonly PairingLinkInbox Links = new();
+
+    /// <summary>A pending pairing link fills in the enrollment form (once the shell exists).</summary>
+    public static void DeliverPendingLink() => Dispatcher.UIThread.Post(() => Links.Deliver(_shell));
+
     /// <summary>The shell's view while the activity shows it (the automation scrolls it for screenshots).</summary>
     public static Control? View { get; private set; }
 
@@ -52,8 +58,9 @@ public sealed class AndroidShellApp : App
             if (_shell is null)
             {
                 var settings = new JsonSettingsStore(Path.Combine(AndroidAgent.ConfigDirectory(global::Android.App.Application.Context), "app-settings.json"));
-                _shell = new ShellViewModel(AndroidAgent.Connector, new NoAgentService(), new AndroidPlatform(() => MainActivity.Current), settings,
+                _shell = new ShellViewModel(AndroidAgent.Connector, new NoAgentService("Android"), new AndroidPlatform(() => MainActivity.Current), settings,
                     updates: new NoUpdates("Install a newer APK from the project's GitHub releases to update."));
+                Links.Attach(_shell);
                 _shell.Start();
             }
             var view = new ShellView { DataContext = _shell };
@@ -64,19 +71,10 @@ public sealed class AndroidShellApp : App
                     top.BackRequested += (_, e) => e.Handled = _shell.GoBack();
             };
             single.MainView = view;
-            MainActivity.Current?.DeliverPendingLink();
+            DeliverPendingLink();
         }
         base.OnFrameworkInitializationCompleted();
     }
-}
-
-/// <summary>No agent service on Android: the agent runs in the app (the setup page never shows).</summary>
-internal sealed class NoAgentService : IAgentServiceManager
-{
-    public Task<AgentServiceState> GetStateAsync(CancellationToken ct) => Task.FromResult(AgentServiceState.Unsupported);
-    public Task<string> InstallAndStartAsync(CancellationToken ct) => Task.FromResult("The agent runs inside the app on Android.");
-    public Task<string> StartAsync(CancellationToken ct) => Task.FromResult("The agent runs inside the app on Android.");
-    public Task<string> StopAsync(CancellationToken ct) => Task.FromResult("The agent runs inside the app on Android.");
 }
 
 /// <summary>
@@ -92,7 +90,6 @@ public sealed class MainActivity : AvaloniaMainActivity
     private static WeakReference<MainActivity>? _current;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<(bool, Intent?)>> _results = new();
     private int _nextRequest = 1000;
-    private static string? _pendingLink;
 
     public static MainActivity? Current => _current is not null && _current.TryGetTarget(out var a) && !a.IsFinishing ? a : null;
 
@@ -100,14 +97,14 @@ public sealed class MainActivity : AvaloniaMainActivity
     {
         _current = new WeakReference<MainActivity>(this);
         base.OnCreate(savedInstanceState);
-        DeliverPendingLink();
+        AndroidShellApp.DeliverPendingLink();
     }
 
     protected override void OnResume()
     {
         _current = new WeakReference<MainActivity>(this);
         base.OnResume();
-        DeliverPendingLink();
+        AndroidShellApp.DeliverPendingLink();
         AndroidAgent.AppOpened();
         // Back from the system's battery question or a distributor: show what changed.
         if (AndroidShellApp.Shell?.Background is { } background) Dispatcher.UIThread.Post(background.Refresh);
@@ -126,21 +123,6 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (requestCode == 2) AndroidStorage.Instance.NotifyChanged(); // the storage permission on Android 8–10
         if (requestCode == AndroidPhotoAccess.RequestCode) AndroidPhotoAccess.Instance.NotifyChanged(); // photos and videos (task 19)
         AndroidCollectionAccess.OnResult(requestCode); // contacts and calendars (task 20)
-    }
-
-    /// <summary>A pairing link to fill in when the activity shows (from <see cref="LinkActivity"/>).</summary>
-    internal static void SetPendingLink(string link) => _pendingLink = link;
-
-    /// <summary>A pairing link fills in the enrollment form (once the shell exists).</summary>
-    internal void DeliverPendingLink()
-    {
-        if (_pendingLink is not { } link || AndroidShellApp.Shell is not { } shell) return;
-        _pendingLink = null;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (shell.Page is not EnrollViewModel) return; // enrolled already: the link is of no use now
-            shell.Enroll.ApplyLink(link);
-        });
     }
 
     /// <summary>Starts an activity and waits for its result (OK, and its data).</summary>
@@ -190,7 +172,7 @@ public sealed class LinkActivity : Activity
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
-        if (Intent?.DataString is { } link) MainActivity.SetPendingLink(link);
+        if (Intent?.DataString is { } link) AndroidShellApp.Links.Offer(link);
         StartActivity(new Intent(this, typeof(MainActivity)).AddFlags(ActivityFlags.NewTask | ActivityFlags.ReorderToFront));
         Finish();
     }

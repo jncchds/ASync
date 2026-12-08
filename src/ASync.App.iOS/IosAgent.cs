@@ -20,13 +20,11 @@ namespace ASync.App.iOS;
 public static class IosAgent
 {
     private static readonly Lock Gate = new();
-    private static AgentRuntime? _runtime;
-    private static readonly CancellationTokenSource Stop = new();
-    private static long _lastOpened;
+    private static InAppAgent? _agent;
     private static Timer? _foreground;
     private static readonly TimeSpan ForegroundCheck = TimeSpan.FromMinutes(5);
 
-    public static AgentRuntime Runtime => _runtime ?? throw new InvalidOperationException("The agent has not been started.");
+    public static AgentRuntime Runtime => _agent?.Runtime ?? throw new InvalidOperationException("The agent has not been started.");
 
     /// <summary>The in-process connector the shared view models use.</summary>
     public static IAgentConnector Connector { get; private set; } = null!;
@@ -50,26 +48,8 @@ public static class IosAgent
     public static string DeviceNoun =>
         UIKit.UIDevice.CurrentDevice.UserInterfaceIdiom == UIKit.UIUserInterfaceIdiom.Pad ? "iPad" : "iPhone";
 
-    private static volatile bool _openPending;
-
-    /// <summary>
-    /// The app came to the front (also at launch): run every folder (at most once a minute). At a cold start the folder list
-    /// is not loaded yet: the folders run as soon as it is.
-    /// </summary>
-    public static void AppOpened()
-    {
-        if (_runtime is not { } runtime) return;
-        if (!runtime.FoldersLoaded)
-        {
-            _openPending = true;
-            return;
-        }
-        var now = Environment.TickCount64;
-        var last = Interlocked.Read(ref _lastOpened);
-        if (last != 0 && now - last < 60_000) return;
-        Interlocked.Exchange(ref _lastOpened, now);
-        runtime.TriggerAll("app opened");
-    }
+    /// <summary>The app came to the front, also at launch (<see cref="InAppAgent.AppOpened"/>).</summary>
+    public static void AppOpened() => _agent?.AppOpened();
 
     /// <summary>
     /// The app is open: every few minutes the folders whose interval is over run (as the interval did before task 22). Background
@@ -82,7 +62,7 @@ public static class IosAgent
         IosCollections.AppActive();
         _foreground ??= new Timer(_ =>
         {
-            if (_runtime is not { FoldersLoaded: true } runtime) return;
+            if (_agent?.Runtime is not { FoldersLoaded: true } runtime) return;
             foreach (var id in IosBackground.Coordinator.FoldersFor(IosTaskKind.Processing)) runtime.Trigger(id, "due");
         }, null, ForegroundCheck, ForegroundCheck);
     }
@@ -98,13 +78,13 @@ public static class IosAgent
     {
         lock (Gate)
         {
-            if (_runtime is not null) return;
+            if (_agent is not null) return;
             Directory.CreateDirectory(ConfigDirectory);
             ExcludeFromBackup(ConfigDirectory);
             Directory.CreateDirectory(Path.Combine(Home, "Documents"));
             var loggers = LoggerFactory.Create(b => b
                 .AddProvider(new RollingFileLoggerProvider(LogPath, maxBytes: 2 * 1024 * 1024, keep: 2))
-                .AddProvider(new ConsoleLoggerProvider())
+                .AddProvider(new LineLoggerProvider((level, line) => Console.WriteLine($"ASync [{level}] {line}")))
                 .SetMinimumLevel(LogLevel.Information));
             // Picked folders in other providers (iCloud Drive, other apps' File Providers) are read through NSFileCoordinator (task 25).
             Trees = new IosTreeFactory(Home, new BookmarkStore(Path.Combine(ConfigDirectory, "bookmarks.json")), NSUrlBookmarks.Instance, DeviceNoun)
@@ -142,7 +122,7 @@ public static class IosAgent
             }, loggers);
             IosDeviceConditions.Instance.Start();
             runtime.Start();
-            _runtime = runtime;
+            _agent = new InAppAgent(runtime, e => Console.Error.WriteLine($"ASync: {e}"));
             IosBackground.Attach(runtime, ConfigDirectory);
             IosPhotos.Attach(runtime);
             IosCollections.Attach(runtime);
@@ -153,21 +133,12 @@ public static class IosAgent
             // Bookmarks of folders that moved elsewhere or went away (after an hour: a form may still be using a new one).
             runtime.FoldersChanged += () =>
             {
-                if (_openPending && runtime.FoldersLoaded)
-                {
-                    _openPending = false;
-                    AppOpened();
-                }
                 if (!runtime.DeviceRunning || !runtime.FoldersLoaded) return;
                 try { Trees.Prune(runtime.Folders.Select(f => f.Folder.LocalPath ?? ""), TimeSpan.FromHours(1)); }
                 catch (Exception e) { Console.Error.WriteLine($"ASync: bookmarks: {e.Message}"); }
             };
             Connector = new InProcessAgentConnector(runtime, runtime.Events, () => runtime.IsStarted);
-            _ = Task.Run(async () =>
-            {
-                try { await runtime.RunAsync(Stop.Token); }
-                catch (Exception e) { Console.Error.WriteLine($"ASync: the agent stopped: {e}"); }
-            });
+            _agent.Run();
         }
     }
 
@@ -186,33 +157,4 @@ public static class IosAgent
         }
         catch (Exception) { /* best effort */ }
     }
-}
-
-/// <summary>Log lines on stdout (Xcode's console, <c>xcrun simctl launch --console</c>, the device log).</summary>
-internal sealed class ConsoleLoggerProvider : ILoggerProvider
-{
-    public ILogger CreateLogger(string categoryName) => new ConsoleLogger(categoryName);
-    public void Dispose() { }
-
-    private sealed class ConsoleLogger(string category) : ILogger
-    {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (!IsEnabled(logLevel)) return;
-            Console.WriteLine($"ASync [{logLevel}] {category}: {formatter(state, exception)}{(exception is null ? "" : $" {exception.GetType().Name}: {exception.Message}")}");
-        }
-    }
-}
-
-/// <summary>No agent service on iOS: the agent runs in the app (the setup page never shows).</summary>
-internal sealed class NoAgentService : IAgentServiceManager
-{
-    private const string Text = "The agent runs inside the app on iOS.";
-    public Task<AgentServiceState> GetStateAsync(CancellationToken ct) => Task.FromResult(AgentServiceState.Unsupported);
-    public Task<string> InstallAndStartAsync(CancellationToken ct) => Task.FromResult(Text);
-    public Task<string> StartAsync(CancellationToken ct) => Task.FromResult(Text);
-    public Task<string> StopAsync(CancellationToken ct) => Task.FromResult(Text);
 }
