@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Users</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-active="users" data-alerts="2">
+<div id="page">
+  <div class="header">
+    <h1>Users</h1>
+    <button>Add user</button>
+  </div>
+
+  <div class="table-wrap">
+    <table class="stack">
+      <thead><tr><th>User</th><th>Role</th><th>Storage</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="title-cell"><span>alice <span class="muted">(you)</span><span class="hint row-sub">Alice Moreau</span></span></td>
+          <td data-label="Role"><span class="pill pill-accent">Admin</span></td>
+          <td data-label="Storage"><span class="usage-cell"><span>361 GB of 500 GB</span><span class="meter"><span style="width:72%"></span></span></span></td>
+          <td data-label="Created" class="muted nowrap"><span>1 Sep 2026</span></td>
+          <td class="actions-cell"><div class="row-actions"><button class="secondary small">Set password</button><button class="secondary small">Quota</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+        </tr>
+        <tr>
+          <td class="title-cell"><span>bob<span class="hint row-sub">Bob Laurent</span></span></td>
+          <td data-label="Role"><span class="pill">User</span></td>
+          <td data-label="Storage"><span class="usage-cell"><span class="error-text">104 GB of 100 GB</span><span class="meter over"><span style="width:100%"></span></span></span></td>
+          <td data-label="Created" class="muted nowrap"><span>14 Sep 2026</span></td>
+          <td class="actions-cell"><div class="row-actions"><button class="secondary small">Set password</button><button class="secondary small">Quota</button>
+            <span class="more"><button class="secondary small active" title="More" aria-expanded="true">⋯</button>
+              <div class="menu">
+                <button>Make admin</button>
+                <hr>
+                <button class="danger-item">Delete…</button>
+              </div>
+            </span>
+          </div></td>
+        </tr>
+        <tr>
+          <td class="title-cell"><span>carol<span class="hint row-sub">Carol Diaz</span></span></td>
+          <td data-label="Role"><span class="pill">User</span></td>
+          <td data-label="Storage"><span>12 GB <span class="muted">· no quota</span></span></td>
+          <td data-label="Created" class="muted nowrap"><span>2 Nov 2026</span></td>
+          <td class="actions-cell"><div class="row-actions"><button class="secondary small">Set password</button><button class="secondary small">Quota</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>

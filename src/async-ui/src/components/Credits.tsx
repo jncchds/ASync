@@ -4,7 +4,7 @@ function External({ href, children }: { href: string; children: string }) {
   return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
 }
 
-/** The one-line credit under the sidebar and the sign-in card. */
+/** The one-line credit under the sign-in card. */
 export function CreditsLine({ className }: { className?: string }) {
   return (
     <div className={className}>
@@ -23,7 +23,7 @@ export function CreditsCard() {
         with <External href={CLAUDE_URL}>Claude</External> by Anthropic.
       </p>
       <p className="muted">
-        Version {__APP_VERSION__}. Source code, releases and issues on <External href={REPOSITORY_URL}>GitHub</External>.
+        Source code, releases and issues on <External href={REPOSITORY_URL}>GitHub</External>.
       </p>
     </section>
   )

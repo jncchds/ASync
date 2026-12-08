@@ -145,10 +145,10 @@ label > .hint, td .hint, .row-sub { display: block; margin-top: 0.15rem; }
 .purge-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
 .purge-list li { min-width: 0; overflow-wrap: anywhere; }
 .purge-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.5rem; }
-.delete-panel { overflow-wrap: anywhere; }
-.delete-panel ul.removes { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; }
-.delete-panel ul.removes li { overflow-wrap: anywhere; }
-.delete-panel .purge-option { margin: 0.75rem 0; padding: 0.75rem; border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-faint); }
+ul.removes { margin: 0.25rem 0 0.5rem; padding-left: 1.25rem; }
+ul.removes li { overflow-wrap: anywhere; }
+.purge-option { margin: 0.75rem 0; padding: 0.75rem 0.75rem 0; border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-faint); }
+.purge-option p { margin-bottom: 0.6rem; overflow-wrap: anywhere; }
 .empty { color: var(--text-muted); padding: 1rem 0; }
 .loading { text-align: center; padding: 3rem; color: var(--text-muted); }
 .banner { padding: 0.6rem 1rem; font-size: 0.875rem; }
@@ -225,11 +225,9 @@ a.version-pill:hover { color: var(--accent); border-color: var(--accent); }
 .sidebar-head .sidebar-toggle-btn { flex: 1 1 auto; min-width: 0; }
 .sidebar-head .version-pill { margin-right: 6px; }
 .app-sidebar.collapsed .version-pill { display: none; }
-.sidebar-credits, .login-credits { font-size: 0.68rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sidebar-credits { padding: 0.35rem 0.5rem 0; }
-.sidebar-credits a, .login-credits a { color: inherit; }
-.sidebar-credits a:hover, .login-credits a:hover { color: var(--accent); }
-.app-sidebar.collapsed .sidebar-credits { display: none; }
+.login-credits { font-size: 0.68rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.login-credits a { color: inherit; }
+.login-credits a:hover { color: var(--accent); }
 .sidebar-user {
   display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.5rem 0.2rem;
   font-size: 0.8rem; color: var(--text-muted); min-width: 0;
@@ -276,12 +274,6 @@ td.wrap { overflow-wrap: anywhere; min-width: 12rem; }
 td.actions-cell { width: 1%; white-space: nowrap; }
 td.title-cell { font-weight: 600; overflow-wrap: break-word; min-width: 9rem; }
 td.actions-cell .row-actions { flex-wrap: nowrap; }
-/* Many buttons (Users): two rows rather than a table wider than the page. */
-td.actions-cell.wrapping { width: 15rem; white-space: normal; }
-td.actions-cell.wrapping .row-actions { flex-wrap: wrap; }
-/* Buttons above each other: a wide table (Devices) keeps its last column narrow enough to fit 1280 px. */
-td.actions-cell.stacked .row-actions { flex-direction: column; align-items: stretch; }
-@media (max-width: 700px) { table.stack td.actions-cell.stacked .row-actions { flex-direction: row; align-items: center; } }
 
 /* Narrow screens: each row of a .stack table becomes a small card with labelled values. */
 @media (max-width: 700px) {
@@ -315,10 +307,10 @@ dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35
 dt { color: var(--text-muted); font-size: 0.85rem; }
 dd { min-width: 0; overflow-wrap: anywhere; }
 
-/* ── Add device ── */
-.add-device { margin-bottom: 1.25rem; }
+/* ── Add device (the dialog) ── */
 .pairing { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; }
 .qr { background: var(--qr-bg); color: var(--qr-fg); padding: 0.5rem; border-radius: 8px; line-height: 0; }
+.qr-placeholder { width: 200px; height: 200px; }
 .pairing-details { flex: 1 1 260px; min-width: 0; }
 .big-code { font-size: 1.3rem; letter-spacing: 0.08em; font-weight: 600; color: var(--accent); }
 pre.command.recovery-key { font-size: 1rem; font-weight: 600; letter-spacing: 0.04em; color: var(--accent); user-select: all; }
@@ -434,6 +426,40 @@ button.secondary.active { border-color: var(--accent); color: var(--accent); }
 .dialog-message { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.9rem; overflow-wrap: anywhere; }
 .dialog-message p + p { margin-top: 0.5rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.25rem; }
+.dialog-actions .left { margin-right: auto; }
+/* The large forms (folder, folder device, storage, channel, add device). */
+.dialog.wide { width: min(720px, calc(100vw - 2rem)); }
+.dialog-sub { font-size: 0.85rem; color: var(--text-muted); margin: -0.5rem 0 0.9rem; overflow-wrap: anywhere; }
+.dialog h3 { font-size: 0.9rem; margin: 0.25rem 0 0.5rem; }
+.dialog .divider-line { border-top: 1px solid var(--border); margin: 1rem 0; }
+.type-picker.compact { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 0.4rem; margin-bottom: 0.9rem; }
+.type-picker.compact .choice { padding: 0.45rem 0.65rem; }
+
+/* ── Collapsed sections: Advanced settings, fixed alerts, removed devices ── */
+details.advanced { border-top: 1px solid var(--border); padding-top: 0.6rem; margin: 0.25rem 0 0.75rem; }
+details.advanced > summary { color: var(--text-muted); font-weight: 600; font-size: 0.85rem; margin-bottom: 0.6rem; }
+details.advanced:not([open]) > summary { margin-bottom: 0; }
+
+/* ── The "⋯" menu of a card or row (placed beside its button by MoreMenu) ── */
+.menu {
+  position: fixed; z-index: 70; min-width: 11rem; padding: 0.3rem; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow);
+}
+.menu-entry { display: contents; }
+.menu button {
+  justify-content: flex-start; background: transparent; color: var(--text); border: none; font-weight: 500;
+  padding: 0.4rem 0.6rem; border-radius: 6px; font-size: 0.85rem; white-space: nowrap;
+}
+.menu button:hover:not(:disabled) { background: var(--accent-faint); color: var(--text); }
+.menu button.danger-item { color: var(--danger); }
+.menu hr { border: none; border-top: 1px solid var(--border); margin: 0.25rem 0; }
+
+/* ── Open problems on the sidebar's Alerts link ── */
+.s-count {
+  flex-shrink: 0; min-width: 1.3rem; padding: 0 0.35rem; border-radius: 999px; text-align: center;
+  font-size: 0.7rem; font-weight: 700; line-height: 1.3rem; background: var(--danger); color: var(--accent-contrast);
+}
+.app-sidebar.collapsed .s-count { position: absolute; top: 2px; right: 2px; min-width: 1rem; line-height: 1rem; padding: 0 0.2rem; font-size: 0.6rem; }
 
 @media (max-width: 760px) {
   .snapshot-browser { grid-template-columns: minmax(0, 1fr); }

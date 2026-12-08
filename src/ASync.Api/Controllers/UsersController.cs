@@ -104,6 +104,6 @@ public class UsersController(IUserRepository users, IPasswordHasher<AppUser> has
 
     /// <summary>The user with what their folders use against their quota (<paramref name="used"/>: per user id).</summary>
     private AdminUserDto ToDto(AppUser u, Dictionary<int, long> used) =>
-        new(u.Id, u.Username, u.DisplayName ?? u.Username, u.IsAdmin, u.PasswordHash is not null, u.OidcSubject is not null, u.CreatedAt,
+        new(u.Id, u.Username, u.DisplayName ?? u.Username, u.IsAdmin, u.OidcSubject is not null, u.CreatedAt,
             QuotaRules.Status(used.GetValueOrDefault(u.Id), u.QuotaBytes, usageOptions.WarnPercent));
 }

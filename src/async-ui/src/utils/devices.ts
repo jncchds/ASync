@@ -1,14 +1,5 @@
 import type { BrowseAvailability } from '../api'
 
-export const BROWSE_LABELS: Record<BrowseAvailability, string> = {
-  Available: 'Online · browsable',
-  Offline: 'Offline',
-  Wakeable: 'Asleep · wakes to browse',
-  TurnedOff: 'Online · browsing off',
-  NoAllFilesAccess: 'Online · needs All files access',
-  Revoked: 'Removed',
-}
-
 export const BROWSE_HINTS: Record<BrowseAvailability, string> = {
   Available: 'Its folders can be browsed when you attach it to a folder.',
   Offline: 'Browsing needs the device online, with its app or agent running.',

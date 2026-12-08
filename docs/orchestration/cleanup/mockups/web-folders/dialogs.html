@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: folder dialogs</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-stage>
+<div class="mock-stage">
+  <div class="mock-note">1 · A folder's "Add device" (and a row's Edit): device, path, direction, Paused and the run conditions. Preset and ignores under Advanced.</div>
+  <form class="dialog wide">
+    <h2>Add a device to Documents</h2>
+    <div class="form-row">
+      <label>Device<select><option>Alice's laptop</option></select></label>
+      <label class="path-field">Folder on the device
+        <span class="input-with-button"><input value="/home/alice/Documents"><button type="button" class="secondary small">Browse…</button></span>
+      </label>
+    </div>
+    <label class="checkbox"><input type="checkbox"> Paused</label>
+    <fieldset class="fieldset">
+      <legend>Run by itself only</legend>
+      <label class="checkbox"><input type="checkbox"> On Wi-Fi</label>
+      <label class="checkbox"><input type="checkbox"> While charging</label>
+      <label class="checkbox"><input type="checkbox"> When the battery is not low</label>
+    </fieldset>
+    <details class="advanced" open><summary>Advanced</summary>
+      <div class="form-row">
+        <label>Preset<select><option>None: choose the folder yourself</option></select></label>
+      </div>
+      <div class="ignore-section">
+        <span class="input-with-button">
+          <span class="hint grow">Ignored on Alice's laptop: .cache/  *.iso</span>
+          <button type="button" class="secondary small">Choose what to ignore…</button>
+        </span>
+      </div>
+    </details>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit">Add device</button>
+    </div>
+  </form>
+
+  <div class="mock-note">2 · Delete folder… (from the card's ⋯): the old panel becomes a dialog.</div>
+  <form class="dialog">
+    <h2>Delete Laptop backup?</h2>
+    <div class="dialog-message">
+      <p>Every device stops syncing it. The files on your devices stay.</p>
+      <p>The stored data stays in <code>laptop</code> on Backblaze B2. <strong>Its recovery key is then the only way to open those backups.</strong></p>
+    </div>
+    <div class="purge-option-mock notice danger">
+      <label class="checkbox"><input type="checkbox"> Also delete the stored data</label>
+    </div>
+    <div class="dialog-actions" style="margin-top:0.9rem">
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit" class="danger">Delete folder</button>
+    </div>
+  </form>
+
+  <div class="mock-note">3 · A device row's ⋯ → Remove from folder…</div>
+  <form class="dialog">
+    <h2>Stop syncing Documents on Pixel 8?</h2>
+    <div class="dialog-message">Its local files stay.</div>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit" class="danger">Remove</button>
+    </div>
+  </form>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>

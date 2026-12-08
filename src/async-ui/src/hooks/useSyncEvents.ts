@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
+import type { HubConnection } from '@microsoft/signalr'
 import { getAccessToken } from '../api'
 
 /** Every message of /hubs/sync (see SyncEvents on the server). */
@@ -27,7 +27,17 @@ function setState(next: LiveState) {
 
 const emit = (event: SyncEvent) => listeners.forEach(l => l(event))
 
-function connect() {
+/** The SignalR client, loaded with the first listener rather than with the app. */
+let signalr: typeof import('@microsoft/signalr') | null = null
+let loading = false
+
+async function connect() {
+  if (!signalr) {
+    loading = true
+    try { signalr = await import('@microsoft/signalr') } catch { setState('offline'); return } finally { loading = false }
+    if (listeners.size === 0 || connection) return
+  }
+  const { HubConnectionBuilder, LogLevel } = signalr
   const c = new HubConnectionBuilder()
     .withUrl('/hubs/sync', { accessTokenFactory: async () => (await getAccessToken()) ?? '' })
     .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
@@ -53,7 +63,7 @@ async function start(c: HubConnection, again: boolean) {
     setState('live')
     if (again) emit(RECONNECTED)
   } catch {
-    if (connection !== c || c.state !== HubConnectionState.Disconnected) return
+    if (connection !== c || c.state !== signalr?.HubConnectionState.Disconnected) return
     setState('offline')
     retry = setTimeout(() => void start(c, true), 30_000)
   }
@@ -62,7 +72,7 @@ async function start(c: HubConnection, again: boolean) {
 function subscribe(listener: Listener): () => void {
   listeners.add(listener)
   clearTimeout(idle)
-  if (!connection) connect()
+  if (!connection && !loading) void connect()
   return () => {
     listeners.delete(listener)
     // Moving to another page unsubscribes and subscribes again: keep the connection for that moment.

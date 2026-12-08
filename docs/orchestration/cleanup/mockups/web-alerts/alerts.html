@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Alerts</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-active="alerts" data-alerts="2">
+<div id="page">
+  <div class="header">
+    <h1>Alerts</h1>
+    <button>Add channel</button>
+  </div>
+
+  <h2>Open problems</h2>
+  <div class="card-list">
+    <div class="card item-head">
+      <div class="item-main">
+        <div class="item-title"><strong>Alice's laptop · Laptop backup</strong><span class="pill pill-warning">⚠ Overdue</span></div>
+        <span class="small-text">No successful backup for 26 hours (expected every 1 h).</span>
+        <span class="hint">Since 2 hours ago · alert sent</span>
+      </div>
+    </div>
+    <div class="card item-head">
+      <div class="item-main">
+        <div class="item-title"><strong>Offsite SFTP</strong><span class="pill pill-danger">⚠ Storage failing</span></div>
+        <span class="small-text">Connection refused (vault.example.net:22), 3 tests in a row.</span>
+        <span class="hint">Since 40 minutes ago · alert sent</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Where alerts go</h2>
+    <div class="card-list">
+      <div class="card item-head">
+        <div class="item-main">
+          <div class="item-title"><strong>My phone</strong><span class="pill pill-accent">ntfy</span><span class="pill pill-success" title="Last message 2 hours ago">Delivered</span></div>
+          <code class="muted">https://ntfy.sh/alice-async-7f3k</code>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small">Edit</button>
+          <span class="more"><button class="secondary small active" title="More" aria-expanded="true">⋯</button>
+            <div class="menu">
+              <button>Send test</button>
+              <hr>
+              <button class="danger-item">Remove…</button>
+            </div>
+          </span>
+        </div>
+      </div>
+      <div class="card item-head">
+        <div class="item-main">
+          <div class="item-title"><strong>Home Assistant</strong><span class="pill pill-accent">Webhook</span><span class="pill pill-danger" title="3 hours ago: 502 Bad Gateway">Failing</span></div>
+          <code class="muted">https://ha.home.arpa/api/webhook/async</code>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small">Edit</button>
+          <span class="more"><button class="secondary small" title="More">⋯</button></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <details class="section">
+    <summary class="muted">Fixed in the last 7 days (3)</summary>
+  </details>
+  <details class="section advanced" open>
+    <summary>Advanced: when to alert</summary>
+    <div class="form-row">
+      <label>Overdue after at least<input type="number" placeholder="2 (default)"><span class="hint">hours</span></label>
+      <label>…or this many sync intervals<input type="number" placeholder="3 (default)"><span class="hint">× interval</span></label>
+      <label>Failing after<input type="number" placeholder="3 (default)"><span class="hint">failed runs in a row</span></label>
+      <label>Remind about open problems every<input type="number" placeholder="24 (default)"><span class="hint">hours (0 = never)</span></label>
+    </div>
+    <div class="actions"><button type="submit">Save</button></div>
+  </details>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>

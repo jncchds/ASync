@@ -27,7 +27,7 @@ public static class FolderMapper
         f.CreatedAt, f.PruneIntervalDays, f.CheckIntervalDays, f.CheckReadDataPercent,
         f.LastPruneAt is { } pruned ? new MaintenanceStatusDto(pruned, f.LastPruneOk == true, f.LastPruneMessage, f.LastPruneBy) : null,
         f.LastCheckAt is { } checkedAt ? new MaintenanceStatusDto(checkedAt, f.LastCheckOk == true, f.LastCheckMessage, f.LastCheckBy) : null,
-        f.RecoveryKeyCreatedAt, AddedFromDevice: f.CreatedByDeviceName,
+        f.RecoveryKeyCreatedAt,
         ChangeDelaySeconds: f.ChangeDelaySeconds, ChangeMaxDelaySeconds: f.ChangeMaxDelaySeconds, FullRescanHours: f.FullRescanHours);
 
     public static DeviceFolderDto ToDeviceDto(Folder f, FolderDevice m) => new(

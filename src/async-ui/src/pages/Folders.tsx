@@ -1,18 +1,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  detachFolderDevice, getAlertIncidents, getDevices, getFolders, getStorageBackends, getUsage, syncFolderDeviceNow,
-  type AlertIncident, type Device, type Folder, type FolderDevice, type FolderUsage, type MaintenanceStatus,
+  detachFolderDevice, getAlertIncidents, getDevices, getFolders, getStorageBackends, syncFolderDeviceNow,
+  type AlertIncident, type Device, type Folder, type FolderDevice, type FolderUsage,
 } from '../api'
-import DeleteFolderPanel from '../components/DeleteFolderPanel'
+import DeleteFolderDialog from '../components/DeleteFolderDialog'
 import FolderDeviceForm from '../components/FolderDeviceForm'
 import FolderForm from '../components/FolderForm'
 import PlainFileBrowser from '../components/PlainFileBrowser'
 import PurgeList from '../components/PurgeList'
-import RecoveryKeyPanel from '../components/RecoveryKeyPanel'
+import RecoveryKeyDialog from '../components/RecoveryKeyDialog'
 import SnapshotBrowser from '../components/SnapshotBrowser'
-import UsageSummary from '../components/UsageSummary'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
+import { MoreMenu } from '../components/ui/MoreMenu'
 import { StatusPill } from '../components/ui/StatusPill'
 import { useAction } from '../hooks/useAction'
 import { useAuth } from '../hooks/useAuth'
@@ -21,11 +21,11 @@ import { useResource } from '../hooks/useResource'
 import { useSyncEvents } from '../hooks/useSyncEvents'
 import { ALERT_KIND_LABELS, alertTone, openByDevice } from '../utils/alerts'
 import {
-  ALL_COLLECTIONS, collectionCountText, countText, describeCollections, describeMedia, EVERYTHING, formatWait, kindLabel, modeLabel,
+  ALL_COLLECTIONS, collectionCountText, countText, describeCollections, describeMedia, EVERYTHING, folderTypeLabel,
 } from '../utils/folders'
 import { formatBytes, formatDate, formatMinutes, plural, relativeTime } from '../utils/format'
 
-/** What a folder takes on its storage, as last counted: "1.2 GB · 3,412 files", with versions and trash or deduplicated data. */
+/** What a folder takes on its storage, as last counted: "1.2 GB on storage (3,412 files)", or deduplicated data for backups. */
 function FolderSize({ usage, backup }: { usage: FolderUsage | null; backup: boolean }) {
   if (usage === null || usage.scannedAt === null)
     return <span className="muted" title={usage?.scanError ?? 'The server counts folders in the background every few hours.'}>size not counted yet</span>
@@ -35,31 +35,42 @@ function FolderSize({ usage, backup }: { usage: FolderUsage | null; backup: bool
     <span title={title}>
       {formatBytes(usage.bytes + usage.pendingBytes)} on storage
       {backup
-        ? usage.dataBytes !== null && <> ({formatBytes(usage.dataBytes)} of data in {plural(usage.snapshots ?? 0, 'snapshot')}, deduplicated)</>
+        ? usage.dataBytes !== null && <> ({formatBytes(usage.dataBytes)} of data in {plural(usage.snapshots ?? 0, 'snapshot')})</>
         : <> ({plural(usage.files, 'file')}{usage.historyBytes ? `, ${formatBytes(usage.historyBytes)} versions and trash` : ''})</>}
       {usage.scanError && <span className="error-text"> ⚠</span>}
     </span>
   )
 }
 
-/** The last prune or check of a Backup folder as a pill: green when fine, red when failed, grey when not run or off. */
-function MaintenancePill({ status, intervalDays, done, failed, never, off }: {
-  status: MaintenanceStatus | null
-  intervalDays: number
-  done: string
-  failed: string
-  never: string
-  off: string
-}) {
-  const schedule = intervalDays > 0 ? `Scheduled every ${intervalDays === 1 ? 'day' : plural(intervalDays, 'day')}.` : 'Not scheduled (set in Edit).'
-  if (status === null) return <StatusPill title={schedule}>{intervalDays > 0 ? never : off}</StatusPill>
-  const title = `${formatDate(status.at)}${status.by ? ` by ${status.by}` : ''}${status.message ? `\n${status.message}` : ''}\n${schedule}`
-  return status.ok
-    ? <StatusPill tone="success" title={title}>✓ {done} {relativeTime(status.at)}</StatusPill>
-    : <StatusPill tone="danger" title={title}>⚠ {failed} {relativeTime(status.at)}</StatusPill>
+/**
+ * A Backup folder's one state pill: what needs doing or failed first (not set up, verify or freeing space failed, no
+ * recovery key), else when it was last verified. The details are in its title.
+ */
+function HealthPill({ f }: { f: Folder }) {
+  if (f.mode !== 'Backup') return null
+  if (!f.repositoryReady)
+    return f.encryption === 'EndToEnd'
+      ? <StatusPill tone="warning" title="Set it up on one of its devices: the app asks for a passphrase (or async-cli init-encryption). Keep the passphrase and recovery key safe.">Not set up yet</StatusPill>
+      : null
+  const by = (s: { by: string | null }) => s.by ? ` by ${s.by}` : ''
+  const lines = [
+    f.lastCheck ? `Verified${f.lastCheck.ok ? '' : ' (failed)'} ${formatDate(f.lastCheck.at)}${by(f.lastCheck)}${f.lastCheck.message ? `: ${f.lastCheck.message}` : ''}` : 'Not verified yet',
+    f.lastPrune ? `Space freed${f.lastPrune.ok ? '' : ' (failed)'} ${formatDate(f.lastPrune.at)}${by(f.lastPrune)}${f.lastPrune.message ? `: ${f.lastPrune.message}` : ''}` : 'Space not freed yet',
+    `Verify ${f.checkIntervalDays > 0 ? `every ${plural(f.checkIntervalDays, 'day')}` : 'off'}, free space ${f.pruneIntervalDays > 0 ? `every ${plural(f.pruneIntervalDays, 'day')}` : 'off'} (Edit → Advanced).`,
+  ]
+  const title = lines.join('\n')
+  if (f.lastCheck && !f.lastCheck.ok)
+    return <StatusPill tone="danger" title={`${title}\nSome backups in this folder may not restore.`}>⚠ Verify failed</StatusPill>
+  if (f.lastPrune && !f.lastPrune.ok)
+    return <StatusPill tone="warning" title={`${title}\nNothing was lost; it is tried again within a day.`}>⚠ Freeing space failed</StatusPill>
+  if (f.encryption === 'Transport' && f.recoveryKeyCreatedAt === null)
+    return <StatusPill tone="warning" title={`Its backups can only be read with a key kept in this server's database. Make one: ⋯ → Recovery key….\n${title}`}>No recovery key</StatusPill>
+  return f.lastCheck
+    ? <StatusPill tone="success" title={title}>✓ Verified {relativeTime(f.lastCheck.at)}</StatusPill>
+    : <StatusPill title={title}>Not verified yet</StatusPill>
 }
 
-/** Which device form is open: editing a device's settings (deviceId), adding one, or moving a removed device's settings to another (movingFrom). */
+/** Which device dialog is open: editing a device's settings (deviceId), adding one, or moving a removed device's settings to another (movingFrom). */
 type DeviceEdit = { folderId: number; deviceId?: string; movingFrom?: string }
 
 /** Synced and backed-up folders: what they are, where they are stored, and which devices sync them. */
@@ -68,21 +79,19 @@ export default function Folders() {
   const dialogs = useDialogs()
   const main = useResource(() => Promise.all([getFolders(), getStorageBackends(), getDevices()]),
     ['config.changed', 'folder.status', 'usage.changed'], 'Could not load folders.')
-  // Only open incidents (resolved within the last 0 days = none) and the storage use; failures there must not hide the folders.
+  // Open incidents only (resolved within the last 0 days = none), for the device rows; a failure there must not hide the folders.
   const incidents = useResource(() => getAlertIncidents(0), ['alerts.changed'])
-  const usage = useResource(getUsage, ['usage.changed'])
   const [folders, backends, allDevices] = main.data ?? [null, [], []]
   const devices = allDevices.filter(x => !x.revokedAt)
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [deviceEdit, setDeviceEdit] = useState<DeviceEdit | null>(null)
   const [browsing, setBrowsing] = useState<number | null>(null)
-  /** The recovery-key panel: a new folder's key to show once, or asking for a new key. */
+  /** The recovery-key dialog: a new folder's key to show once, or asking for a new key. */
   const [recoveryFor, setRecoveryFor] = useState<{ folderId: number; shown?: string } | null>(null)
   /** Bumped to re-create open forms from the latest data (after a conflict). */
   const [generation, setGeneration] = useState(0)
   /** Bumped when a device reports a sync, so an open snapshot list picks up new snapshots. */
   const [syncReports, setSyncReports] = useState(0)
-  /** The folder whose delete panel is open. */
   const [deleting, setDeleting] = useState<number | null>(null)
   const action = useAction(main.reload)
 
@@ -93,26 +102,18 @@ export default function Folders() {
     setGeneration(g => g + 1)
   }
 
-  const deleted = (f: Folder) => {
-    setDeleting(null)
-    if (browsing === f.id) setBrowsing(null)
-    if (recoveryFor?.folderId === f.id) setRecoveryFor(null)
-    void main.reload()
-  }
-
   const detach = async (f: Folder, d: FolderDevice) => {
     if (await dialogs.confirm({
       title: `Stop syncing ${f.name} on ${d.deviceName}?`, message: 'Its local files stay.', confirmLabel: 'Remove', danger: true,
     })) await action.run(() => detachFolderDevice(f.id, d.deviceId))
   }
 
-  const current = (id: number) => folders?.find(f => f.id === id)
+  const current = (id: number | null | undefined) => id == null ? undefined : folders?.find(f => f.id === id)
   const editingFolder = typeof editing === 'number' ? current(editing) : undefined
-  const browsingFolder = browsing !== null ? current(browsing) : undefined
-  const recoveryFolder = recoveryFor !== null ? current(recoveryFor.folderId) : undefined
-  const deletingFolder = deleting !== null ? current(deleting) : undefined
+  const recoveryFolder = current(recoveryFor?.folderId)
+  const deletingFolder = current(deleting)
+  const deviceFolder = current(deviceEdit?.folderId)
   const deviceAlerts = openByDevice(incidents.data ?? [])
-  const openCount = incidents.data?.filter(i => !i.resolvedAt).length ?? 0
 
   return (
     <>
@@ -122,18 +123,10 @@ export default function Folders() {
           <span className={`live live-${live}`} title="Updates from your devices appear here as they happen.">
             ● {live === 'live' ? 'Live' : live === 'connecting' ? 'Connecting…' : 'Offline'}
           </span>
-          {editing === null && <button onClick={() => setEditing('new')} disabled={backends.length === 0}>Add folder</button>}
+          <button onClick={() => setEditing('new')} disabled={backends.length === 0}>Add folder</button>
         </div>
       </div>
-      <p className="hint">What your devices sync or back up, and where it is stored.</p>
-      {openCount > 0 && (
-        <div className="notice danger">
-          <strong>{openCount === 1 ? '1 open problem' : `${openCount} open problems`}</strong>: a device is overdue or failing, a check failed, storage is failing or a quota is full.{' '}
-          <Link to="/alerts">See alerts</Link>
-        </div>
-      )}
       <ErrorMessage error={main.error || action.error} />
-      {usage.data && folders !== null && folders.length > 0 && <UsageSummary usage={usage.data} onScan={() => void usage.reload()} />}
       {folders !== null && backends.length === 0 && (
         <p className="hint">First <Link to="/storage">add storage</Link> where your folders will be kept.</p>
       )}
@@ -152,107 +145,69 @@ export default function Folders() {
           onReload={reload}
         />
       )}
-
       {recoveryFor && recoveryFolder && (
-        <RecoveryKeyPanel key={recoveryFolder.id} folder={recoveryFolder} shown={recoveryFor.shown} onClose={() => setRecoveryFor(null)} />
+        <RecoveryKeyDialog key={recoveryFolder.id} folder={recoveryFolder} shown={recoveryFor.shown} onClose={() => setRecoveryFor(null)} />
       )}
-
       {deletingFolder && (
-        <DeleteFolderPanel key={deletingFolder.id} folder={deletingFolder} onDeleted={() => deleted(deletingFolder)} onCancel={() => setDeleting(null)} />
+        <DeleteFolderDialog key={deletingFolder.id} folder={deletingFolder} onCancel={() => setDeleting(null)} onDeleted={() => {
+          setDeleting(null)
+          if (browsing === deletingFolder.id) setBrowsing(null)
+          void main.reload()
+        }} />
+      )}
+      {deviceEdit && deviceFolder && (
+        <FolderDeviceForm
+          key={`${deviceEdit.folderId}-${deviceEdit.deviceId ?? deviceEdit.movingFrom ?? 'new'}-${generation}`}
+          folder={deviceFolder}
+          devices={devices}
+          existing={deviceFolder.devices.find(d => d.deviceId === deviceEdit.deviceId)}
+          movingFrom={deviceFolder.devices.find(d => d.deviceId === deviceEdit.movingFrom)}
+          onSaved={() => { setDeviceEdit(null); void main.reload() }}
+          onCancel={() => setDeviceEdit(null)}
+          onReload={reload}
+        />
       )}
       <PurgeList owner={user?.username} />
-
-      {browsingFolder && (browsingFolder.mode === 'Backup'
-        ? <SnapshotBrowser key={browsingFolder.id} folder={browsingFolder} refresh={syncReports} onClose={() => setBrowsing(null)} />
-        : <PlainFileBrowser key={browsingFolder.id} folder={browsingFolder} refresh={syncReports} onClose={() => setBrowsing(null)} />)}
 
       {folders === null ? <Loading /> : folders.length === 0 ? (
         <Empty>No folders yet. Add one, then attach the devices that should sync it.</Empty>
       ) : (
-        <div className="card-list section">
+        <div className="card-list">
           {folders.map(f => {
-            const browsable = f.mode === 'Backup' && f.encryption === 'Transport' && f.repositoryReady
-            const hasFiles = f.mode !== 'Backup' && f.encryption === 'Transport'
+            // Snapshots of standard-encryption backups, or the files of a Mirror/Two-way folder: the server can show them.
+            const browsable = f.encryption === 'Transport' && (f.mode !== 'Backup' || f.repositoryReady)
             return (
               <div key={f.id} className="card folder">
                 <div className="item-head">
                   <div className="item-main">
                     <div className="item-title">
                       <strong>{f.name}</strong>
-                      <StatusPill tone="accent">{modeLabel(f.mode)}</StatusPill>
-                      {f.kind !== 'Files' && <StatusPill>{kindLabel(f.kind)}</StatusPill>}
-                      {f.mode === 'Backup' && (f.encryption === 'EndToEnd'
-                        ? <StatusPill tone="success" title="Only your devices can read these backups">🔒 End-to-end</StatusPill>
-                        : <StatusPill title="Encrypted in transit and at rest; the server can show and restore files">Standard encryption</StatusPill>)}
+                      <StatusPill tone="accent">{folderTypeLabel(f.mode, f.kind)}{f.encryption === 'EndToEnd' && ' · 🔒 End-to-end'}</StatusPill>
+                      <HealthPill f={f} />
                     </div>
                     <div className="item-meta">
                       <span>{f.storageBackendName}</span>
                       <code>{f.rootPath}</code>
                       <span>every {formatMinutes(f.intervalMinutes)}</span>
-                      {f.mode !== 'Backup' && f.changeDelaySeconds > 5 && (
-                        <span title={`Syncs once no file changed for ${formatWait(f.changeDelaySeconds)}, at the latest ${formatWait(f.changeMaxDelaySeconds)} after the first change`}>
-                          waits {formatWait(f.changeDelaySeconds)} after changes
-                        </span>
-                      )}
                       <FolderSize usage={f.usage} backup={f.mode === 'Backup'} />
-                      <span>folder #{f.id}</span>
-                      {f.addedFromDevice && <span title={`Created from the app on ${f.addedFromDevice}, ${formatDate(f.createdAt)}`}>added from {f.addedFromDevice}</span>}
                     </div>
-                    {f.excludes.length > 0 && <span className="hint">Excludes: {f.excludes.join(', ')}</span>}
-                    {f.mode === 'Backup' && f.repositoryReady && (
-                      <div className="pills">
-                        <MaintenancePill status={f.lastPrune} intervalDays={f.pruneIntervalDays}
-                          done="Space freed" failed="Freeing space failed" never="Space not freed yet" off="Freeing space: off" />
-                        <MaintenancePill status={f.lastCheck} intervalDays={f.checkIntervalDays}
-                          done="Verified" failed="Verify failed" never="Not verified yet" off="Verifying: off" />
-                      </div>
-                    )}
                   </div>
                   <div className="row-actions">
-                    {browsable && <button className="secondary small" onClick={() => setBrowsing(browsing === f.id ? null : f.id)}>Snapshots</button>}
-                    {hasFiles && <button className="secondary small" onClick={() => setBrowsing(browsing === f.id ? null : f.id)}>Files</button>}
-                    {browsable && recoveryFor?.folderId !== f.id && (
-                      <button className="secondary small" onClick={() => setRecoveryFor({ folderId: f.id })}>Recovery key</button>
+                    {browsable && (
+                      <button className={`secondary small${browsing === f.id ? ' active' : ''}`} aria-expanded={browsing === f.id}
+                        onClick={() => setBrowsing(browsing === f.id ? null : f.id)}>{f.mode === 'Backup' ? 'Snapshots' : 'Files'}</button>
                     )}
                     <button className="secondary small" onClick={() => setEditing(f.id)}>Edit</button>
-                    <button className="danger small" onClick={() => setDeleting(f.id)}>Delete</button>
+                    <MoreMenu items={[
+                      f.mode === 'Backup' && browsable && { label: 'Recovery key…', onClick: () => setRecoveryFor({ folderId: f.id }) },
+                      { label: 'Delete folder…', danger: true, onClick: () => setDeleting(f.id) },
+                    ]} />
                   </div>
                 </div>
 
-                {f.mode === 'Backup' && f.lastCheck && !f.lastCheck.ok && (
-                  <div className="notice danger">
-                    <strong>The last integrity check failed</strong> ({relativeTime(f.lastCheck.at)}{f.lastCheck.by ? `, by ${f.lastCheck.by}` : ''}).{' '}
-                    {f.lastCheck.message} Some backups in this folder may not restore. For the full list, run on one of its devices
-                    <pre className="command">async-cli check --folder {f.id} --read-data 100</pre>
-                  </div>
-                )}
-                {f.mode === 'Backup' && f.lastPrune && !f.lastPrune.ok && (
-                  <div className="notice">
-                    Freeing space failed {relativeTime(f.lastPrune.at)}{f.lastPrune.by ? ` (by ${f.lastPrune.by})` : ''}: {f.lastPrune.message}{' '}
-                    Nothing was lost; it is tried again within a day.
-                  </div>
-                )}
-                {browsable && f.recoveryKeyCreatedAt === null && (
-                  <div className="notice">
-                    <strong>No recovery key yet.</strong> This folder's backups can only be read with a key kept in this server's
-                    database. <button className="secondary small" onClick={() => setRecoveryFor({ folderId: f.id })}>Make a recovery key</button>{' '}
-                    so they can be restored without the server too.
-                  </div>
-                )}
-                {f.mode === 'Backup' && f.encryption === 'EndToEnd' && !f.repositoryReady && (
-                  <div className="notice">
-                    Not set up yet. On one of your devices, run
-                    <pre className="command">async-cli init-encryption --folder {f.id}</pre>
-                    It asks for a passphrase and prints a recovery key: keep both safe. Other devices then run{' '}
-                    <code>async-cli unlock --folder {f.id}</code>.
-                  </div>
-                )}
-                {f.mode === 'Backup' && f.encryption === 'EndToEnd' && f.repositoryReady && (
-                  <p className="hint">
-                    The server cannot read end-to-end encrypted backups. Restore them on a device:{' '}
-                    <code>async-cli restore --folder {f.id} --target &lt;dir&gt;</code>
-                  </p>
-                )}
+                {browsing === f.id && (f.mode === 'Backup'
+                  ? <SnapshotBrowser key={f.id} folder={f} refresh={syncReports} />
+                  : <PlainFileBrowser key={f.id} folder={f} refresh={syncReports} />)}
 
                 <div className="folder-devices">
                   {f.devices.length === 0 ? (
@@ -272,20 +227,7 @@ export default function Folders() {
                       </table>
                     </div>
                   )}
-                  {deviceEdit?.folderId === f.id ? (
-                    <FolderDeviceForm
-                      key={`${deviceEdit.deviceId ?? deviceEdit.movingFrom ?? 'new'}-${generation}`}
-                      folder={f}
-                      devices={devices}
-                      existing={f.devices.find(d => d.deviceId === deviceEdit.deviceId)}
-                      movingFrom={f.devices.find(d => d.deviceId === deviceEdit.movingFrom)}
-                      onSaved={() => { setDeviceEdit(null); void main.reload() }}
-                      onCancel={() => setDeviceEdit(null)}
-                      onReload={reload}
-                    />
-                  ) : (
-                    <button className="secondary small" onClick={() => setDeviceEdit({ folderId: f.id })}>Add device</button>
-                  )}
+                  <button className="secondary small" onClick={() => setDeviceEdit({ folderId: f.id })}>Add device</button>
                 </div>
               </div>
             )
@@ -296,7 +238,16 @@ export default function Folders() {
   )
 }
 
-/** One device of a folder: its settings as pills, what it syncs, its last sync, and Sync now / Edit / Remove. */
+/** "Wi-Fi · charging": the run conditions as one pill, or nothing. */
+function ConditionsPill({ d }: { d: FolderDevice }) {
+  const c = d.conditions
+  const parts = [c.unmeteredOnly && 'Wi-Fi', c.chargingOnly && 'charging', c.batteryNotLow && 'battery not low'].filter(Boolean) as string[]
+  if (parts.length === 0) return null
+  const text = parts.join(' · ')
+  return <StatusPill title={`Runs by itself only: ${text}`}>{text.charAt(0).toUpperCase() + text.slice(1)}</StatusPill>
+}
+
+/** One device of a folder: its state and conditions as two pills at most, what it syncs, its last sync, and Sync now / Edit / ⋯. */
 function DeviceRow({ folder: f, member: d, devices, alert, onEdit, onMove, onRemove }: {
   folder: Folder
   member: FolderDevice
@@ -318,18 +269,16 @@ function DeviceRow({ folder: f, member: d, devices, alert, onEdit, onMove, onRem
     if (await sync.run(async () => { text = await syncFolderDeviceNow(f.id, d.deviceId) }, { fallback: 'Could not reach the device.' })) setSyncNote(text)
   }
 
+  const state = gone
+    ? <StatusPill tone="danger" title="Removed from your account; it no longer syncs. After a reinstall, use Reclaim… on Devices; or move its settings to another device, or remove it here.">Removed device</StatusPill>
+    : alert ? <StatusPill tone={alertTone(alert.kind)} title={alert.detail}>⚠ {ALERT_KIND_LABELS[alert.kind]}</StatusPill>
+    : d.paused ? <StatusPill tone="warning">Paused</StatusPill>
+    : null
+
   return (
     <tr>
       <td className="title-cell">
-        <span>{d.deviceName}{gone && <> <StatusPill tone="danger"
-          title="This device was removed from your account and no longer syncs. If the app was reinstalled on it, use Reclaim… on the Devices page to bring it back with its backups; or move its settings to another device, or remove it here.">Removed device</StatusPill></>}
-          {d.paused && <> <StatusPill tone="warning">Paused</StatusPill></>}
-          {d.conditions.unmeteredOnly && <> <StatusPill title="Runs by itself only on Wi-Fi (unmetered networks)">Wi-Fi only</StatusPill></>}
-          {d.conditions.chargingOnly && <> <StatusPill title="Runs by itself only while charging">Charging</StatusPill></>}
-          {d.conditions.batteryNotLow && <> <StatusPill title="Does not run by itself on a low battery">Battery not low</StatusPill></>}
-          {d.excludes.length > 0 && <> <StatusPill title={'Ignored on this device: ' + d.excludes.join('  ')}>Ignores {d.excludes.length}</StatusPill></>}
-          {alert && <> <StatusPill tone={alertTone(alert.kind)} title={alert.detail}>⚠ {ALERT_KIND_LABELS[alert.kind]}</StatusPill></>}
-        </span>
+        <span>{d.deviceName}{state && <> {state}</>}{!gone && <> <ConditionsPill d={d} /></>}</span>
       </td>
       <td data-label={f.kind !== 'Files' ? 'Backs up' : 'Folder'} className="wrap">
         {f.kind === 'Contacts' || f.kind === 'Calendars'
@@ -353,7 +302,7 @@ function DeviceRow({ folder: f, member: d, devices, alert, onEdit, onMove, onRem
           : <code title={d.localPath}>{d.localPath}</code>}
       </td>
       {f.mode === 'Mirror' && (
-        <td data-label="Direction" className="nowrap"><StatusPill>{d.direction === 'Download' ? '⬇ Download' : '⬆ Upload'}</StatusPill></td>
+        <td data-label="Direction" className="nowrap"><span>{d.direction === 'Download' ? '⬇ Download' : '⬆ Upload'}</span></td>
       )}
       <td data-label="Last sync" className="wrap">
         {d.lastSyncAt === null ? <span className="muted">Never</span> : (
@@ -365,9 +314,7 @@ function DeviceRow({ folder: f, member: d, devices, alert, onEdit, onMove, onRem
           </span>
         )}
         {d.changesWaitingUntil && (
-          <span className="hint" title={formatDate(d.changesWaitingUntil)}>
-            <StatusPill>Changes waiting</StatusPill> syncs {relativeTime(d.changesWaitingUntil)}
-          </span>
+          <span className="hint" title={formatDate(d.changesWaitingUntil)}>Changes waiting: syncs {relativeTime(d.changesWaitingUntil)}</span>
         )}
         {syncNote && <span className="hint success-text">{syncNote}</span>}
         {sync.error && <span className="hint error-text">{sync.error}</span>}
@@ -384,7 +331,7 @@ function DeviceRow({ folder: f, member: d, devices, alert, onEdit, onMove, onRem
                 </button>
                 <button className="secondary small" onClick={onEdit}>Edit</button>
               </>}
-          <button className="danger small" onClick={onRemove}>Remove</button>
+          <MoreMenu items={[{ label: 'Remove from folder…', danger: true, onClick: onRemove }]} />
         </div>
       </td>
     </tr>

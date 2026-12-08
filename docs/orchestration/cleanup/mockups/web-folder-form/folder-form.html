@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: folder form</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-stage>
+<div class="mock-stage">
+  <div class="mock-note">1 · Add folder: one picker for what it is, four fields, the rest behind Advanced (closed).</div>
+  <form class="dialog wide">
+    <h2>Add folder</h2>
+    <div class="type-picker compact">
+      <button type="button" class="choice selected"><strong>Backup</strong><span class="muted">Snapshots you can go back to</span></button>
+      <button type="button" class="choice"><strong>Two-way sync</strong><span class="muted">Changes flow both ways</span></button>
+      <button type="button" class="choice"><strong>Mirror</strong><span class="muted">One-way copy</span></button>
+      <button type="button" class="choice"><strong>Photos &amp; videos</strong><span class="muted">A phone's photo library</span></button>
+      <button type="button" class="choice"><strong>Contacts</strong><span class="muted">A phone's contacts</span></button>
+      <button type="button" class="choice"><strong>Calendars</strong><span class="muted">A phone's calendars</span></button>
+    </div>
+    <div class="form-row">
+      <label>Name<input value="Laptop backup"></label>
+      <label>Storage<select><option>Backblaze B2</option></select></label>
+      <label>Directory on the storage<input value="laptop"></label>
+      <label>Sync every (minutes)<input type="number" value="60"></label>
+      <label class="full">Encryption
+        <select><option>Standard: the server can show and restore files</option></select>
+        <span class="hint">You get a recovery key when the folder is created. It is shown once: keep it safe.</span>
+      </label>
+    </div>
+    <details class="advanced"><summary>Advanced</summary></details>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit">Add folder</button>
+    </div>
+  </form>
+
+  <div class="mock-note">2 · Edit a Backup folder, Advanced open. What cannot change is one line under the title, not disabled fields.</div>
+  <form class="dialog wide">
+    <h2>Edit Laptop backup</h2>
+    <p class="dialog-sub">Backup · Standard encryption · Backblaze B2 / <code>laptop</code></p>
+    <div class="form-row">
+      <label>Name<input value="Laptop backup"></label>
+      <label>Sync every (minutes)<input type="number" value="60"></label>
+    </div>
+    <details class="advanced" open><summary>Advanced</summary>
+      <div class="form-row">
+        <label>Snapshots to keep
+          <select><option>Default: all of the last day, 7 daily, 4 weekly, 12 monthly</option></select>
+          <span class="hint">Or Keep more, Keep less, Custom (the seven numbers).</span>
+        </label>
+        <label>Free space every (days)<input type="number" value="7"></label>
+        <label>Verify every (days)<input type="number" value="30"></label>
+        <label>Data read back per verify (%)<input type="number" value="10"></label>
+        <label class="full">Exclude <span class="muted">(one pattern per line, like .gitignore)</span>
+          <textarea rows="3">node_modules/
+*.tmp</textarea></label>
+      </div>
+    </details>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit">Save</button>
+    </div>
+  </form>
+
+  <div class="mock-note">3 · Two-way sync, Advanced open: the wait after changes, reading the whole folder, versions and trash, excludes.</div>
+  <form class="dialog wide">
+    <h2>Edit Documents</h2>
+    <p class="dialog-sub">Two-way sync · Home NAS / <code>documents</code></p>
+    <div class="form-row">
+      <label>Name<input value="Documents"></label>
+      <label>Sync every (minutes)<input type="number" value="5"></label>
+    </div>
+    <details class="advanced" open><summary>Advanced</summary>
+      <div class="form-row">
+        <label>Wait after changes<select><option>Immediately</option></select></label>
+        <label>Read the whole folder<select><option>Twice a day</option></select></label>
+        <label>Keep old versions (days)<input type="number" value="30"></label>
+        <label>Keep deleted files (days)<input type="number" value="30"></label>
+        <label class="full">Exclude <span class="muted">(one pattern per line, like .gitignore)</span>
+          <textarea rows="2">*.tmp
+~$*</textarea></label>
+      </div>
+    </details>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit">Save</button>
+    </div>
+  </form>
+
+  <div class="mock-note">4 · Retention set to Custom: the seven numbers appear.</div>
+  <form class="dialog wide">
+    <h2>Add folder</h2>
+    <p class="dialog-sub">… Advanced, after choosing Custom:</p>
+    <div class="form-row">
+      <label class="full">Snapshots to keep<select><option>Custom</option></select></label>
+    </div>
+    <div class="form-row compact">
+      <label>Keep all made within (hours)<input type="number" value="24"></label>
+      <label>Newest<input type="number" value="0"></label>
+      <label>Hourly<input type="number" value="0"></label>
+      <label>Daily<input type="number" value="14"></label>
+      <label>Weekly<input type="number" value="8"></label>
+      <label>Monthly<input type="number" value="24"></label>
+      <label>Yearly<input type="number" value="5"></label>
+    </div>
+    <label class="checkbox">
+      <input type="checkbox"> The directory already holds backups from an earlier ASync server: take them over
+    </label>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit">Add folder</button>
+    </div>
+  </form>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>

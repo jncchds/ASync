@@ -182,6 +182,15 @@
   agent; the rest as links to GitHub) and a short description.
 - docs: the design plan, task briefs (tasks 1–25), planning notes, worker drafts and test records the app was built from are kept in
   `docs/orchestration/`.
+- refactor(web): **a quieter, more consistent web UI.** Adding, editing and deleting always open a dialog with Cancel next
+  to the main button; rarely used actions are in a ⋯ menu on each row or card, and rarely changed settings under
+  *Advanced* (the folder form's timing, retention, housekeeping and excludes; a device's preset and ignores; the alert
+  rules). The folder form has one type picker and retention presets (*Default*, *Keep more*, *Keep less*, *Custom*).
+  Devices has one *Add device* dialog (code, approve a code, reusable codes, open codes) and a *Details…* dialog with the
+  version, wake-ups and *May add folders*; *Browse…* there is gone (browsing stays in the folder form). Each fact is shown
+  once: storage use on *Storage*, open problems on *Alerts* and as a count in the sidebar, credits on *Account*. Pages load
+  on demand, so the first load is smaller. The API no longer returns `hasPassword` in the user list, `pushMode` in the
+  alert settings or `addedFromDevice` on folders.
 
 ## v0.1.5 — 2026-11-17
 

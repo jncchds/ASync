@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Add device</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-stage>
+<div class="mock-stage">
+  <div class="mock-note">1 · Add device: one dialog for both ways in. The open codes are listed at the bottom.</div>
+  <form class="dialog wide">
+    <h2>Add device</h2>
+    <h3>A phone or computer with the ASync app</h3>
+    <p class="hint">Make a code, then scan it with the app on the new device or type it in.</p>
+    <div><button type="button">Make code</button></div>
+    <details class="advanced" style="margin-top:0.75rem"><summary>Advanced: a reusable code for scripted installs</summary></details>
+    <div class="divider-line"></div>
+    <h3>A server or CLI agent showing a code</h3>
+    <div class="inline-form">
+      <input placeholder="ABCD-EFGH">
+      <button type="button" class="secondary">Continue</button>
+    </div>
+    <div class="divider-line"></div>
+    <h3>Open codes</h3>
+    <ul class="plain-list">
+      <li><span class="item-title"><span>Home servers</span><span class="pill pill-accent">reusable · used 2×</span><span class="hint">expires in 6 days</span></span><button type="button" class="secondary small">Cancel code</button></li>
+    </ul>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Close</button>
+    </div>
+  </form>
+
+  <div class="mock-note">2 · After Make code: the QR code, the server and code, the CLI command; new devices appear as they join.</div>
+  <form class="dialog wide">
+    <h2>Add device</h2>
+    <div class="pairing">
+      <div class="qr">
+        <svg width="180" height="180" viewBox="0 0 29 29" shape-rendering="crispEdges"><rect width="29" height="29" fill="#fff"/><path fill="currentColor" d="M2 2h7v7h-7zM3 3v5h5v-5zM4 4h3v3h-3zM20 2h7v7h-7zM21 3v5h5v-5zM22 4h3v3h-3zM2 20h7v7h-7zM3 21v5h5v-5zM4 22h3v3h-3zM11 2h1v1h1v2h-2zM14 3h2v1h1v2h-3zM11 7h2v2h-2zM15 8h3v2h-3zM10 11h3v1h2v2h-5zM2 11h2v2h-2zM5 12h3v2h-3zM16 11h4v2h-4zM22 11h4v1h1v2h-5zM11 15h1v3h-1zM14 15h4v2h-4zM20 15h2v3h-2zM24 16h3v2h-3zM2 16h3v2h-3zM7 16h2v2h-2zM12 19h3v2h-3zM17 19h2v3h-2zM21 20h3v1h2v2h-5zM11 23h2v4h-2zM15 23h3v2h-3zM20 24h1v3h-1zM24 25h3v2h-3z"/></svg>
+      </div>
+      <div class="pairing-details">
+        <dl>
+          <dt>Server</dt><dd><code>https://sync.example.org</code></dd>
+          <dt>Code</dt><dd><code class="big-code">K7QX-2MRD</code></dd>
+        </dl>
+        <p class="hint">On a server or in Docker:</p>
+        <pre class="command">async-cli enroll --server https://sync.example.org --code K7QX-2MRD</pre>
+        <p class="hint"><span class="pill pill-accent">Works once</span> expires in 9 minutes</p>
+        <p class="success-msg">Added: Pixel 8</p>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <button type="submit">Done</button>
+    </div>
+  </form>
+
+  <div class="mock-note">3 · ⋯ → Details…: what used to be the Version, Wake-ups and Adds folders columns.</div>
+  <form class="dialog">
+    <h2>Pixel 8</h2>
+    <dl>
+      <dt>Platform</dt><dd>Android</dd>
+      <dt>App version</dt><dd>0.1.10</dd>
+      <dt>Added</dt><dd>12 Nov 2026</dd>
+      <dt>Wake-ups</dt><dd>UnifiedPush through ntfy.example.org<span class="hint">Last wake-up 2 hours ago: delivered</span></dd>
+    </dl>
+    <label class="checkbox"><input type="checkbox" checked> May add folders from its app</label>
+    <p class="hint">It may create folders of yours and add itself to them, on storage you may use. Nothing more.</p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Close</button>
+    </div>
+  </form>
+
+  <div class="mock-note">4 · ⋯ → Reclaim…: the old panel becomes a dialog.</div>
+  <form class="dialog">
+    <h2>Reclaim a device with Pixel 8</h2>
+    <div class="dialog-message">After a reinstall: Pixel 8 becomes the device it was before, with its folders, paths and backups. This new entry goes away.</div>
+    <label>Pixel 8 is a reinstall of
+      <select><option>Pixel 8 · removed 10 Nov 2026 · added 2 Feb 2026</option></select>
+    </label>
+    <div class="dialog-actions">
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit">Reclaim</button>
+    </div>
+  </form>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>

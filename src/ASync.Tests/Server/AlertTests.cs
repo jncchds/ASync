@@ -491,8 +491,7 @@ public class AlertTests
                 ["Smtp:From"] = smtp ? "async@example.com" : null,
             }).Build();
             var options = AlertOptions.FromConfiguration(config);
-            Service = new AlertService(Alerts, Users, Sender, new EphemeralDataProtectionProvider(), options, SmtpOptions.FromConfiguration(config),
-                PushSettings.FromConfiguration(config), config, Clock);
+            Service = new AlertService(Alerts, Users, Sender, new EphemeralDataProtectionProvider(), options, SmtpOptions.FromConfiguration(config), config, Clock);
             Usage = new FakeUsageRepository(Folders);
             Monitor = new AlertMonitor(Folders, Users, Alerts, Service, Sender, options, new ServerStarted(LongAgo), Notifier, Clock,
                 NullLogger<AlertMonitor>.Instance, Usage, Backends, new UsageOptions(config), new HealthOptions(config), Push);
@@ -557,7 +556,6 @@ public class AlertTests
         var policy = h.Service.PolicyFor(saved);
         Assert.Equal((2.0, TimeSpan.FromHours(1), 3, TimeSpan.Zero), (policy.GraceFactor, policy.MinimumGrace, policy.FailureThreshold, policy.Reminder));
         Assert.Equal(new AlertDefaultsDto(3, 4, 3, 24), h.Service.ToDto(saved).Defaults);
-        Assert.Equal("UnifiedPush", h.Service.ToDto(saved).PushMode);
     }
 
     [Fact]

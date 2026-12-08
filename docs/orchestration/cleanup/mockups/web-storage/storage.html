@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Storage</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-active="storage" data-alerts="2">
+<div id="page">
+  <div class="header">
+    <h1>Storage</h1>
+    <button>Add storage</button>
+  </div>
+
+  <section class="card usage-summary">
+    <div class="item-head">
+      <div class="item-main">
+        <div class="item-title"><strong>Storage used</strong></div>
+        <span class="usage-figure">361 GB of 500 GB</span>
+      </div>
+      <button class="secondary small" title="Lists your folders on their storage again.">Count again</button>
+    </div>
+    <div class="meter"><span style="width:72%"></span></div>
+    <span class="hint">Counted 2 hours ago, plus uploads since. Next count in 4 hours.</span>
+  </section>
+
+  <div class="card-list">
+    <div class="card item-head">
+      <div class="item-main">
+        <div class="item-title"><strong>Home NAS</strong><span class="pill pill-accent">WebDAV</span><span class="pill pill-success" title="Last tested 12 minutes ago">Working</span></div>
+        <code class="muted">https://nas.home.arpa/remote.php/dav/files/alice/ASync</code>
+        <span class="small-text">Your folders use 304 GB</span>
+      </div>
+      <div class="row-actions">
+        <button class="secondary small">Edit</button>
+        <span class="more"><button class="secondary small active" title="More" aria-expanded="true">⋯</button>
+          <div class="menu">
+            <button>Test now</button>
+            <hr>
+            <button class="danger-item">Remove…</button>
+          </div>
+        </span>
+      </div>
+    </div>
+    <div class="card item-head">
+      <div class="item-main">
+        <div class="item-title"><strong>Backblaze B2</strong><span class="pill pill-accent">S3</span><span class="pill pill-success">Working</span></div>
+        <code class="muted">s3.eu-central-003.backblazeb2.com / alice-async</code>
+        <span class="small-text">Your folders use 61 GB</span>
+      </div>
+      <div class="row-actions">
+        <button class="secondary small">Edit</button>
+        <span class="more"><button class="secondary small" title="More">⋯</button></span>
+      </div>
+    </div>
+    <div class="card item-head">
+      <div class="item-main">
+        <div class="item-title"><strong>Offsite SFTP</strong><span class="pill pill-accent">SFTP</span><span class="pill pill-danger" title="Last tested 8 minutes ago · 3 tests in a row failed">⚠ Failing (3×)</span></div>
+        <code class="muted">sftp://backup@vault.example.net:22/srv/async</code>
+        <span class="error-text small-text">Connection refused (vault.example.net:22)</span>
+      </div>
+      <div class="row-actions">
+        <button class="secondary small">Edit</button>
+        <span class="more"><button class="secondary small" title="More">⋯</button></span>
+      </div>
+    </div>
+    <div class="card item-head">
+      <div class="item-main">
+        <div class="item-title"><strong>Server disk</strong><span class="pill pill-accent">Server disk</span><span class="pill pill-success">Working</span></div>
+        <code class="muted">/data/shared</code>
+        <span class="small-text">Shared · each user may keep 100 GB · all users: 1.2 TB</span>
+      </div>
+      <div class="row-actions">
+        <span class="more"><button class="secondary small" title="More: Quota… (admins)">⋯</button></span>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>

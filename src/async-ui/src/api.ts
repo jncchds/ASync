@@ -214,7 +214,7 @@ interface DevicePush {
 /** Sends a test wake-up to the device now; it syncs when it gets it. */
 export const testDevicePush = (id: string) => api.post<Device>(`/devices/${id}/push/test`).then(r => r.data)
 
-interface Enrollment {
+export interface Enrollment {
   id: number
   label: string | null
   reusable: boolean
@@ -263,7 +263,6 @@ export interface AdminUser {
   username: string
   displayName: string
   isAdmin: boolean
-  hasPassword: boolean
   hasOidc: boolean
   createdAt: string
   /** What they use (last count + uploads since) against the most they may store over all their folders. */
@@ -513,7 +512,6 @@ export interface Folder {
   /** What it takes on its storage, as last counted (null = not counted yet). */
   usage: FolderUsage | null
   /** Set when a device created it from its app: that device's name then (null = made here). */
-  addedFromDevice: string | null
   /** TwoWay and Mirror (uploading devices): a run starts once no file changed for this long, at most the cap after the first change. */
   changeDelaySeconds: number
   changeMaxDelaySeconds: number
@@ -580,7 +578,7 @@ interface RecoveryKey {
 }
 
 /** The last prune or check of a Backup folder; `by` is "server" or a device's name. */
-export interface MaintenanceStatus {
+interface MaintenanceStatus {
   at: string
   ok: boolean
   message: string | null
@@ -770,7 +768,6 @@ export interface AlertSettings {
   reminderHours: number | null
   defaults: AlertDefaults
   emailAvailable: boolean
-  pushMode: string
 }
 
 export type SaveAlertSettings = Pick<AlertSettings, 'graceFactor' | 'minimumGraceHours' | 'failureThreshold' | 'reminderHours'>

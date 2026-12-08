@@ -3,15 +3,26 @@ import type { ConfirmOptions, PromptOptions } from '../../hooks/useDialogs'
 
 interface DialogProps {
   title: string
+  /** A line under the title (what a form edits and cannot change). */
+  sub?: ReactNode
+  /** The large forms: folder, folder device, storage, alert channel, add device. */
+  wide?: boolean
   children?: ReactNode
-  /** The confirming button(s), after Cancel. */
-  actions: ReactNode
-  onSubmit: () => void
+  /** The confirming button(s), after Cancel. Without them the dialog only shows something, and Cancel reads Close. */
+  actions?: ReactNode
+  /** A button at the left of the footer (a connection test). */
+  extra?: ReactNode
+  /** Cancel's label when there are actions; null leaves it out (a dialog whose only way out is its action, such as Done). */
+  cancelLabel?: string | null
+  onSubmit?: () => void
   onClose: () => void
 }
 
-/** A modal dialog (the native <dialog>: focus stays inside, Escape and a click beside it cancel). */
-export function Dialog({ title, children, actions, onSubmit, onClose }: DialogProps) {
+/**
+ * The one place forms open: a modal dialog (the native <dialog>: focus stays inside, Escape cancels) with Cancel at the
+ * right of the footer, next to the primary button.
+ */
+export function Dialog({ title, sub, wide, children, actions, extra, cancelLabel = 'Cancel', onSubmit, onClose }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -20,14 +31,17 @@ export function Dialog({ title, children, actions, onSubmit, onClose }: DialogPr
   }, [])
 
   return (
-    <dialog ref={ref} className="dialog" aria-label={title}
+    <dialog ref={ref} className={wide ? 'dialog wide' : 'dialog'} aria-label={title}
       onCancel={e => { e.preventDefault(); onClose() }}
-      onClick={e => { if (e.target === ref.current) onClose() }}>
-      <form onSubmit={e => { e.preventDefault(); onSubmit() }}>
+      // A click beside a large form would lose what was typed: only small dialogs close that way.
+      onClick={e => { if (!wide && e.target === ref.current) onClose() }}>
+      <form onSubmit={e => { e.preventDefault(); onSubmit?.() }}>
         <h2>{title}</h2>
+        {sub && <p className="dialog-sub">{sub}</p>}
         {children}
         <div className="dialog-actions">
-          <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+          {extra && <span className="left">{extra}</span>}
+          {cancelLabel !== null && <button type="button" className="secondary" onClick={onClose}>{actions ? cancelLabel : 'Close'}</button>}
           {actions}
         </div>
       </form>
@@ -35,19 +49,12 @@ export function Dialog({ title, children, actions, onSubmit, onClose }: DialogPr
   )
 }
 
-/** Asks before an action; with `typeToConfirm` the button waits until that text is typed. */
-export function ConfirmDialog({ title, message, confirmLabel, danger, typeToConfirm, onDone }: ConfirmOptions & { onDone: (ok: boolean) => void }) {
-  const [typed, setTyped] = useState('')
-  const ready = typeToConfirm === undefined || typed.trim() === typeToConfirm
+/** Asks before an action. */
+export function ConfirmDialog({ title, message, confirmLabel, danger, onDone }: ConfirmOptions & { onDone: (ok: boolean) => void }) {
   return (
-    <Dialog title={title} onSubmit={() => ready && onDone(true)} onClose={() => onDone(false)}
-      actions={<button type="submit" className={danger ? 'danger' : undefined} disabled={!ready} autoFocus={typeToConfirm === undefined}>{confirmLabel}</button>}>
+    <Dialog title={title} onSubmit={() => onDone(true)} onClose={() => onDone(false)}
+      actions={<button type="submit" className={danger ? 'danger' : undefined} autoFocus>{confirmLabel}</button>}>
       {message && <div className="dialog-message">{message}</div>}
-      {typeToConfirm !== undefined && (
-        <label>Type <strong>{typeToConfirm}</strong> to confirm
-          <input value={typed} onChange={e => setTyped(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
-        </label>
-      )}
     </Dialog>
   )
 }
