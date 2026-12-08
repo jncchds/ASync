@@ -47,8 +47,6 @@ public class ConversionService(IFolderRepository folders, FolderBackendCache bac
             problem = "The folder has that encryption already.";
         else if (folder.Encryption != FolderEncryption.None && target != FolderEncryption.None)
             problem = "Convert the folder to no encryption first, then to the other encryption.";
-        else if (target == FolderEncryption.EndToEnd && folder.Mode != SyncMode.Backup)
-            problem = "End-to-end encryption is available for Backup folders.";
         else return (ConversionKind.Encryption, Runner(folder.Encryption, target));
         return null;
     }

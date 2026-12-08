@@ -21,7 +21,7 @@ export default function ConvertFolderDialog({ folder, onStarted, onCancel }: Pro
   const repository = folder.layout === 'Repository'
   const choices = ENCRYPTION_CHOICES.filter(c => repository
     ? c.value === folder.encryption || c.value === 'None'
-    : c.value !== folder.encryption && (c.value === 'None' || folder.encryption === 'None') && (!c.backupOnly || folder.mode === 'Backup'))
+    : c.value !== folder.encryption && (c.value === 'None' || folder.encryption === 'None'))
   const [encryption, setEncryption] = useState<FolderEncryption>(choices[0]?.value ?? 'None')
   const action = useAction()
   const onDevice = folder.encryption === 'EndToEnd' || encryption === 'EndToEnd'

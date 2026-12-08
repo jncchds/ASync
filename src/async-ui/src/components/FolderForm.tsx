@@ -172,7 +172,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
           <label className="full">
             Encryption
             <select value={encryption} onChange={e => setEncryption(e.target.value as FolderEncryption)}>
-              {ENCRYPTION_CHOICES.filter(c => !c.backupOnly || mode === 'Backup').map(c =>
+              {ENCRYPTION_CHOICES.map(c =>
                 <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
             <span className="hint">{ENCRYPTION_CHOICES.find(c => c.value === encryption)?.hint}</span>

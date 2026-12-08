@@ -118,24 +118,18 @@ public sealed class AddFolderTests : IDisposable
     }
 
     [Fact]
-    public async Task NewFolder_EndToEnd_IsBackupOnly_AndGoesStraightIntoTheEncryptionSetup()
+    public async Task NewFolder_EndToEnd_InAnyMode_GoesStraightIntoTheEncryptionSetup()
     {
         await using var f = await StartAsync();
         var page = await OpenAsync(f);
         page.Name = "Vault";
         page.LocalPath = "/home/me/vault";
-        Assert.False(page.CanEncrypt);
-        page.IsBackup = true;
-        Assert.True(page.CanEncrypt);
-        page.EndToEnd = true;
-        page.IsTwoWay = true; // switching away turns it off
-        Assert.False(page.EndToEnd);
-        page.IsBackup = true;
+        page.IsTwoWay = true;
         page.EndToEnd = true;
 
         await page.SubmitCommand.ExecuteAsync(null);
 
-        Assert.Contains("create-folder Vault Backup EndToEnd 7 vault 60 /home/me/vault -", f.Agent.Calls);
+        Assert.Contains("create-folder Vault TwoWay EndToEnd 7 vault 60 /home/me/vault -", f.Agent.Calls);
         Assert.Null(f.Shell.AddFolderPage);
         Assert.True(f.Shell.Dialog is { IsSetup: true, FolderId: 42, FolderName: "Vault" });
     }

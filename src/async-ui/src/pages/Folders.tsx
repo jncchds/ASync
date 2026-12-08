@@ -44,15 +44,15 @@ function FolderSize({ usage, backup }: { usage: FolderUsage | null; backup: bool
 }
 
 /**
- * A Backup folder's one state pill: what needs doing or failed first (not set up, verify or freeing space failed, no
+ * A folder's one state pill: an end-to-end folder not set up yet; for a Backup folder, what needs doing or failed first (verify or freeing space failed, no
  * recovery key), else when it was last verified. The details are in its title.
  */
 function HealthPill({ f }: { f: Folder }) {
-  if (f.mode !== 'Backup') return null
   if (!f.repositoryReady)
     return f.encryption === 'EndToEnd'
       ? <StatusPill tone="warning" title="Set it up on one of its devices: the app asks for a passphrase (or async-cli init-encryption). Keep the passphrase and recovery key safe.">Not set up yet</StatusPill>
       : null
+  if (f.mode !== 'Backup') return null
   const by = (s: { by: string | null }) => s.by ? ` by ${s.by}` : ''
   const lines = [
     f.lastCheck ? `Verified${f.lastCheck.ok ? '' : ' (failed)'} ${formatDate(f.lastCheck.at)}${by(f.lastCheck)}${f.lastCheck.message ? `: ${f.lastCheck.message}` : ''}` : 'Not verified yet',

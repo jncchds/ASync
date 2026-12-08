@@ -54,7 +54,7 @@ public sealed record JoinableFolder(DeviceJoinableFolderDto Folder)
 /// folders, then where it lives here). The agent asks the server (<c>folder-options</c>, <c>create-folder</c>,
 /// <c>join-folder</c>), which applies the web UI's rules and the device's "May add folders" setting. Local folders are
 /// chosen with the platform's pickers: on a phone the All files access picker (<see cref="LocalFolderViewModel"/>) or the
-/// system's, elsewhere the native folder picker or a typed path. A new end-to-end Backup folder goes straight into the
+/// system's, elsewhere the native folder picker or a typed path. A new end-to-end folder goes straight into the
 /// encryption setup; a new standard Backup folder shows its recovery key once.
 /// </summary>
 public sealed partial class AddFolderViewModel : ObservableObject
@@ -329,14 +329,9 @@ public sealed partial class AddFolderViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBackup), nameof(IsMirror), nameof(IsTwoWay), nameof(ShowDirection), nameof(CanEncrypt), nameof(ModeHint),
+    [NotifyPropertyChangedFor(nameof(IsBackup), nameof(IsMirror), nameof(IsTwoWay), nameof(ShowDirection), nameof(ModeHint),
         nameof(ShowChangeDelay), nameof(ChangeDelayHint))]
     public partial SyncMode Mode { get; set; } = SyncMode.TwoWay;
-
-    partial void OnModeChanged(SyncMode value)
-    {
-        if (value != SyncMode.Backup) EndToEnd = false;
-    }
 
     /// <summary>The device has a photo library (phones): New folder offers "Photos" too (task 19).</summary>
     public bool OffersPhotos => _shell.Platform.Photos is not null;
@@ -464,8 +459,6 @@ public sealed partial class AddFolderViewModel : ObservableObject
     public bool ShowDirection => IsJoining ? SelectedFolder?.Folder.Mode == SyncMode.Mirror : Mode == SyncMode.Mirror && !IsPhotosKind && CollectionKind is null;
 
     /// <summary>End-to-end encryption is for Backup folders for now (the server's rule).</summary>
-    public bool CanEncrypt => Mode == SyncMode.Backup;  // Photos folders too: they are Backup folders
-
     [ObservableProperty] public partial bool EndToEnd { get; set; }
 
     /// <summary>Names and contents encrypted on the storage with a key the server holds (off: ordinary files there).</summary>
@@ -571,7 +564,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
     private async Task CreateAsync(IAgentSession session)
     {
         var name = Name.Trim();
-        var encryption = Mode == SyncMode.Backup && EndToEnd ? FolderEncryption.EndToEnd
+        var encryption = EndToEnd ? FolderEncryption.EndToEnd
             : Encrypted ? FolderEncryption.Transport : FolderEncryption.None;
         var photos = IsPhotosKind;
         var pim = CollectionKind;

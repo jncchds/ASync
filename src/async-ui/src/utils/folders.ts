@@ -24,8 +24,8 @@ export const folderTypeLabel = (mode: SyncMode, kind: FolderKind) =>
 export const encryptionLabel = (encryption: FolderEncryption) =>
   encryption === 'EndToEnd' ? '🔒 End-to-end' : encryption === 'Transport' ? '🔒 Encrypted' : ''
 
-/** The encryption choices of a new folder: end-to-end only for Backup folders. */
-export const ENCRYPTION_CHOICES: { value: FolderEncryption, label: string, hint: string, backupOnly?: boolean }[] = [
+/** The encryption choices of a folder. */
+export const ENCRYPTION_CHOICES: { value: FolderEncryption, label: string, hint: string }[] = [
   {
     value: 'None', label: 'None: ordinary files on the storage',
     hint: 'Other apps on the storage (Nextcloud, a file manager) see the folder as it is, and files they add are kept. Backups keep snapshots in .async/.',
@@ -35,8 +35,8 @@ export const ENCRYPTION_CHOICES: { value: FolderEncryption, label: string, hint:
     hint: 'Names and contents are encrypted on the storage; this server can still show and restore files. You get a recovery key, shown once: keep it safe.',
   },
   {
-    value: 'EndToEnd', label: 'End-to-end: only your devices can read it', backupOnly: true,
-    hint: 'Set it up afterwards on one of its devices. Keep the passphrase and recovery key safe: without them nobody can restore these backups.',
+    value: 'EndToEnd', label: 'End-to-end: only your devices can read it',
+    hint: 'Set it up afterwards on one of its devices, and unlock it on the others. Keep the passphrase and recovery key safe: without them nobody can read the folder on the storage, not even this server.',
   },
 ]
 
