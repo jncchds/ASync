@@ -10,7 +10,7 @@ using Avalonia.VisualTree;
 namespace ASync.App.Tests;
 
 /// <summary>
-/// M4-2 in the shared UI: a folder's run conditions (shown, waiting, edited through the agent), and the phone's background
+/// Background work in the shared UI: a folder's run conditions (shown, waiting, edited through the agent), and the phone's background
 /// settings (battery prompt, UnifiedPush, reminder), as view models and as headless views at phone size.
 /// </summary>
 public class BackgroundTests
@@ -30,7 +30,7 @@ public class BackgroundTests
 
         f.Agent.PushFolder(WithConditions(RunConditionsDto.None));
         await ShellFixture.Until(() => folder.ConditionsText is null);
-        Assert.Null(folder.WaitingText);
+        Assert.DoesNotContain("Wi-Fi", folder.NextRunText);
         Assert.Null(FolderViewModel.Describe(new RunConditionsDto()));
         Assert.Equal("Runs by itself only when the battery is not low", FolderViewModel.Describe(new RunConditionsDto(BatteryNotLow: true)));
     }
@@ -212,7 +212,7 @@ public class BackgroundTests
         Assert.False(Shows(window, "BackgroundCard"));
     }
 
-    // ── iOS (task 22): the same card in iOS's words ─────────────────────────────
+    // ── iOS: the same card in iOS's words ─────────────────────────────
 
     private static FakeBackground Iphone(iOS.IosRefreshStatus refresh = iOS.IosRefreshStatus.Available, bool lowPower = false,
         iOS.IosNotificationStatus notifications = iOS.IosNotificationStatus.NotDetermined, bool signedForPush = false) => new()
@@ -292,7 +292,7 @@ public class BackgroundTests
         Assert.False(Shows(window, "VendorHint"));
         Assert.True(Named<Border>(window, "BackgroundCard").Bounds.Width <= 360);
     }
-    // ── iOS (task 25): the Files app location ─────────────────────────────────
+    // ── iOS: the Files app location ─────────────────────────────────
 
     [AvaloniaFact]
     public async Task OnAnUnsignedIphone_SettingsSayWhyTheFilesAppHasNoLocation()

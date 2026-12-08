@@ -22,7 +22,7 @@ public sealed class AndroidTreeFactory(ContentResolver resolver) : ILocalTreeFac
 {
     /// <summary>A path on the phone's shared storage (a volume's mount, or where volumes are mounted), not the app's own files.</summary>
     public static bool IsShared(string path, IReadOnlyList<StorageVolumeInfo> volumes) =>
-        PhoneStorage.VolumeOf(path, volumes) is not null
+        StorageVolumes.VolumeOf(path, volumes) is not null
         || path.StartsWith("/storage/", StringComparison.Ordinal) || path.StartsWith("/sdcard", StringComparison.Ordinal)
         || path.StartsWith("/mnt/", StringComparison.Ordinal);
 
@@ -31,7 +31,7 @@ public sealed class AndroidTreeFactory(ContentResolver resolver) : ILocalTreeFac
         if (SafTree.IsTreeUri(location)) return new SafTree(resolver, AUri.Parse(location)!);
         var volumes = AndroidStorage.Instance.Volumes();
         if (!IsShared(location, volumes)) return new FileSystemTree(location);
-        var name = PhoneStorage.VolumeOf(location, volumes) is { } v && PhoneStorage.Normalize(location) == v.Path ? v.Label : null;
+        var name = StorageVolumes.VolumeOf(location, volumes) is { } v && StorageVolumes.Normalize(location) == v.Path ? v.Label : null;
         return new GuardedTree(new FileSystemTree(location), AndroidStorage.Instance.Blocked, PhoneStorage.HiddenUnder(location, volumes), name,
             watchable: false);
     }
@@ -56,8 +56,8 @@ public sealed class AndroidTreeFactory(ContentResolver resolver) : ILocalTreeFac
     private static string? Real(string location)
     {
         if (SafTree.IsTreeUri(location))
-            return AndroidStorage.Instance.RealPathOf(location) is { } real ? PhoneStorage.Normalize(real) : null;
-        return location.StartsWith('/') ? PhoneStorage.Normalize(location) : null;
+            return AndroidStorage.Instance.RealPathOf(location) is { } real ? StorageVolumes.Normalize(real) : null;
+        return location.StartsWith('/') ? StorageVolumes.Normalize(location) : null;
     }
 }
 

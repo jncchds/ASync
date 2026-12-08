@@ -48,7 +48,7 @@ public sealed class BrowsingTests : IDisposable
     {
         await using var f = await new ShellFixture().StartAndWait(WithBrowsing(new BrowsingStatusDto(true)));
         f.Shell.OpenSettingsCommand.Execute(null);
-        var settings = f.Shell.SettingsPage!;
+        var settings = f.Shell.Open<SettingsViewModel>()!;
         Assert.True(settings.SupportsBrowsing);
         Assert.True(settings.AllowBrowsing);
         Assert.False(settings.BrowsingLocked);
@@ -71,7 +71,7 @@ public sealed class BrowsingTests : IDisposable
     {
         await using var f = await new ShellFixture().StartAndWait(WithBrowsing(new BrowsingStatusDto(true)));
         f.Shell.OpenSettingsCommand.Execute(null);
-        var settings = f.Shell.SettingsPage!;
+        var settings = f.Shell.Open<SettingsViewModel>()!;
         f.Agent.Fail = new ControlException("Could not save the setting: disk full");
 
         settings.AllowBrowsing = false;
@@ -82,18 +82,14 @@ public sealed class BrowsingTests : IDisposable
     }
 
     [Fact]
-    public async Task ForcedOff_IsShownLocked_AndAnOlderAgent_HidesTheSetting()
+    public async Task ForcedOff_IsShownLocked()
     {
-        await using (var f = await new ShellFixture().StartAndWait(WithBrowsing(new BrowsingStatusDto(false, Locked: true))))
-        {
-            f.Shell.OpenSettingsCommand.Execute(null);
-            var settings = f.Shell.SettingsPage!;
-            Assert.True(settings.BrowsingLocked);
-            Assert.Contains("--no-browse", settings.BrowsingNote);
-        }
-        await using var old = await new ShellFixture().StartAndWait(WithBrowsing(null));
-        old.Shell.OpenSettingsCommand.Execute(null);
-        Assert.False(old.Shell.SettingsPage!.SupportsBrowsing);
+        await using var f = await new ShellFixture().StartAndWait(WithBrowsing(new BrowsingStatusDto(false, Locked: true)));
+        f.Shell.OpenSettingsCommand.Execute(null);
+        var settings = f.Shell.Open<SettingsViewModel>()!;
+        Assert.True(settings.SupportsBrowsing);
+        Assert.True(settings.BrowsingLocked);
+        Assert.Contains("--no-browse", settings.BrowsingNote);
     }
 
     [Fact]
@@ -104,7 +100,7 @@ public sealed class BrowsingTests : IDisposable
         f.Platform.StorageAccess = new FakeStorage(Volumes);
         await using var _ = await f.StartAndWait(WithBrowsing(new BrowsingStatusDto(true, Unavailable: PhoneBrowseScope.NoAccessMessage)));
         f.Shell.OpenSettingsCommand.Execute(null);
-        Assert.Contains("All files access", f.Shell.SettingsPage!.BrowsingNote);
+        Assert.Contains("All files access", f.Shell.Open<SettingsViewModel>()!.BrowsingNote);
     }
 
     [AvaloniaFact]

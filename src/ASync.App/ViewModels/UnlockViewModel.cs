@@ -9,7 +9,7 @@ namespace ASync.App.ViewModels;
 /// never shown (password boxes), logged or kept; the fields are cleared as soon as they are sent. The recovery key is shown
 /// until the dialog closes and is not kept either.
 /// </summary>
-public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, string folderName, bool setup = false) : ObservableObject
+public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, string folderName, bool setup = false) : ObservableObject, IOverlay
 {
     public int FolderId { get; } = folderId;
     public string FolderName { get; } = folderName;
@@ -52,7 +52,7 @@ public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, 
 
     public bool HasError => Error is not null;
 
-    /// <summary>Setup done: the recovery key to write down (then only <see cref="DoneCommand"/>).</summary>
+    /// <summary>Setup done: the recovery key to write down (then only <see cref="CloseCommand"/>).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRecoveryKey), nameof(IsEntering))]
     public partial string? RecoveryKey { get; private set; }
@@ -69,18 +69,8 @@ public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, 
     {
         var secret = Secret;
         Secret = "";
-        IsBusy = true;
-        Error = null;
-        try
-        {
-            var ok = await shell.RunAsync((s, ct) => s.UnlockAsync(FolderId, secret, ct)!);
-            if (ok) shell.Dialog = null;
-            else TakeError();
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        Error = await BusyFlag.Run(b => IsBusy = b, () => shell.TryAsync((s, ct) => s.UnlockAsync(FolderId, secret, ct)!));
+        if (Error is null) shell.Close(this);
     }
 
     private bool CanSetUp() => !IsBusy && Secret.Length > 0 && Confirm.Length > 0;
@@ -103,46 +93,27 @@ public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, 
             Error = "Choose a passphrase of at least 8 characters.";
             return;
         }
-        IsBusy = true;
-        try
+        string? key = null;
+        Error = await BusyFlag.Run(b => IsBusy = b, () => shell.TryAsync(async (s, ct) =>
         {
-            string? key = null;
-            var ok = await shell.RunAsync(async (s, ct) =>
-            {
-                key = await s.InitEncryptionAsync(FolderId, passphrase, ct);
-                return null;
-            });
-            if (ok && key is not null) RecoveryKey = key;
-            else TakeError();
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            key = await s.InitEncryptionAsync(FolderId, passphrase, ct);
+            return null;
+        }));
+        RecoveryKey = key;
     }
 
-    private void TakeError()
-    {
-        if (!shell.MessageIsError) return;
-        Error = shell.Message;
-        shell.ShowMessage(null);
-    }
+    bool IOverlay.IsDialog => true;
 
-    /// <summary>The recovery key was written down: close (it is not kept anywhere).</summary>
+    /// <summary>Cancel, or (after setup) the recovery key was written down: close (it is not kept anywhere).</summary>
     [RelayCommand]
-    private void Done()
-    {
-        RecoveryKey = null;
-        shell.Dialog = null;
-        shell.ShowMessage($"\"{FolderName}\" is set up and backs up from this {shell.Platform.DeviceNoun}.");
-    }
+    private void Close() => shell.Close(this);
 
-    [RelayCommand]
-    private void Cancel()
+    void IOverlay.OnClosed()
     {
         Secret = "";
         Confirm = "";
-        if (RecoveryKey is not null) Done();
-        else shell.Dialog = null;
+        if (RecoveryKey is null) return;
+        RecoveryKey = null;
+        shell.ShowMessage($"\"{FolderName}\" is set up and backs up from this {shell.Platform.DeviceNoun}.");
     }
 }

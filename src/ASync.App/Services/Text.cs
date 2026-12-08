@@ -102,17 +102,6 @@ public static class Format
         _ => type.ToString(),
     };
 
-    public static string State(AgentState state) => state switch
-    {
-        AgentState.Connected => "Connected",
-        AgentState.Connecting => "Connecting…",
-        AgentState.Reconnecting => "Reconnecting…",
-        AgentState.Offline => "Offline",
-        AgentState.Revoked => "Removed from the account",
-        AgentState.Stopping => "Stopping…",
-        _ => "Not enrolled",
-    };
-
     public static string Alert(AlertKind kind) => kind switch
     {
         AlertKind.Overdue => "Overdue",

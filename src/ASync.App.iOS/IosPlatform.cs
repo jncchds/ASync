@@ -35,7 +35,7 @@ public sealed class IosPlatform(IosTreeFactory trees) : IPlatformServices
 
     public string DeviceNoun => IosAgent.DeviceNoun;
 
-    /// <summary>"The Files app location needs a signed build" when this build has no app group (task 25); null when it has.</summary>
+    /// <summary>"The Files app location needs a signed build" when this build has no app group; null when it has.</summary>
     public string? FilesLocationNote => FileProviderDomains.Decision.Note ?? FileProviderDomains.DisabledNote;
 
     /// <summary>Everything a phone needs is in the app; the web UI is for a computer.</summary>
@@ -141,8 +141,6 @@ public sealed class IosPlatform(IosTreeFactory trees) : IPlatformServices
         else Post();
     }
 
-    public void ApplyTheme(ThemeChoice theme) => App.ApplyTheme(theme);
-
     /// <summary>
     /// The rules are checked before every automatic run (NWPathMonitor, the battery, Low Power Mode); only the simulator cannot
     /// tell the battery. iOS decides when background runs happen at all.
@@ -157,18 +155,14 @@ public sealed class IosPlatform(IosTreeFactory trees) : IPlatformServices
         }
     }
 
-    /// <summary>PhotoKit's permission, the limited-library picker and the iCloud downloads setting (task 23).</summary>
+    /// <summary>PhotoKit's permission, the limited-library picker and the iCloud downloads setting.</summary>
     public IPhotoAccess? Photos => IosPhotos.Access;
 
-    // Contacts and calendars (task 24): the Contacts framework and EventKit.
+    // Contacts and calendars: the Contacts framework and EventKit.
     public ICollectionAccess? Contacts => IosCollections.ContactsAccess;
 
     public ICollectionAccess? Calendars => IosCollections.CalendarsAccess;
 
-    /// <summary>Background App Refresh, the notification permission, Apple's push and the reminder (task 22).</summary>
+    /// <summary>Background App Refresh, the notification permission, Apple's push and the reminder.</summary>
     public IBackgroundServices? Background => IosBackground.Services;
-
-    public bool SupportsStartAtLogin => false;
-    public bool IsStartAtLoginEnabled() => false;
-    public void SetStartAtLogin(bool enabled) { }
 }

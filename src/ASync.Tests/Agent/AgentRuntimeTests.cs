@@ -77,6 +77,31 @@ public class SingleInstanceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASocketSubscriber_GetsTheRuntimesEvents()
+    {
+        var runtime = Runtime();
+        using var stop = new CancellationTokenSource();
+        runtime.Start();
+        var running = runtime.RunAsync(stop.Token);
+        await using var client = await ControlClient.TryConnectAsync(_config.Path);
+        Assert.NotNull(client);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var states = new List<AgentState>();
+        await foreach (var e in client.SubscribeAsync(timeout.Token))
+        {
+            if (e.Status is not { } status) continue;
+            states.Add(status.State);
+            if (states.Count == 1) await stop.CancelAsync(); // the runtime publishes "stopping" as it ends
+            if (status.State == AgentState.Stopping) break;
+        }
+
+        Assert.Equal([AgentState.NotEnrolled, AgentState.Stopping], states);
+        await running.WaitAsync(TimeSpan.FromSeconds(10));
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
     public async Task DisposingTwice_IsHarmless()
     {
         // The Generic Host disposes the runtime (a singleton), and AgentHost disposes it again for the paths where the host never started.
@@ -151,7 +176,7 @@ public class CliRoutingTests : IAsyncLifetime
         Assert.Equal(0, await Routed.StatusAsync(client, output, CancellationToken.None));
         var text = output.ToString();
         Assert.Contains("laptop", text);
-        Assert.Contains("connected (live updates on) — running as a service", text);
+        Assert.Contains("Connected (live updates on) — running as a service", text);
         Assert.Contains("[7] Docs", text);
         Assert.Contains("syncing (3 of 10 files", text);
         Assert.Contains("a/b.txt", text);
@@ -165,7 +190,7 @@ public class CliRoutingTests : IAsyncLifetime
         await using var client = (await Routed.ConnectAsync(_config.Path, CancellationToken.None))!;
         var output = new StringWriter();
         Assert.Equal(1, await Routed.StatusAsync(client, output, CancellationToken.None));
-        Assert.Contains("REVOKED: This device was removed.", output.ToString());
+        Assert.Contains("Removed from the account: This device was removed.", output.ToString());
     }
 
     [Fact]

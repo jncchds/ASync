@@ -115,7 +115,7 @@ public class ViewTests
         Assert.False(secret.RevealPassword);
         secret.Focus();
         window.KeyTextInput("hunter2-hunter2");
-        Assert.Equal("hunter2-hunter2", f.Shell.Dialog!.Secret);
+        Assert.Equal("hunter2-hunter2", f.Shell.Open<UnlockViewModel>()!.Secret);
         // Nothing on screen shows it.
         Assert.DoesNotContain(All<TextBlock>(window), t => t.Text?.Contains("hunter2") == true);
     }

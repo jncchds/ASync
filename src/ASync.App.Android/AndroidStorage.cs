@@ -102,6 +102,14 @@ public sealed class AndroidStorage : IStorageAccess
 
     public IReadOnlyList<StorageVolumeInfo> Volumes() => PhoneStorage.Map(RawVolumes());
 
+    public string? Check(string path, IReadOnlyList<StorageVolumeInfo> volumes) => PhoneStorage.Check(path, volumes);
+
+    public bool IsUnreachable(string path, IReadOnlyList<StorageVolumeInfo> volumes) => PhoneStorage.IsUnreachable(path, volumes);
+
+    public string UnreachableNote => PhoneStorage.UnreachableNote;
+
+    public string? UnlistedNote(string location) => SafTree.IsTreeUri(location) ? PhoneStorage.TreeNote : null;
+
     public string? RealPathOf(string location)
     {
         var raw = RawVolumes();
@@ -113,11 +121,11 @@ public sealed class AndroidStorage : IStorageAccess
     {
         var raw = RawVolumes();
         var volumes = PhoneStorage.Map(raw);
-        if (PhoneStorage.VolumeOf(path, volumes) is not { } volume) return null;
+        if (StorageVolumes.VolumeOf(path, volumes) is not { } volume) return null;
         var id = volume.Primary ? "primary"
-            : raw.FirstOrDefault(r => !r.Primary && r.Uuid is not null && PhoneStorage.Normalize(r.Directory ?? $"/storage/{r.Uuid}") == volume.Path)?.Uuid;
+            : raw.FirstOrDefault(r => !r.Primary && r.Uuid is not null && StorageVolumes.Normalize(r.Directory ?? $"/storage/{r.Uuid}") == volume.Path)?.Uuid;
         if (id is null) return null;
-        return DocumentsContract.BuildDocumentUri(PhoneStorage.ExternalStorageAuthority, $"{id}:{PhoneStorage.RelativeToVolume(path, volumes)}");
+        return DocumentsContract.BuildDocumentUri(PhoneStorage.ExternalStorageAuthority, $"{id}:{StorageVolumes.RelativeToVolume(path, volumes)}");
     }
 
     public void ReleaseTree(string location)

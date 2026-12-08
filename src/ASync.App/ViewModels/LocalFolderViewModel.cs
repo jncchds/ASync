@@ -12,29 +12,42 @@ namespace ASync.App.ViewModels;
 /// cards, USB drives), Download, anything but Android/data and Android/obb. Coming back from the system page with the
 /// permission switches to the picker (<see cref="IStorageAccess.Changed"/>).
 /// </summary>
-public sealed partial class LocalFolderViewModel : ObservableObject
+public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
     private readonly IStorageAccess _storage;
     private readonly Func<string, Task<bool>> _apply;
     private readonly Func<Task> _systemPicker;
     private readonly string? _startAt;
-    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
 
-    /// <param name="apply">Sets the chosen real path as the folder's local path; false when that failed (the dialog stays).</param>
-    /// <param name="systemPicker">Today's system picker (ACTION_OPEN_DOCUMENT_TREE), the fallback without the permission.</param>
-    /// <param name="startAt">The folder's current local path (a real path or a document tree), where the picker opens.</param>
-    public LocalFolderViewModel(ShellViewModel shell, IStorageAccess storage, string folderName, Func<string, Task<bool>> apply, Func<Task> systemPicker, string? startAt)
+    private LocalFolderViewModel(ShellViewModel shell, IStorageAccess storage, string title, Func<string, Task<bool>> apply, Func<Task> systemPicker, string? startAt)
     {
         _shell = shell;
         _storage = storage;
         _apply = apply;
         _systemPicker = systemPicker;
         _startAt = startAt;
-        Title = $"Where \"{folderName}\" syncs on this {shell.Platform.DeviceNoun}";
+        Title = title;
         storage.Changed += OnStorageChanged;
         if (storage.HasAllFilesAccess) StartPicking();
         else IsExplaining = true;
+    }
+
+    /// <summary>
+    /// Chooses where a folder lives on this device. On a phone: the in-app picker over real paths with All files access, else first
+    /// the screen that explains it, which also offers the system's picker (a document tree). Elsewhere the platform's own picker.
+    /// </summary>
+    /// <param name="title">"Where "Docs" syncs on this phone".</param>
+    /// <param name="current">The folder's local path now (a real path or a document tree), where the pickers open.</param>
+    /// <param name="apply">Takes the chosen path; false when that failed (the in-app picker stays open).</param>
+    public static async Task ChooseAsync(ShellViewModel shell, string title, string? current, Func<string, Task<bool>> apply)
+    {
+        async Task SystemPicker()
+        {
+            if (await shell.Platform.PickFolderAsync(title, current) is { } picked) await apply(picked);
+        }
+        if (shell.Platform.Storage is { } storage) shell.Push(new LocalFolderViewModel(shell, storage, title, apply, SystemPicker, current));
+        else await SystemPicker();
     }
 
     public string Title { get; }
@@ -46,7 +59,7 @@ public sealed partial class LocalFolderViewModel : ObservableObject
 
     public const string FallbackNote = "Without it, the system's folder picker still works for folders below those places.";
 
-    public static string UnreachableNote => PhoneStorage.UnreachableNote;
+    public string UnreachableNote => _storage.UnreachableNote;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPicking))]
@@ -71,9 +84,9 @@ public sealed partial class LocalFolderViewModel : ObservableObject
 
     [ObservableProperty] public partial StorageVolumeInfo? CurrentVolume { get; private set; }
 
-    public string Breadcrumb => PhoneStorage.Breadcrumb(CurrentPath, [.. Volumes]);
+    public string Breadcrumb => StorageVolumes.Breadcrumb(CurrentPath, [.. Volumes]);
 
-    public bool CanGoUp => CurrentVolume is { } v && PhoneStorage.Normalize(CurrentPath) != v.Path;
+    public bool CanGoUp => CurrentVolume is { } v && StorageVolumes.Normalize(CurrentPath) != v.Path;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
@@ -91,11 +104,7 @@ public sealed partial class LocalFolderViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(UseThisFolderCommand))]
     public partial bool Busy { get; private set; }
 
-    private void OnStorageChanged()
-    {
-        if (_context is null) Refresh();
-        else _context.Post(_ => Refresh(), null);
-    }
+    private void OnStorageChanged() => _shell.Post(Refresh);
 
     /// <summary>Back from the system settings: picks up the permission, or says it is still off.</summary>
     public void Refresh()
@@ -123,10 +132,10 @@ public sealed partial class LocalFolderViewModel : ObservableObject
         foreach (var v in _storage.Volumes()) Volumes.Add(v);
         var volumes = Volumes.ToList();
         var start = _startAt is { Length: > 0 } s ? s.StartsWith('/') ? s : _storage.RealPathOf(s) : null;
-        while (start is not null && (PhoneStorage.VolumeOf(start, volumes) is null || PhoneStorage.IsUnreachable(start, volumes) || !Directory.Exists(start)))
+        while (start is not null && (StorageVolumes.VolumeOf(start, volumes) is null || _storage.IsUnreachable(start, volumes) || !Directory.Exists(start)))
         {
             var parent = Path.GetDirectoryName(start);
-            start = parent is { Length: > 1 } && PhoneStorage.VolumeOf(parent, volumes) is not null ? parent : null;
+            start = parent is { Length: > 1 } && StorageVolumes.VolumeOf(parent, volumes) is not null ? parent : null;
         }
         if (start is not null) Navigate(start);
         else if (volumes.Count > 0) Navigate(volumes[0].Path);
@@ -136,9 +145,9 @@ public sealed partial class LocalFolderViewModel : ObservableObject
     /// <summary>Shows a directory: its subdirectories, without hidden ones and without Android/data and Android/obb.</summary>
     public void Navigate(string path)
     {
-        path = PhoneStorage.Normalize(path);
+        path = StorageVolumes.Normalize(path);
         var volumes = Volumes.ToList();
-        if (PhoneStorage.Check(path, volumes) is { } invalid)
+        if (_storage.Check(path, volumes) is { } invalid)
         {
             Error = invalid;
             return;
@@ -150,17 +159,17 @@ public sealed partial class LocalFolderViewModel : ObservableObject
                 .Select(Path.GetFileName)
                 .OfType<string>()
                 .Where(n => n.Length > 0 && !n.StartsWith('.'))
-                .Where(n => !PhoneStorage.IsUnreachable($"{path.TrimEnd('/')}/{n}", volumes))
+                .Where(n => !_storage.IsUnreachable($"{path.TrimEnd('/')}/{n}", volumes))
                 .Order(StringComparer.OrdinalIgnoreCase)];
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException)
         {
-            Error = _storage.HasAllFilesAccess ? $"Cannot open {PhoneStorage.Breadcrumb(path, volumes)}: {e.Message}" : "All files access was turned off.";
+            Error = _storage.HasAllFilesAccess ? $"Cannot open {StorageVolumes.Breadcrumb(path, volumes)}: {e.Message}" : "All files access was turned off.";
             return;
         }
         Error = null;
         CurrentPath = path;
-        CurrentVolume = PhoneStorage.VolumeOf(path, volumes);
+        CurrentVolume = StorageVolumes.VolumeOf(path, volumes);
         Entries.Clear();
         foreach (var n in names) Entries.Add(n);
         IsEmpty = names.Count == 0;
@@ -209,20 +218,12 @@ public sealed partial class LocalFolderViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanUse))]
     private async Task UseThisFolder()
     {
-        if (PhoneStorage.Check(CurrentPath, [.. Volumes]) is { } invalid)
+        if (_storage.Check(CurrentPath, [.. Volumes]) is { } invalid)
         {
             Error = invalid;
             return;
         }
-        Busy = true;
-        try
-        {
-            if (await _apply(CurrentPath)) Close();
-        }
-        finally
-        {
-            Busy = false;
-        }
+        if (await BusyFlag.Run(b => Busy = b, () => _apply(CurrentPath))) Close();
     }
 
     // ── The explanation ───────────────────────────────────────────────────────
@@ -245,9 +246,9 @@ public sealed partial class LocalFolderViewModel : ObservableObject
     [RelayCommand]
     public void Cancel() => Close();
 
-    private void Close()
-    {
-        _storage.Changed -= OnStorageChanged;
-        if (_shell.FolderDialog == this) _shell.FolderDialog = null;
-    }
+    private void Close() => _shell.Close(this);
+
+    bool IOverlay.IsDialog => true;
+
+    void IOverlay.OnClosed() => _storage.Changed -= OnStorageChanged;
 }

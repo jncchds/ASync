@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using ASync.Agent.Control;
+using ASync.App.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -15,7 +16,7 @@ public enum LogFilterLevel { Everything, Info, Warnings, Errors }
 /// the system's log. Filters: the lowest level, a folder (or the agent), text in the message. New lines are fetched every
 /// <see cref="FollowEvery"/> while the page is open and not paused.
 /// </summary>
-public sealed partial class LogViewModel : ObservableObject
+public sealed partial class LogViewModel : ObservableObject, IOverlay
 {
     public const int PageSize = 300;
     /// <summary>Lines the page holds at most while following (older ones are dropped; "Older lines" fetches them again).</summary>
@@ -111,7 +112,7 @@ public sealed partial class LogViewModel : ObservableObject
             Error = null;
             return page;
         }
-        catch (Exception e) when (e is ControlException or IOException or InvalidDataException or ObjectDisposedException)
+        catch (Exception e) when (AgentErrors.IsTransient(e))
         {
             Error = e.Message;
             return null;
@@ -209,11 +210,12 @@ public sealed partial class LogViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void Close()
+    public void Close() => _shell.Close(this);
+
+    void IOverlay.OnClosed()
     {
         _stop.Cancel();
         _searchDelay?.Cancel();
-        _shell.CloseLog();
     }
 
     partial void OnSelectedSourceChanged(string value)
@@ -246,7 +248,6 @@ public sealed partial class LogViewModel : ObservableObject
 public sealed partial class LogLineViewModel(LogLineDto line) : ObservableObject
 {
     public long Id => line.Id;
-    public LogSeverity Severity => line.Level;
     public string Source => line.Source;
     public string Message => line.Message;
     public string? Detail => line.Detail;
@@ -272,7 +273,6 @@ public sealed partial class LogLineViewModel(LogLineDto line) : ObservableObject
         _ => "error",
     };
 
-    public bool IsDebug => line.Level == LogSeverity.Debug;
     public bool IsInfo => line.Level == LogSeverity.Information;
     public bool IsWarning => line.Level == LogSeverity.Warning;
     public bool IsError => line.Level == LogSeverity.Error;

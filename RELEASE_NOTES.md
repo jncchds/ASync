@@ -50,6 +50,14 @@
   The purge list and the add-device panel follow live events instead of polling (the server now also sends
   `purge.changed` when a purge is queued and as it progresses), and the Users page takes each quota's state from the
   server (`AdminUserDto.Quota`). Fixed: a device's alert pill in a folder was red for every alert except *Overdue*.
+- refactor(app): **app code structure.** The apps open settings, the log, the folder forms and every dialog through one
+  overlay stack, and Photos, Contacts and Calendars share one selection dialog; Android and iOS share their in-app agent
+  code, and Android-only code moved into the Android head. `async-cli status` describes the agent in the app's words
+  ("Connected (live updates on)", "Offline: …", "Removed from the account: …"). Removed: the hand-over of an app
+  installed before v0.1.6 on Android (its scheduled work under the old worker names) and of an iOS store kept outside
+  the app group. Fixed: on Android the New folder form gives a document tree's permission back also when a folder from
+  the in-app picker replaces it. Fixed: the desktop app follows the agent live again (enrolling, folders attached
+  in the web UI, sync progress); the agent sent its events only to in-process listeners, not over the control channel.
 
 ## v0.1.9 — 2026-12-07
 

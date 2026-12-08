@@ -11,7 +11,7 @@ using UIKit;
 namespace ASync.App.iOS;
 
 /// <summary>
-/// The Contacts framework for the contacts backup (task 24), as thin as it can be: listings and save requests, no decisions (those are
+/// The Contacts framework for the contacts backup, as thin as it can be: listings and save requests, no decisions (those are
 /// <see cref="IosContactsSource"/> and <see cref="IosContactMapping"/> in Shared/, tested on Linux). Never fetches the note: that key
 /// needs Apple's com.apple.developer.contacts.notes entitlement (fetching it without throws). AGENTS.md "iOS contacts and calendars".
 /// </summary>
@@ -180,7 +180,7 @@ public sealed class ContactsBridge : ICNContacts
 }
 
 /// <summary>
-/// EventKit for the calendars backup (task 24), as thin as it can be: calendars, occurrences, saves, no decisions (those are
+/// EventKit for the calendars backup, as thin as it can be: calendars, occurrences, saves, no decisions (those are
 /// <see cref="IosCalendarSource"/> and <see cref="IosEventMapping"/> in Shared/). One event store for the process.
 /// </summary>
 public sealed class EventKitBridge : IEventKit
@@ -340,7 +340,7 @@ public sealed class IosCollectionAccess(FolderKind kind, Func<MediaAccess> acces
     public MediaAccess Access => Forced ?? access();
     public bool CanWrite => canWrite();
 
-    public void RequestRead()
+    public void Request()
     {
         if (!undetermined())
         {
@@ -350,7 +350,7 @@ public sealed class IosCollectionAccess(FolderKind kind, Func<MediaAccess> acces
         request(NotifyChanged);
     }
 
-    public void RequestWrite() => RequestRead();
+    public void RequestWrite() => Request();
 
     public void OpenSettings() => UIApplication.SharedApplication.InvokeOnMainThread(() =>
     {
@@ -373,10 +373,10 @@ public sealed class IosCollectionAccess(FolderKind kind, Func<MediaAccess> acces
 }
 
 /// <summary>
-/// The contacts and calendars backup's parts of the process (task 24): the sources, the permissions, and the change observers that
+/// The contacts and calendars backup's parts of the process: the sources, the permissions, and the change observers that
 /// start the Contacts or Calendars folders when the address book or the calendars change while the app runs (CNContactStoreDidChange,
 /// EKEventStoreChanged; debounced like the photos' observer: <see cref="PhotoChangeDebouncer"/>). In the background these folders run
-/// with every other folder from task 22's BGTaskScheduler tasks.
+/// with every other folder from the BGTaskScheduler tasks.
 /// </summary>
 public static class IosCollections
 {

@@ -17,7 +17,7 @@ using Uri = Android.Net.Uri;
 namespace ASync.App.Android;
 
 /// <summary>
-/// The permissions for contacts and calendars (task 20): READ_CONTACTS / READ_CALENDAR to back up, WRITE_CONTACTS / WRITE_CALENDAR asked
+/// The permissions for contacts and calendars: READ_CONTACTS / READ_CALENDAR to back up, WRITE_CONTACTS / WRITE_CALENDAR asked
 /// only when a restore needs them. Each request has its own code so <see cref="MainActivity.OnRequestPermissionsResult"/> knows whom to tell.
 /// </summary>
 public sealed class AndroidCollectionAccess : ICollectionAccess
@@ -45,7 +45,7 @@ public sealed class AndroidCollectionAccess : ICollectionAccess
     public MediaAccess Access => Granted(_read) ? MediaAccess.Full : MediaAccess.None;
     public bool CanWrite => Granted(_write);
 
-    public void RequestRead() => Ask([_read], ReadCode);
+    public void Request() => Ask([_read], ReadCode);
     public void RequestWrite() => Ask([_read, _write], WriteCode);
 
     private static void Ask(string[] permissions, int code)
@@ -627,7 +627,7 @@ public sealed class AndroidCalendarSource(Context context) : ICalendarSource
 }
 
 /// <summary>
-/// Changed contacts or events start a backup (task 20), like the photos' <see cref="MediaTriggerWorker"/>: a one-time WorkManager job with
+/// Changed contacts or events start a backup, like the photos' <see cref="MediaTriggerWorker"/>: a one-time WorkManager job with
 /// a content-URI trigger on the provider (ContactsContract's or CalendarContract's root, descendants included), a 10-second update delay so
 /// an edit (or a sync bringing many) is one run, at most 2 minutes, and the network. It runs every unpaused folder of its kind as an
 /// automatic run (their run conditions apply), then schedules the next trigger (a content trigger fires once). Note: a backup only reads,

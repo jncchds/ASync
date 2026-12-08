@@ -35,6 +35,7 @@ internal sealed class FakeControlHandler : IControlHandler
         Calls.Add($"sync {folderId?.ToString() ?? "all"} {allowMassDelete}");
         if (HoldSync is { } hold) await hold.Task.WaitAsync(ct);
         if (folderId == 404) throw new ControlException("Folder 404 is not assigned to this device.");
+        if (folderId == 403) throw new ControlException("Adding folders from this device is turned off.", refused: true);
         return [new FolderRunDto(folderId ?? 7, "Docs", folderId != 13, folderId == 13 ? "it broke" : "2 uploaded", false, DateTimeOffset.UtcNow)];
     }
 
@@ -181,8 +182,11 @@ public class ControlChannelTests : IAsyncLifetime
     [Fact]
     public async Task Errors_ComeBackAsMessages_AndTheConnectionStaysUsable()
     {
-        var refused = await Assert.ThrowsAsync<ControlException>(() => _client.SyncAsync(404));
-        Assert.Contains("not assigned", refused.Message);
+        var notAssigned = await Assert.ThrowsAsync<ControlException>(() => _client.SyncAsync(404));
+        Assert.Contains("not assigned", notAssigned.Message);
+        Assert.False(notAssigned.Refused);
+        var refused = await Assert.ThrowsAsync<ControlException>(() => _client.SyncAsync(403));
+        Assert.True(refused.Refused); // the server's 403, typed for the app
         var failed = await Assert.ThrowsAsync<ControlException>(() => _client.UnlockAsync(7, "wrong"));
         Assert.Equal("Wrong passphrase.", failed.Message);
         var missing = await Assert.ThrowsAsync<ControlException>(() => _client.SendAsync(new ControlRequest { Op = ControlProtocol.Ops.Pause }));

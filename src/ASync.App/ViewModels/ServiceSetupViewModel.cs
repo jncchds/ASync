@@ -54,20 +54,15 @@ public sealed partial class ServiceSetupViewModel(ShellViewModel shell, IAgentSe
 
     private async Task DoAsync(Func<CancellationToken, Task<string>> action)
     {
-        IsBusy = true;
         Error = null;
         try
         {
-            shell.ShowMessage(await action(CancellationToken.None));
+            shell.ShowMessage(await BusyFlag.Run(b => IsBusy = b, () => action(CancellationToken.None)));
             shell.Retry();
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             Error = e.Message;
-        }
-        finally
-        {
-            IsBusy = false;
         }
     }
 }

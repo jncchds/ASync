@@ -6,7 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace ASync.App.ViewModels;
 
 /// <summary>Start at login, theme, notifications, the web UI, versions, and signing this device out.</summary>
-public sealed partial class SettingsViewModel : ObservableObject
+public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
 
@@ -86,7 +86,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     // ── Browsing this device's folders from the web UI ────────────────────────
 
-    /// <summary>The agent offers browsing (an older agent reports nothing, and the setting is hidden).</summary>
+    /// <summary>The browsing setting shows once the device is enrolled.</summary>
     [ObservableProperty] public partial bool SupportsBrowsing { get; private set; }
 
     [ObservableProperty] public partial bool AllowBrowsing { get; set; }
@@ -103,7 +103,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _updatingBrowsing = true;
         try
         {
-            SupportsBrowsing = browsing is not null && _enrolled;
+            SupportsBrowsing = _enrolled;
             AllowBrowsing = browsing?.Allowed == true;
             BrowsingLocked = browsing?.Locked == true;
             var where = _shell.OffersWebUi ? "the web UI" : "the web UI on your computer";
@@ -130,14 +130,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private async Task SetBrowsingAsync(bool value)
     {
-        if (!await _shell.RunAsync(async (s, ct) => await s.SetBrowsingAsync(value, ct)))
-        {
-            Error = _shell.Message;
-            _updatingBrowsing = true;
-            AllowBrowsing = !value;
-            _updatingBrowsing = false;
-        }
-        else Error = null;
+        Error = await _shell.TryAsync(async (s, ct) => await s.SetBrowsingAsync(value, ct));
+        if (Error is null) return;
+        _updatingBrowsing = true;
+        AllowBrowsing = !value;
+        _updatingBrowsing = false;
     }
 
     public void Update(AgentStatusDto status)
@@ -196,14 +193,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     private async Task ConfirmSignOut()
     {
         ConfirmingSignOut = false;
-        var ok = await _shell.RunAsync((s, ct) => s.ForgetAsync(ct)!);
-        if (ok) _shell.CloseSettings();
-        else if (_shell.MessageIsError) Error = _shell.Message;
+        Error = await _shell.TryAsync((s, ct) => s.ForgetAsync(ct)!);
+        if (Error is null) _shell.Close(this);
     }
 
     [RelayCommand]
     private Task OpenWebUi() => _shell.OpenWebUiCommand.ExecuteAsync(null);
 
     [RelayCommand]
-    private void Close() => _shell.CloseSettings();
+    private void Close() => _shell.Close(this);
 }

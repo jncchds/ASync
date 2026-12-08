@@ -70,13 +70,13 @@ public sealed record AgentOptions
     /// </summary>
     public bool BrowsingForcedOff { get; init; }
 
-    /// <summary>The device's photo library for Photos folders (task 19: Android's MediaStore); null: none (computers, the CLI).</summary>
+    /// <summary>The device's photo library for Photos folders (Android's MediaStore); null: none (computers, the CLI).</summary>
     public ASync.Client.Core.Media.IMediaLibrary? Media { get; init; }
 
     /// <summary>Which library the sidecars name ("android-mediastore").</summary>
     public string MediaSource { get; init; } = "";
 
-    /// <summary>The device's contacts and calendars for Contacts and Calendars folders (task 20: Android's providers); null: none.</summary>
+    /// <summary>The device's contacts and calendars for Contacts and Calendars folders (Android's providers); null: none.</summary>
     public ASync.Client.Core.Collections.IContactsSource? Contacts { get; init; }
     public ASync.Client.Core.Collections.ICalendarSource? Calendars { get; init; }
 
@@ -253,7 +253,8 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         _lock = AgentLock.TryAcquire(_store.Root) ?? throw new AgentAlreadyRunningException(_store.Root);
         if (!_options.ControlChannel) return;
         var endpoint = ControlEndpoint.ForConfigDirectory(_store.Root);
-        var server = new ControlServer(endpoint, this, _options.SystemService, m => _logger.LogDebug("{Message}", m));
+        // The runtime's own hub: socket subscribers get the same events as in-process ones.
+        var server = new ControlServer(endpoint, this, _options.SystemService, m => _logger.LogDebug("{Message}", m), _events);
         try
         {
             server.Start();
@@ -818,19 +819,13 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return recovery;
     }
 
-    // ── Adding folders from the device (task 18) ──────────────────────────────
+    // ── Adding folders from the device ──────────────────────────────
 
     /// <summary>The server's refusal as it is (403 "turned off", overlapping roots, a changed folder…), an unreachable server, an older server.</summary>
     private static async Task<T> AskServerAsync<T>(Func<Task<T>> call)
     {
         try { return await call(); }
-        // An older server has no such route: a bare 404/405 (ours always say why).
-        catch (ApiException e) when (e.Status is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed
-                                     && e.Message.StartsWith("The server answered", StringComparison.Ordinal))
-        {
-            throw new ControlException("The server cannot add folders from devices yet: update it.");
-        }
-        catch (ApiException e) { throw new ControlException(e.Message); }
+        catch (ApiException e) { throw new ControlException(e.Message, refused: e.Status == System.Net.HttpStatusCode.Forbidden); }
         catch (HttpRequestException e) { throw new ControlException($"Cannot reach the server, so nothing was changed: {e.Message}"); }
     }
 
@@ -891,7 +886,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return new FolderAddedDto(joined.FolderId, message);
     }
 
-    // ── Photos (task 19) ──────────────────────────────────────────────────────
+    // ── Photos ──────────────────────────────────────────────────────
 
     private const string NoPhotoLibrary = "This device has no photo library ASync can back up: Photos folders are for phones.";
 
@@ -1021,7 +1016,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return $"Restoring snapshot {shortId} of \"{folder.Name}\" into the photo library…";
     }
 
-    // ── Contacts and calendars (task 20) ─────────────────────────────────────────
+    // ── Contacts and calendars ─────────────────────────────────────────
 
     private object? Source(FolderKind kind) => kind == FolderKind.Contacts ? _options.Contacts : kind == FolderKind.Calendars ? _options.Calendars : null;
 

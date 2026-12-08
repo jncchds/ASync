@@ -135,24 +135,14 @@ Define("folders", "List the folders assigned to this device.", async (ctx, _, ct
     return 0;
 });
 
-void PrintFolders(List<DeviceFolderDto> folders, CliContext ctx)
+void PrintFolders(List<DeviceFolderDto> folders, CliContext ctx) => FolderList.Print([.. folders.Select(f =>
 {
-    if (folders.Count == 0)
-    {
-        Console.WriteLine("No folders yet: assign some to this device in the web UI.");
-        return;
-    }
-    Console.WriteLine();
-    foreach (var f in folders)
-    {
-        var mode = f.Mode == SyncMode.Mirror ? $"Mirror {f.Direction}" : f.Mode.ToString();
-        var notes = new List<string>();
-        if (f.Paused) notes.Add("paused");
-        if (f.Encryption == FolderEncryption.EndToEnd)
-            notes.Add(!f.RepositoryReady ? "E2E: not set up" : ctx.Store.LoadRepositoryKeys(f.FolderId) is null ? "E2E: locked here" : "E2E");
-        Console.WriteLine($"  [{f.FolderId}] {f.Name,-24} {mode,-16} every {f.IntervalMinutes} min  {f.LocalPath}{(notes.Count > 0 ? $"  ({string.Join(", ", notes)})" : "")}");
-    }
-}
+    var notes = new List<string>();
+    if (f.Paused) notes.Add("paused");
+    if (f.Encryption == FolderEncryption.EndToEnd)
+        notes.Add(!f.RepositoryReady ? "E2E: not set up" : ctx.Store.LoadRepositoryKeys(f.FolderId) is null ? "E2E: locked here" : "E2E");
+    return new FolderLine(f.FolderId, f.Name, f.Mode, f.Direction, f.IntervalMinutes, f.LocalPath, notes);
+})], Console.Out);
 
 // ── sync / run ────────────────────────────────────────────────────────────────
 Define("sync", "Sync (or back up) folders once, now (through the running agent, if there is one).", async (ctx, p, ct) =>

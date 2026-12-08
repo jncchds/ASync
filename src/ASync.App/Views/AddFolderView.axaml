@@ -43,14 +43,16 @@
 
         <StackPanel Spacing="4">
           <TextBlock Classes="label" Text="How it syncs" />
-          <WrapPanel ItemSpacing="16" LineSpacing="4">
-            <RadioButton GroupName="mode" Name="ModeTwoWay" Content="Two-way" IsChecked="{Binding IsTwoWay}" />
-            <RadioButton GroupName="mode" Name="ModeMirror" Content="Mirror" IsChecked="{Binding IsMirror}" />
-            <RadioButton GroupName="mode" Name="ModeBackup" Content="Backup" IsChecked="{Binding IsBackup}" />
-            <RadioButton GroupName="mode" Name="ModePhotos" Content="Photos &amp; videos" IsChecked="{Binding IsPhotosMode}" IsVisible="{Binding OffersPhotos}" />
-            <RadioButton GroupName="mode" Name="ModeContacts" Content="Contacts" IsChecked="{Binding IsContactsMode}" IsVisible="{Binding OffersContacts}" />
-            <RadioButton GroupName="mode" Name="ModeCalendars" Content="Calendars" IsChecked="{Binding IsCalendarsMode}" IsVisible="{Binding OffersCalendars}" />
-          </WrapPanel>
+          <ItemsControl Name="Types" ItemsSource="{Binding Types}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="16" LineSpacing="4" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:FolderTypeChoice">
+                <RadioButton GroupName="mode" Content="{Binding Label}" IsChecked="{Binding IsChecked}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <TextBlock Classes="muted small" Text="{Binding ModeHint}" TextWrapping="Wrap" />
         </StackPanel>
 
@@ -91,7 +93,7 @@
           <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Folders never share a directory, nor one inside another. It cannot change later." />
         </StackPanel>
 
-        <StackPanel Spacing="4" IsVisible="{Binding IsPhotosKind}">
+        <StackPanel Spacing="4" IsVisible="{Binding ForPhotos}">
           <TextBlock Classes="label" Text="Where photos go" />
           <TextBox Name="PathTemplate" Text="{Binding PathTemplate}" Classes="mono" />
           <TextBlock Classes="muted small" TextWrapping="Wrap"

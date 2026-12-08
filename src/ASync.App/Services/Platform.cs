@@ -33,12 +33,12 @@ public interface IPlatformServices
     /// <summary>A system notification (best effort: no error when the system has no notification service).</summary>
     void Notify(string title, string message);
 
-    void ApplyTheme(ThemeChoice theme);
+    void ApplyTheme(ThemeChoice theme) => App.ApplyTheme(theme);
 
-    /// <summary>Whether <see cref="IsStartAtLoginEnabled"/>/<see cref="SetStartAtLogin"/> work here.</summary>
-    bool SupportsStartAtLogin { get; }
-    bool IsStartAtLoginEnabled();
-    void SetStartAtLogin(bool enabled);
+    /// <summary>Whether <see cref="IsStartAtLoginEnabled"/>/<see cref="SetStartAtLogin"/> work here (not on phones).</summary>
+    bool SupportsStartAtLogin => false;
+    bool IsStartAtLoginEnabled() => false;
+    void SetStartAtLogin(bool enabled) { }
 
     /// <summary>Whether <see cref="ScanQrCodeAsync"/> works here (a camera: phones).</summary>
     bool CanScanQrCode => false;
@@ -69,10 +69,10 @@ public interface IPlatformServices
     /// <summary>Real paths on a phone's shared storage ("All files access"); null on desktops.</summary>
     IStorageAccess? Storage => null;
 
-    /// <summary>The permission to read the photo library (phones: Photos folders, task 19); null where there is none.</summary>
+    /// <summary>The permission to read the photo library (phones: Photos folders); null where there is none.</summary>
     IPhotoAccess? Photos => null;
 
-    /// <summary>The permissions for contacts and calendars (phones: Contacts and Calendars folders, task 20); null where there are none.</summary>
+    /// <summary>The permissions for contacts and calendars (phones: Contacts and Calendars folders); null where there are none.</summary>
     ICollectionAccess? Contacts => null;
     ICollectionAccess? Calendars => null;
 
@@ -132,7 +132,7 @@ public interface IBackgroundServices
     event Action? Changed;
 
     /// <summary>The words of the background card and the dashboard prompt on this platform.</summary>
-    BackgroundTexts Texts => BackgroundTexts.Android;
+    BackgroundTexts Texts { get; }
 
     /// <summary>Why background work is held back now, when the platform says more than <see cref="BackgroundTexts.Restricted"/>.</summary>
     string? RestrictionText => null;
@@ -150,27 +150,7 @@ public interface IBackgroundServices
 /// </summary>
 public sealed record BackgroundTexts(
     string AllowanceLabel, string Unrestricted, string Restricted, string PromptTitle, string PromptExplanation, string AllowLabel,
-    string SettingsLabel, string PushLabel, string PushExplanation, string ReminderNote)
-{
-    public static readonly BackgroundTexts Android = new(
-        AllowanceLabel: "Battery",
-        Unrestricted: "ASync may run in the background without battery restrictions.",
-        Restricted: "Battery optimisation is on for ASync: Android may delay or skip its background syncs, most of all when the phone is idle.",
-        PromptTitle: "Let ASync sync in the background",
-        PromptExplanation:
-            "Folders sync in the background on their schedule, also with the app closed. Android's battery optimisation can hold that " +
-            "work back for hours. Allowing ASync to run in the background lets it sync on time; transfers still wait for the " +
-            "conditions you set (Wi-Fi, charging).",
-        AllowLabel: "Allow background sync",
-        SettingsLabel: "Battery settings",
-        PushLabel: "Wake-ups (UnifiedPush)",
-        PushExplanation:
-            "With a UnifiedPush distributor such as ntfy installed, the server can wake this phone when another device changes a " +
-            "folder, when it has not synced for too long, or when you browse its folders from the web. Nothing else goes through it: " +
-            "the message only says \"wake up\". " +
-            "Without one, folders still sync on their schedule.",
-        ReminderNote: "A notification from the phone itself, moved on after every successful run: it needs neither the server nor push.");
-}
+    string SettingsLabel, string PushLabel, string PushExplanation, string ReminderNote);
 
 /// <summary>The app's own preferences (not the agent's: those live on the server).</summary>
 public sealed record AppSettings

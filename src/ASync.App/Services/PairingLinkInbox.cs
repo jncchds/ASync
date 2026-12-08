@@ -1,13 +1,12 @@
 using System.ComponentModel;
 using ASync.App.ViewModels;
 
-namespace ASync.App.iOS;
+namespace ASync.App.Services;
 
 /// <summary>
-/// The <c>async://pair?s=…&amp;c=…</c> links iOS hands the app (opened from another app, the Camera app's QR reader, or the
-/// link that launched it): kept until the shell shows the enrollment form (a cold start first connects to the agent), then
+/// The <c>async://pair?s=…&amp;c=…</c> links the system hands the app (opened from another app, a QR reader, or the link
+/// that launched it): kept until the shell shows the enrollment form (a cold start first connects to the agent), then
 /// put into it; a link arriving when the device is enrolled already is dropped (of no use then). Other URLs are ignored.
-/// Plain C#, linked into ASync.App.Tests.
 /// </summary>
 public sealed class PairingLinkInbox
 {

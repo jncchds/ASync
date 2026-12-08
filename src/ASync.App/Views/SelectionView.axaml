@@ -1,9 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ASync.App.ViewModels"
-             x:Class="ASync.App.Views.CollectionsView"
-             x:DataType="vm:CollectionsViewModel">
-  <Border Classes="card" Name="CollectionsCard" BoxShadow="0 8 32 0 #40000000" Padding="14">
+             x:Class="ASync.App.Views.SelectionView"
+             x:DataType="vm:SelectionViewModel"
+             VerticalAlignment="Center" MaxWidth="560" Margin="12,24">
+  <Border Classes="card" Name="SelectionCard" BoxShadow="0 8 32 0 #40000000" Padding="14">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="12">
         <TextBlock Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" />
@@ -12,8 +13,9 @@
         <StackPanel Name="Permission" Spacing="10" IsVisible="{Binding NeedsPermission}">
           <TextBlock FontWeight="SemiBold" Text="{Binding PermissionQuestion}" TextWrapping="Wrap" />
           <TextBlock Name="Explanation" Text="{Binding Explanation}" TextWrapping="Wrap" />
-          <TextBlock Name="PlatformNote" Classes="muted small" Text="{Binding PlatformNote}" TextWrapping="Wrap" IsVisible="{Binding HasPlatformNote}" />
-          <Button Name="AllowCollections" Content="{Binding AllowText}" Command="{Binding AllowCommand}"
+          <TextBlock Name="PermissionNote" Classes="muted small" Text="{Binding PermissionNote}" TextWrapping="Wrap"
+                     IsVisible="{Binding PermissionNote, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <Button Name="Allow" Content="{Binding AllowText}" Command="{Binding AllowCommand}"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
           <Button Classes="secondary" Content="Open the app's settings" Command="{Binding OpenSettingsCommand}"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
@@ -22,6 +24,22 @@
         <!-- With it: what is backed up. -->
         <StackPanel Name="Choose" Spacing="10" IsVisible="{Binding CanChoose}">
           <TextBlock Classes="muted small" Name="AccessText" Text="{Binding AccessText}" TextWrapping="Wrap" />
+          <Border Classes="notice" Name="PartialNotice" IsVisible="{Binding IsPartial}">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="small" Text="{Binding PartialText}" TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="8" LineSpacing="8">
+                <Button Classes="small" Name="ChooseMorePhotos" Content="Choose photos…" Command="{Binding ChooseMoreCommand}"
+                        IsVisible="{Binding CanChooseMore}" />
+                <Button Classes="small" Name="AllowAllPhotos" Content="{Binding AllowAllLabel}" Command="{Binding OpenSettingsCommand}" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <Border Classes="notice" IsVisible="{Binding NoLocation}">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="small" TextWrapping="Wrap" Text="{Binding NoLocationText}" />
+              <Button Classes="small secondary" Content="Allow the location" Command="{Binding AllowCommand}" HorizontalAlignment="Left" />
+            </StackPanel>
+          </Border>
 
           <RadioButton Name="BackUpAll" GroupName="what" Content="{Binding AllText}" IsChecked="{Binding BackUpAll}" />
           <RadioButton Name="ChooseSome" GroupName="what" Content="{Binding SomeText}" IsChecked="{Binding ChooseSome}" />
@@ -29,12 +47,12 @@
           <StackPanel Spacing="6" IsVisible="{Binding ChooseSome}">
             <TextBlock Classes="muted small" Text="{Binding ListText}" TextWrapping="Wrap"
                        IsVisible="{Binding ListText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            <TextBlock Classes="muted small" Text="Reading the list…" IsVisible="{Binding Loading}" />
+            <TextBlock Classes="muted small" Text="{Binding LoadingText}" IsVisible="{Binding Loading}" />
             <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="8" MaxHeight="320">
               <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl Name="ChoiceList" ItemsSource="{Binding Choices}">
                   <ItemsControl.ItemTemplate>
-                    <DataTemplate DataType="vm:CollectionChoice">
+                    <DataTemplate DataType="vm:SelectionChoice">
                       <CheckBox IsChecked="{Binding IsChecked}" Margin="8,4">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                           <Ellipse Width="10" Height="10" Fill="{Binding Color}" IsVisible="{Binding HasColor}" VerticalAlignment="Center" />
@@ -49,6 +67,17 @@
                 </ItemsControl>
               </ScrollViewer>
             </Border>
+          </StackPanel>
+
+          <StackPanel Spacing="10" IsVisible="{Binding IsPhotos}">
+            <CheckBox Name="IncludeVideos" Content="Videos too" IsChecked="{Binding IncludeVideos}" />
+            <CheckBox Name="IncludeScreenshots" Content="Screenshots too" IsChecked="{Binding IncludeScreenshots}" />
+            <StackPanel Name="CloudDownloads" Spacing="2" IsVisible="{Binding OffersCloudDownloads}">
+              <CheckBox Name="CloudDownloadsSwitch" IsChecked="{Binding CloudDownloads}">
+                <TextBlock Text="{Binding CloudLabel}" TextWrapping="Wrap" />
+              </CheckBox>
+              <TextBlock Classes="muted small" Text="{Binding CloudHint}" TextWrapping="Wrap" Margin="28,0,0,0" />
+            </StackPanel>
           </StackPanel>
 
           <StackPanel Spacing="4" IsVisible="{Binding IsCalendars}">
@@ -66,8 +95,8 @@
         </Border>
 
         <WrapPanel ItemSpacing="8" LineSpacing="8">
-          <Button Name="SaveCollections" Content="Save" Command="{Binding SaveCommand}" IsVisible="{Binding CanChoose}" />
-          <Button Classes="secondary" Name="CloseCollections" Content="Cancel" Command="{Binding CloseCommand}" />
+          <Button Name="SaveSelection" Content="Save" Command="{Binding SaveCommand}" IsVisible="{Binding CanChoose}" />
+          <Button Classes="secondary" Name="CloseSelection" Content="Cancel" Command="{Binding CloseCommand}" />
         </WrapPanel>
       </StackPanel>
     </ScrollViewer>

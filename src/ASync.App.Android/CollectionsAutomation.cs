@@ -10,7 +10,7 @@ using Uri = Android.Net.Uri;
 namespace ASync.App.Android;
 
 /// <summary>
-/// Tests only (<c>scripts/smoke-android-collections.sh</c>, through <see cref="Automation"/>): contacts and calendars (task 20).
+/// Tests only (<c>scripts/smoke-android-collections.sh</c>, through <see cref="Automation"/>): contacts and calendars.
 /// UI: <c>pim-dialog &lt;folder&gt;</c>, <c>pim-state</c>, <c>pim-allow</c>, <c>pim-choose all|&lt;name&gt;,…</c>, <c>pim-save</c>,
 /// <c>pim-restore-choose &lt;folder&gt;</c>, <c>pim-restore-confirm &lt;folder&gt; [target]</c>, <c>pim-restore-cancel &lt;folder&gt;</c>. Without the UI: <c>bg-pim contacts|calendars</c> (the
 /// list, the folders and the restore), <c>bg-pim-set &lt;folder&gt; all|&lt;id&gt;,… [days|all]</c>, <c>bg-pim-restore &lt;folder&gt; &lt;snapshot|-&gt;
@@ -26,7 +26,7 @@ internal static class CollectionsAutomation
 
     // ── UI ────────────────────────────────────────────────────────────────────
 
-    public static string State(ShellViewModel shell) => shell.CollectionsDialog is not { } d ? "closed" : JsonSerializer.Serialize(new
+    public static string State(ShellViewModel shell) => shell.Open<SelectionViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
     {
         kind = d.Kind.ToString(), access = d.Access.ToString(), d.NeedsPermission, d.BackUpAll, past = d.SelectedPast.Days, d.ListText, d.Error,
         choices = d.Choices.Select(c => new { c.Id, c.Name, c.Details, c.IsChecked }),
@@ -34,7 +34,7 @@ internal static class CollectionsAutomation
 
     public static async Task<string?> RunAsync(ShellViewModel shell, Func<string, FolderViewModel> folder, string op, string arg)
     {
-        CollectionsViewModel Dialog() => shell.CollectionsDialog ?? throw new InvalidOperationException("The Contacts / Calendars screen is not open.");
+        SelectionViewModel Dialog() => shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Contacts / Calendars screen is not open.");
         switch (op)
         {
             case "pim-dialog":
@@ -59,7 +59,7 @@ internal static class CollectionsAutomation
             }
             case "pim-save":
                 await Dialog().SaveCommand.ExecuteAsync(null);
-                return shell.CollectionsDialog is null ? "saved" : State(shell);
+                return shell.Open<SelectionViewModel>() is null ? "saved" : State(shell);
             case "pim-restore-choose":
             {
                 var card = folder(arg);

@@ -209,7 +209,7 @@ public class InProcessAgentTests
 
             loggers.CreateLogger("agent").LogInformation("\"{Name}\": {Step}", "Camera", "Backing up…");
             await shell.OpenLogCommand.ExecuteAsync(null);
-            var log = shell.LogPage!;
+            var log = shell.Open<LogViewModel>()!;
             Assert.Null(log.Error);
             var line = Assert.Single(log.Lines, l => l.Source == "Camera");
             Assert.Equal("Backing up…", line.Message);
@@ -273,16 +273,16 @@ public class InProcessAgentTests
         await using var f = await new ShellFixture().StartAndWait(Statuses.Connected(folder));
         await ShellFixture.Until(() => f.Shell.Dashboard.Folders.Count == 1);
         f.Shell.Dashboard.Folders[0].UnlockCommand.Execute(null);
-        f.Shell.Dialog!.Secret = "half-typed";
+        f.Shell.Open<UnlockViewModel>()!.Secret = "half-typed";
         f.Shell.OpenSettingsCommand.Execute(null);
         f.Shell.ShowMessage("Synced.");
 
-        var dialog = f.Shell.Dialog;
+        var dialog = f.Shell.Open<UnlockViewModel>()!;
         Assert.True(f.Shell.GoBack());
-        Assert.Null(f.Shell.Dialog);
+        Assert.Null(f.Shell.Open<UnlockViewModel>());
         Assert.Equal("", dialog.Secret); // cleared, as Cancel does
         Assert.True(f.Shell.GoBack());
-        Assert.Null(f.Shell.SettingsPage);
+        Assert.Null(f.Shell.Open<SettingsViewModel>());
         Assert.True(f.Shell.GoBack());
         Assert.Null(f.Shell.Message);
         Assert.False(f.Shell.GoBack());
