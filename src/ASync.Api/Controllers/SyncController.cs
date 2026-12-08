@@ -194,6 +194,18 @@ public class SyncController(IFolderRepository folders, IDeviceRepository devices
         return result.ToActionResult(_ => NoContent());
     }
 
+    /// <summary>
+    /// The end-to-end folder's conversion this device runs (<c>async-cli convert</c>): its progress, an error, or its end, which
+    /// changes the folder's layout and encryption.
+    /// </summary>
+    [HttpPut("{id:int}/conversion")]
+    public async Task<IActionResult> ReportConversion(int id, [FromBody] FolderConversionDto report, [FromServices] ConversionService conversions)
+    {
+        if (await MembershipAsync(id) is null) return NotFound();
+        var folder = await folders.GetAsync(id);
+        return (await conversions.ReportAsync(folder!, report)).ToActionResult(_ => NoContent());
+    }
+
     /// <summary>A device created this end-to-end folder's repository.</summary>
     [HttpPost("{id:int}/repository-ready")]
     public async Task<IActionResult> RepositoryReady(int id)

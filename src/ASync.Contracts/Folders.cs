@@ -29,7 +29,37 @@ public record FolderDto(
     MaintenanceStatusDto? LastPrune = null, MaintenanceStatusDto? LastCheck = null,
     DateTime? RecoveryKeyCreatedAt = null, string? RecoveryKey = null, FolderUsageDto? Usage = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
-    int FullRescanHours = ChangeDelayDefaults.FullRescanHours, FolderLayout Layout = FolderLayout.Repository, string? PathTemplate = null);
+    int FullRescanHours = ChangeDelayDefaults.FullRescanHours, FolderLayout Layout = FolderLayout.Repository, string? PathTemplate = null,
+    FolderConversionDto? Conversion = null);
+
+/// <summary>What a conversion job changes (<c>docs/design/open-layout.md</c>, section 9).</summary>
+public enum ConversionKind
+{
+    /// <summary>A repository-layout folder to the open layout (and, if asked, from encrypted to none).</summary>
+    OpenLayout,
+    /// <summary>An open-layout folder from encrypted to none, or the reverse, in place.</summary>
+    Encryption,
+}
+
+/// <summary>
+/// A folder's running or last conversion job. <paramref name="Encryption"/>: what the folder has afterwards.
+/// <paramref name="RunBy"/>: <c>server</c>, or <c>device</c> for end-to-end folders (<c>async-cli convert</c> on one of them).
+/// While it runs, the folder's devices pause it.
+/// </summary>
+public record FolderConversionDto(ConversionKind Kind, FolderEncryption Encryption, string? Snapshot, string RunBy, bool Running,
+    string Step, long Done, long Total, string? Error, DateTime Started, DateTime? Finished)
+{
+    public const string Server = "server";
+    public const string Device = "device";
+}
+
+/// <summary>
+/// Convert a folder: a repository-layout one to the open layout, or an open-layout one to another encryption. A folder
+/// that gets the server's key answers with its new recovery key, shown once.
+/// </summary>
+public record ConvertFolderRequest(FolderEncryption Encryption, string? Snapshot = null);
+
+public record ConvertFolderResultDto(FolderConversionDto Conversion, string? RecoveryKey);
 
 /// <summary>
 /// The wait after local changes (TwoWay and Mirror Upload folders): a run starts once no file changed for the quiet
@@ -137,7 +167,7 @@ public record DeviceFolderDto(
     MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
     int FullRescanHours = ChangeDelayDefaults.FullRescanHours, string[]? DeviceExcludes = null, FolderLayout Layout = FolderLayout.Repository,
-    string? PathTemplate = null)
+    string? PathTemplate = null, FolderConversionDto? Conversion = null)
 {
     /// <summary>Every pattern the device applies to this folder: the folder's, then its own.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

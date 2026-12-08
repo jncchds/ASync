@@ -29,12 +29,17 @@ public static class FolderMapper
         f.LastCheckAt is { } checkedAt ? new MaintenanceStatusDto(checkedAt, f.LastCheckOk == true, f.LastCheckMessage, f.LastCheckBy) : null,
         f.RecoveryKeyCreatedAt,
         ChangeDelaySeconds: f.ChangeDelaySeconds, ChangeMaxDelaySeconds: f.ChangeMaxDelaySeconds, FullRescanHours: f.FullRescanHours, Layout: f.Layout,
-        PathTemplate: f.PathTemplate);
+        PathTemplate: f.PathTemplate, Conversion: Conversion(f));
 
     public static DeviceFolderDto ToDeviceDto(Folder f, FolderDevice m) => new(
         f.Id, f.Name, f.Mode, f.Encryption, f.Kind, f.IntervalMinutes, f.Excludes, Retention(f), f.VersionsKeepDays, f.TrashKeepDays,
-        f.Revision, f.RepositoryReady, m.LocalPath, m.Direction, m.Paused, Conditions(m), Media(f.Kind, m), Collections(f.Kind, m),
-        f.ChangeDelaySeconds, f.ChangeMaxDelaySeconds, f.FullRescanHours, m.Excludes, f.Layout, f.PathTemplate);
+        f.Revision, f.RepositoryReady, m.LocalPath, m.Direction, m.Paused || Conversion(f) is { Running: true }, // devices pause during a conversion
+        Conditions(m), Media(f.Kind, m), Collections(f.Kind, m),
+        f.ChangeDelaySeconds, f.ChangeMaxDelaySeconds, f.FullRescanHours, m.Excludes, f.Layout, f.PathTemplate, Conversion(f));
+
+    /// <summary>The folder's running or last conversion job, or null.</summary>
+    public static FolderConversionDto? Conversion(Folder f) =>
+        f.ConversionJson is { } json ? JsonSerializer.Deserialize<FolderConversionDto>(json, JsonSerializerOptions.Web) : null;
 
     public static RunConditionsDto Conditions(FolderDevice m) => new(m.UnmeteredOnly, m.ChargingOnly, m.BatteryNotLow);
 

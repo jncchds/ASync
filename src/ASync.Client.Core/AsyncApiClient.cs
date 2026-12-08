@@ -249,6 +249,10 @@ public sealed class AsyncApiClient : IDisposable
     public Task MarkRepositoryReadyAsync(int folderId, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, $"api/sync/folders/{folderId}/repository-ready", null, ct);
 
+    /// <summary>The progress, error or end of the conversion this device runs (end-to-end folders).</summary>
+    public Task ReportConversionAsync(int folderId, FolderConversionDto report, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Put, $"api/sync/folders/{folderId}/conversion", report, ct);
+
     /// <summary>Which prune or check the server wants this device to run now (end-to-end folders).</summary>
     /// <param name="manual">Claim this job for a run by hand (due or not); the report releases it.</param>
     public Task<MaintenanceClaimDto> ClaimMaintenanceAsync(int folderId, CancellationToken ct = default, MaintenanceKind? manual = null) =>

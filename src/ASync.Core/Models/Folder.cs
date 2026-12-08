@@ -18,6 +18,8 @@ public class Folder : IUserOwned
     public FolderLayout Layout { get; set; } = FolderLayout.Open;
     /// <summary>Photos folders of the open layout: where each photo goes in the tree (<c>{yyyy}/{MM}/{name}</c> when null).</summary>
     public string? PathTemplate { get; set; }
+    /// <summary>JSON of the running or last conversion job (<c>FolderConversionDto</c>); null when there was none.</summary>
+    public string? ConversionJson { get; set; }
     public int StorageBackendId { get; set; }
     public string RootPath { get; set; } = "";
     public int IntervalMinutes { get; set; }

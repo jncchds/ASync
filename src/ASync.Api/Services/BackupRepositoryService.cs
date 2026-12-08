@@ -75,19 +75,6 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
             if (folder.Mode == SyncMode.Backup && await Repo.ExistsAsync(backend, ct)) folder.Layout = FolderLayout.Repository;
             return await CreateOrAdoptAsync(folder, adoptWith, ct);
         }
-        if (folder.Layout == FolderLayout.Repository)
-        {
-            // Photos, contacts and calendars (until their open layout): an unencrypted repository, opened without a secret.
-            if (await Repo.ExistsAsync(backend, ct))
-            {
-                try { await Repo.OpenWithSecretAsync(backend, "", ct); }
-                catch (WrongKeyException) { throw new RepositorySetupException("That directory holds an encrypted backup repository. Choose another directory."); }
-                return (null, null, null);
-            }
-            var keys = RepositoryKeys.Generate();
-            await Repo.InitAsync(backend, keys, [KeyFile.ForOpen(keys)], ct: ct);
-            return (null, null, null);
-        }
         if (await Repo.ExistsAsync(backend, ct))
             throw new RepositorySetupException("That directory holds a backup repository of an older ASync. Choose another directory, or create the " +
                                                "folder with standard encryption and its recovery key to keep using it.");

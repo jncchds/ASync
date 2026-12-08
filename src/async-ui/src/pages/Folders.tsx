@@ -4,6 +4,7 @@ import {
   detachFolderDevice, getAlertIncidents, getDevices, getFolders, getStorageBackends, syncFolderDeviceNow,
   type AlertIncident, type Device, type Folder, type FolderDevice, type FolderUsage,
 } from '../api'
+import ConvertFolderDialog from '../components/ConvertFolderDialog'
 import DeleteFolderDialog from '../components/DeleteFolderDialog'
 import FolderDeviceForm from '../components/FolderDeviceForm'
 import FolderForm from '../components/FolderForm'
@@ -93,6 +94,7 @@ export default function Folders() {
   /** Bumped when a device reports a sync, so an open snapshot list picks up new snapshots. */
   const [syncReports, setSyncReports] = useState(0)
   const [deleting, setDeleting] = useState<number | null>(null)
+  const [converting, setConverting] = useState<number | null>(null)
   const action = useAction(main.reload)
 
   const live = useSyncEvents(e => { if (e.name === 'folder.status') setSyncReports(n => n + 1) })
@@ -112,6 +114,7 @@ export default function Folders() {
   const editingFolder = typeof editing === 'number' ? current(editing) : undefined
   const recoveryFolder = current(recoveryFor?.folderId)
   const deletingFolder = current(deleting)
+  const convertingFolder = current(converting)
   const deviceFolder = current(deviceEdit?.folderId)
   const deviceAlerts = openByDevice(incidents.data ?? [])
 
@@ -147,6 +150,13 @@ export default function Folders() {
       )}
       {recoveryFor && recoveryFolder && (
         <RecoveryKeyDialog key={recoveryFolder.id} folder={recoveryFolder} shown={recoveryFor.shown} onClose={() => setRecoveryFor(null)} />
+      )}
+      {convertingFolder && (
+        <ConvertFolderDialog key={convertingFolder.id} folder={convertingFolder} onCancel={() => setConverting(null)} onStarted={recoveryKey => {
+          setConverting(null)
+          if (recoveryKey) setRecoveryFor({ folderId: convertingFolder.id, shown: recoveryKey })
+          void main.reload()
+        }} />
       )}
       {deletingFolder && (
         <DeleteFolderDialog key={deletingFolder.id} folder={deletingFolder} onCancel={() => setDeleting(null)} onDeleted={() => {
@@ -184,6 +194,7 @@ export default function Folders() {
                       <strong>{f.name}</strong>
                       <StatusPill tone="accent">{folderTypeLabel(f.mode, f.kind)}{encryptionLabel(f.encryption) && ` · ${encryptionLabel(f.encryption)}`}</StatusPill>
                       <HealthPill f={f} />
+                      <ConversionPill f={f} />
                     </div>
                     <div className="item-meta">
                       <span>{f.storageBackendName}</span>
@@ -200,6 +211,7 @@ export default function Folders() {
                     <button className="secondary small" onClick={() => setEditing(f.id)}>Edit</button>
                     <MoreMenu items={[
                       f.encryption === 'Transport' && browsable && { label: 'Recovery key…', onClick: () => setRecoveryFor({ folderId: f.id }) },
+                      !f.conversion?.running && (f.repositoryReady || f.mode !== 'Backup') && { label: 'Convert…', onClick: () => setConverting(f.id) },
                       { label: 'Delete folder…', danger: true, onClick: () => setDeleting(f.id) },
                     ]} />
                   </div>
@@ -236,6 +248,16 @@ export default function Folders() {
       )}
     </>
   )
+}
+
+/** A conversion under way: how far it is, or why it stopped. */
+function ConversionPill({ f }: { f: Folder }) {
+  const c = f.conversion
+  if (!c?.running) return null
+  const share = c.total > 0 ? ` ${Math.floor(100 * c.done / c.total)}%` : ''
+  return c.error
+    ? <StatusPill tone="danger" title={`${c.step}\n${c.error}\nIt is tried again${c.runBy === 'device' ? ' when async-cli convert runs again' : ' every minute'}.`}>Conversion stopped</StatusPill>
+    : <StatusPill tone="warning" title={`${c.step}. The folder's devices pause it until it is done.`}>Converting{share}</StatusPill>
 }
 
 /** "Wi-Fi · charging": the run conditions as one pill, or nothing. */

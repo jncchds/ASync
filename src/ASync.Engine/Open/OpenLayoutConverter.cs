@@ -65,7 +65,7 @@ public static class OpenLayoutConverter
     /// </summary>
     /// <param name="openRepository">Opens the repository where it is passed (its old place, or the history store).</param>
     /// <param name="keyFiles">The key files the folder should end with (an <see cref="KeyKind.Open"/> one for an unencrypted
-    /// folder); those of other kinds are removed. Empty: the keys stay as they are.</param>
+    /// folder, whose other key files are removed; encrypted: its open one is). Empty: the keys stay as they are.</param>
     /// <param name="snapshotId">The snapshot that becomes the live tree; null: the newest.</param>
     public static async Task<OpenFolder> FromRepositoryAsync(IStorageBackend storage, Func<IStorageBackend, Task<Repo>> openRepository, bool encrypted,
         IReadOnlyCollection<KeyFile> keyFiles, string? snapshotId = null, IProgress<ConvertProgress>? progress = null, CancellationToken ct = default)
@@ -153,11 +153,11 @@ public static class OpenLayoutConverter
     /// </summary>
     /// <param name="folder">The folder as its <c>layout.json</c> says it is now.</param>
     /// <param name="keyFiles">The key files the folder ends with: an <see cref="KeyKind.Open"/> one when decrypting; server or
-    /// passphrase and recovery ones when encrypting. Those of other kinds are removed at the end.</param>
+    /// passphrase and recovery ones when encrypting (those already there are kept). The others are removed at the end.</param>
     public static async Task<OpenFolder> ChangeEncryptionAsync(OpenFolder folder, bool encrypt, IReadOnlyCollection<KeyFile> keyFiles,
         IProgress<ConvertProgress>? progress = null, CancellationToken ct = default)
     {
-        if (encrypt == (keyFiles.Any(k => k.Kind == KeyKind.Open))) throw new ArgumentException("The key files do not fit the encryption.", nameof(keyFiles));
+        if (keyFiles.Count == 0 || encrypt == keyFiles.Any(k => k.Kind == KeyKind.Open)) throw new ArgumentException("The key files do not fit the encryption.", nameof(keyFiles));
         var storage = folder.Storage;
         var (state, resumed) = await StartAsync(storage, new ConvertState(EncryptionKind, encrypt, null, DateTimeOffset.UtcNow), ct);
         if (state.Encrypted != encrypt) throw new InvalidOperationException("A conversion the other way is under way in this folder: finish it first.");
@@ -217,17 +217,17 @@ public static class OpenLayoutConverter
         return await OpenFolder.OpenAsync(storage, _ => Task.FromResult(history), ct);
     }
 
-    /// <summary>Adds the wanted key files that are missing (by kind), then removes those of other kinds. Empty: nothing changes.</summary>
+    /// <summary>Adds the wanted key files that are missing (by kind), then removes those the encryption rules out. Empty: nothing changes.</summary>
     private static async Task SetKeyFilesAsync(Repo history, IReadOnlyCollection<KeyFile> wanted, CancellationToken ct)
     {
         if (wanted.Count == 0) return;
-        var kinds = wanted.Select(k => k.Kind).ToHashSet();
-        var existing = await Repo.ListKeyFilesAsync(history.Backend, ct);
+        var open = wanted.Any(k => k.Kind == KeyKind.Open);
         foreach (var keyFile in wanted)
-            if (existing.All(k => k.File.Kind != keyFile.Kind))
+            if ((await Repo.ListKeyFilesAsync(history.Backend, ct)).All(k => k.File.Kind != keyFile.Kind))
                 await history.AddKeyFileAsync(keyFile, ct);
-        foreach (var (id, file) in existing)
-            if (!kinds.Contains(file.Kind)) await history.RemoveKeyFileAsync(id, ct);
+        // Unencrypted: only the open key file stays. Encrypted: every key file but the open one.
+        foreach (var (id, file) in await Repo.ListKeyFilesAsync(history.Backend, ct))
+            if ((file.Kind == KeyKind.Open) != open) await history.RemoveKeyFileAsync(id, ct);
     }
 
     /// <summary>Removes <paramref name="directory"/> and the directories under it when no file is left in them.</summary>

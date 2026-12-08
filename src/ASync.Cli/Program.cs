@@ -295,6 +295,31 @@ Define("unlock", "Unlock an end-to-end encrypted folder on this device (passphra
     return 0;
 }, folderOption, passphraseFileOption);
 
+Define("convert", "Run an end-to-end folder's conversion started in the web UI (to the open layout, or another encryption).", async (ctx, p, ct) =>
+{
+    var folder = await ctx.FolderAsync(p.GetValue(folderOption), ct);
+    var passphrase = folder.Conversion is { Encryption: FolderEncryption.EndToEnd } && folder.Encryption != FolderEncryption.EndToEnd
+        ? Prompt.Secret("passphrase", "ASYNC_PASSPHRASE", p.GetValue(passphraseFileOption), confirm: true)
+        : null;
+    var shown = "";
+    var recovery = await DeviceConversion.RunAsync(ctx.Api, ctx.Store, folder, new RemoteStorageBackend(ctx.Api, folder.FolderId), passphrase, progress =>
+    {
+        var line = progress.Total > 0 ? $"{progress.Step}: {progress.Done:N0} of {progress.Total:N0}" : progress.Step;
+        if (line == shown) return;
+        shown = line;
+        Console.Error.Write($"\r{line}".PadRight(Math.Min(Console.IsErrorRedirected ? 0 : Console.WindowWidth - 1, 120)));
+    }, ct);
+    Console.Error.WriteLine();
+    Console.WriteLine($"\"{folder.Name}\" is converted.");
+    if (recovery is not null)
+    {
+        Console.WriteLine("Its recovery key — store it somewhere safe, it is shown only now:");
+        Console.WriteLine();
+        Console.WriteLine($"    {recovery}");
+    }
+    return 0;
+}, folderOption, passphraseFileOption);
+
 // ── snapshots / restore ───────────────────────────────────────────────────────
 // Through the server (--folder, an enrolled device) or offline, straight from the storage (--repo; see Offline).
 var sourceFolderOption = new Option<int?>("--folder", "-f") { Description = "Folder id (see `folders`), through the server. Or use --repo." };

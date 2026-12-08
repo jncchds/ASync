@@ -81,14 +81,18 @@ public static class ServiceRegistration
         return services.AddHostedService<StorageHealthScheduler>();
     }
 
-    /// <summary>Deleting folders and users, and purging their stored data in the background.</summary>
+    /// <summary>Deleting folders and users and purging their stored data, and converting folders: background jobs.</summary>
     public static IServiceCollection AddPurges(this IServiceCollection services)
     {
         services.AddScoped<IPurgeJobRepository, PurgeJobRepository>();
         services.AddScoped<PurgeService>();
         services.AddScoped<AccountDeletionService>();
         services.AddSingleton<PurgeSignal>();
-        return services.AddHostedService<PurgeWorker>();
+        services.AddHostedService<PurgeWorker>();
+        // Conversions of folders to the open layout or another encryption, also in the background.
+        services.AddScoped<ConversionService>();
+        services.AddSingleton<ConversionSignal>();
+        return services.AddHostedService<ConversionWorker>();
     }
 
     /// <summary>

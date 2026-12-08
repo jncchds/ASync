@@ -76,7 +76,7 @@ public class FolderMaintenanceService(
         var ran = 0;
         foreach (var folder in await folders.GetServerMaintainedAsync())
         {
-            if (!MaintenanceSchedule.Applies(folder)) continue;
+            if (!MaintenanceSchedule.Applies(folder) || ConversionService.Get(folder) is { Running: true }) continue; // a conversion holds the folder
             foreach (var kind in (MaintenanceKind[])[MaintenanceKind.Prune, MaintenanceKind.Check])
             {
                 ct.ThrowIfCancellationRequested();
