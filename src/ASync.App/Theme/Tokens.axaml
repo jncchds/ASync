@@ -11,11 +11,9 @@
       <Color x:Key="AccentColor">#a21caf</Color>
       <SolidColorBrush x:Key="Bg" Color="#faf5fb" />
       <SolidColorBrush x:Key="Surface" Color="#ffffff" />
-      <SolidColorBrush x:Key="Surface2" Color="#f4eaf6" />
       <SolidColorBrush x:Key="BorderBrush" Color="#e9d8ed" />
       <SolidColorBrush x:Key="Text" Color="#2a1530" />
       <SolidColorBrush x:Key="TextMuted" Color="#77607d" />
-      <SolidColorBrush x:Key="InputBg" Color="#fdf9fd" />
       <SolidColorBrush x:Key="Accent" Color="#a21caf" />
       <SolidColorBrush x:Key="AccentHover" Color="#86198f" />
       <SolidColorBrush x:Key="AccentContrast" Color="#ffffff" />
@@ -37,11 +35,9 @@
       <Color x:Key="AccentColor">#c026d3</Color>
       <SolidColorBrush x:Key="Bg" Color="#130c17" />
       <SolidColorBrush x:Key="Surface" Color="#1d1323" />
-      <SolidColorBrush x:Key="Surface2" Color="#281b30" />
       <SolidColorBrush x:Key="BorderBrush" Color="#392841" />
       <SolidColorBrush x:Key="Text" Color="#f2e8f4" />
       <SolidColorBrush x:Key="TextMuted" Color="#b39fba" />
-      <SolidColorBrush x:Key="InputBg" Color="#160e1b" />
       <SolidColorBrush x:Key="Accent" Color="#c026d3" />
       <SolidColorBrush x:Key="AccentHover" Color="#d946ef" />
       <SolidColorBrush x:Key="AccentContrast" Color="#ffffff" />

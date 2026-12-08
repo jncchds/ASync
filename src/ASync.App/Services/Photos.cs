@@ -19,9 +19,9 @@ public interface IReadAccess
 }
 
 /// <summary>
-/// The phone's permission to read its photos and videos (task 19): Android's READ_MEDIA_IMAGES/VIDEO (13+), READ_EXTERNAL_STORAGE
+/// The phone's permission to read its photos and videos: Android's READ_MEDIA_IMAGES/VIDEO (13+), READ_EXTERNAL_STORAGE
 /// before, the "Select photos" partial access of Android 14, and ACCESS_MEDIA_LOCATION for the location in the originals. Null on
-/// desktops (<see cref="IPlatformServices.Photos"/>). iOS's PhotoKit authorisation (task 23) fits the same shape: limited ("Selected
+/// desktops (<see cref="IPlatformServices.Photos"/>). iOS's PhotoKit authorisation fits the same shape: limited ("Selected
 /// Photos") = Partial, with the system's picker to choose more; the location is always in what PhotoKit gives.
 /// </summary>
 public interface IPhotoAccess : IReadAccess

@@ -50,8 +50,6 @@ internal sealed class BackgroundState
     public string? PushEndpoint { get; set; }
     public bool PushRegistered { get; set; }
     public string? PushProblem { get; set; }
-    /// <summary>The workers' Java names the queued work refers to (<see cref="BackgroundPlanner.WorkerNamesVersion"/>); 0 = before v0.1.6.</summary>
-    public int WorkerNames { get; set; }
 
     private static readonly Lock Gate = new();
     private static BackgroundState? _current;
@@ -90,7 +88,7 @@ internal sealed class BackgroundState
 ///   (UNMETERED, charging, battery not low), kept in line with the folder list (<see cref="BackgroundPlanner"/>);</item>
 /// <item>expedited one-off jobs for wake-ups (<c>wake</c>) and runs the app asks for;</item>
 /// <item>the transfer keeper (<c>transfers</c>): while any folder runs it holds a dataSync foreground service with a
-///   progress notification and a Cancel action, so Android keeps the network (M4-1 saw requests fail in the background);</item>
+///   progress notification and a Cancel action, so Android keeps the network (requests failed in the background without it);</item>
 /// <item>one reminder per folder (<c>reminder-&lt;id&gt;</c>), moved on after every successful run.</item>
 /// </list>
 /// </summary>
@@ -134,7 +132,6 @@ internal static class BackgroundWork
         UnifiedPush.SendPending(_context, _runtime);
         var folders = _runtime.Folders.Select(f => f.Folder).ToList();
         var plan = BackgroundPlanner.Plan(folders);
-        MigrateWorkers();
         var scheduled = BackgroundState.Load(_context).Scheduled;
         var changes = BackgroundPlanner.Diff(new Dictionary<int, string>(scheduled), plan);
         EnsureMediaTrigger();
@@ -154,27 +151,6 @@ internal static class BackgroundWork
         });
         foreach (var folder in changes.Schedule)
             if (folders.FirstOrDefault(f => f.FolderId == folder.FolderId) is { } dto) Reminders.Ensure(_context, dto, null, replace: false);
-    }
-
-    /// <summary>
-    /// After an upgrade that renamed workers (v0.1.6: FolderRunWorker and BrowseWakeWorker got stable Java names), the work queued under
-    /// the old names is cancelled and the schedule forgotten, so <see cref="Apply"/> enqueues every folder's periodic work afresh.
-    /// WorkManager cannot recover it by itself: a stored worker class that no longer exists fails every run, and the UPDATE policy
-    /// refuses to change a work's class. Runs once (the version is stored). A fresh install has nothing scheduled: it only stores it.
-    /// </summary>
-    private static void MigrateWorkers()
-    {
-        var state = BackgroundState.Load(_context);
-        var migration = BackgroundPlanner.MigrateWorkers(state.WorkerNames, state.Scheduled.Keys);
-        if (!migration.Reschedule) return;
-        foreach (var name in migration.Cancel) Work.CancelUniqueWork(name);
-        BackgroundState.Update(_context, s =>
-        {
-            s.Scheduled = [];
-            s.WorkerNames = BackgroundPlanner.WorkerNamesVersion;
-            return 0;
-        });
-        Log.Info("ASync", $"Background: workers renamed; {migration.Cancel.Count} queued work(s) cancelled, the folders are scheduled again.");
     }
 
     /// <summary>
@@ -248,7 +224,7 @@ internal static class BackgroundWork
         });
     }
 
-    /// <summary>The contacts and calendar content triggers (<see cref="CollectionTriggerWorker"/>, task 20).</summary>
+    /// <summary>The contacts and calendar content triggers (<see cref="CollectionTriggerWorker"/>).</summary>
     public static void EnsureCollectionTriggers()
     {
         EnsureCollectionTrigger(FolderKind.Contacts);
@@ -349,7 +325,7 @@ internal static class Reminders
 }
 
 /// <summary>
-/// A "browse" wake-up (task 17): the person is choosing a folder of this phone in the web UI. Starts the agent, opens a
+/// A "browse" wake-up: the person is choosing a folder of this phone in the web UI. Starts the agent, opens a
 /// fresh live connection (the server waits up to 30 s for it), and keeps the process online while the picker is used: until
 /// <see cref="Idle"/> passes without a listing request, at most <see cref="Longest"/>. Runs no folders.
 /// </summary>

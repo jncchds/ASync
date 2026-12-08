@@ -10,7 +10,7 @@ using Avalonia.VisualTree;
 namespace ASync.App.Tests;
 
 /// <summary>
-/// Photos folders in the app (task 19) against fakes: the folder card (what it backs up, the counts, Back up now, no folder buttons),
+/// Photos folders in the app against fakes: the folder card (what it backs up, the counts, Back up now, no folder buttons),
 /// the Photos screen (the permission's explanation, then all photos or chosen albums from the phone's list) sending
 /// <c>set-media</c>, the restore into the library with its progress, New folder / Add to a folder offering Photos on a phone (not on a
 /// computer), and the views at phone size.

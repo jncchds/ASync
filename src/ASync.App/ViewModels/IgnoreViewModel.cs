@@ -9,7 +9,7 @@ namespace ASync.App.ViewModels;
 public sealed record LocalEntry(string Name, bool IsDirectory, bool IsLink = false);
 
 /// <summary>
-/// What this device ignores in a folder (task 27): a tree of the folder's files and folders, each ticked while it syncs (untick to
+/// What this device ignores in a folder: a tree of the folder's files and folders, each ticked while it syncs (untick to
 /// ignore it, with everything inside), and the patterns themselves (a preset's, typed ones like <c>*.tmp</c>). Entries a pattern
 /// other than their own ignores (a wildcard, the folder's excludes for every device, an ignored folder above) are shown unticked and
 /// cannot be ticked here. Directories are read when opened. <see cref="Save"/> hands the patterns to the caller (the agent's

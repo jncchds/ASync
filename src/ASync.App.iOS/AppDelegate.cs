@@ -18,7 +18,7 @@ public static class Program
 
 /// <summary>
 /// The application delegate: Avalonia's (one scene, one view), with the Inter font, plus what background work needs from the
-/// app delegate (task 22): the background tasks registered before launch ends, the APNs token, silent pushes.
+/// app delegate: the background tasks registered before launch ends, the APNs token, silent pushes.
 /// </summary>
 [Register("AppDelegate")]
 public sealed class AppDelegate : AvaloniaAppDelegate<IosShellApp>

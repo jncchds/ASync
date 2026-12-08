@@ -70,13 +70,13 @@ public sealed record AgentOptions
     /// </summary>
     public bool BrowsingForcedOff { get; init; }
 
-    /// <summary>The device's photo library for Photos folders (task 19: Android's MediaStore); null: none (computers, the CLI).</summary>
+    /// <summary>The device's photo library for Photos folders (Android's MediaStore); null: none (computers, the CLI).</summary>
     public ASync.Client.Core.Media.IMediaLibrary? Media { get; init; }
 
     /// <summary>Which library the sidecars name ("android-mediastore").</summary>
     public string MediaSource { get; init; } = "";
 
-    /// <summary>The device's contacts and calendars for Contacts and Calendars folders (task 20: Android's providers); null: none.</summary>
+    /// <summary>The device's contacts and calendars for Contacts and Calendars folders (Android's providers); null: none.</summary>
     public ASync.Client.Core.Collections.IContactsSource? Contacts { get; init; }
     public ASync.Client.Core.Collections.ICalendarSource? Calendars { get; init; }
 
@@ -818,7 +818,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return recovery;
     }
 
-    // ── Adding folders from the device (task 18) ──────────────────────────────
+    // ── Adding folders from the device ──────────────────────────────
 
     /// <summary>The server's refusal as it is (403 "turned off", overlapping roots, a changed folder…), an unreachable server, an older server.</summary>
     private static async Task<T> AskServerAsync<T>(Func<Task<T>> call)
@@ -885,7 +885,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return new FolderAddedDto(joined.FolderId, message);
     }
 
-    // ── Photos (task 19) ──────────────────────────────────────────────────────
+    // ── Photos ──────────────────────────────────────────────────────
 
     private const string NoPhotoLibrary = "This device has no photo library ASync can back up: Photos folders are for phones.";
 
@@ -1015,7 +1015,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return $"Restoring snapshot {shortId} of \"{folder.Name}\" into the photo library…";
     }
 
-    // ── Contacts and calendars (task 20) ─────────────────────────────────────────
+    // ── Contacts and calendars ─────────────────────────────────────────
 
     private object? Source(FolderKind kind) => kind == FolderKind.Contacts ? _options.Contacts : kind == FolderKind.Calendars ? _options.Calendars : null;
 

@@ -28,14 +28,14 @@ namespace ASync.App.iOS;
 /// <c>secret &lt;text&gt;</c>, <c>settings</c>, <c>notifications on|off</c>, <c>back</c>, <c>theme light|dark|system</c>, <c>show &lt;control&gt;</c>,
 /// <c>signout</c>, <c>keyinfo</c>, <c>haskey &lt;reference&gt;</c>, <c>files</c> (the store's files: names, prefixes, sizes), <c>selftest</c> (the local tree contract on
 /// bookmarked directories), <c>home</c> (the container's path).</para>
-/// <para>Background work (task 22): <c>bg</c> (pending BGTask requests, reminders, conditions, permissions, push, the store),
+/// <para>Background work: <c>bg</c> (pending BGTask requests, reminders, conditions, permissions, push, the store),
 /// <c>bg-simulate refresh|processing</c> (iOS's own launch of a pending task; private API), <c>bg-run refresh|processing [seconds [folder due]]</c>
 /// (the task's code path after a delay, so the app can be sent to the background first), <c>bg-due &lt;folder&gt;</c> (counts as never run),
 /// <c>bg-wake &lt;reason&gt;</c> (a silent
 /// push handled in the app), <c>bg-reminder &lt;days&gt;</c>, <c>notify-permission</c> (the system's question), <c>editconditions
 /// &lt;folder&gt;</c>.</para>
-/// <para>Photos (task 23): <c>photos…</c>, see <see cref="PhotosAutomation"/>. Contacts and calendars (task 24): <c>pim…</c>, see
-/// <see cref="CollectionsAutomation"/>. The File Provider (task 25): <c>fp…</c>, see <see cref="FileProviderAutomation"/>.</para>
+/// <para>Photos: <c>photos…</c>, see <see cref="PhotosAutomation"/>. Contacts and calendars: <c>pim…</c>, see
+/// <see cref="CollectionsAutomation"/>. The File Provider: <c>fp…</c>, see <see cref="FileProviderAutomation"/>.</para>
 /// </summary>
 internal static class Automation
 {
@@ -272,7 +272,7 @@ internal static class Automation
                 return await Task.Run(StoreFiles);
             case "selftest":
                 return await Task.Run(SelfTest);
-            // ── Background work (task 22) ──
+            // ── Background work ──
             case "bg":
                 return await BackgroundState();
             case "bg-simulate":
@@ -343,7 +343,7 @@ internal static class Automation
                 Folder(shell, arg).EditConditionsCommand.Execute(null);
                 return "ok";
             default:
-                // Photos (task 23): PhotosAutomation; contacts and calendars (task 24): CollectionsAutomation; the File Provider (task
+                // Photos: PhotosAutomation; contacts and calendars: CollectionsAutomation; the File Provider (task
                 // 25): FileProviderAutomation.
                 return await PhotosAutomation.RunAsync(op, arg, shell) ?? await CollectionsAutomation.RunAsync(op, arg, shell)
                     ?? await FileProviderAutomation.RunAsync(op, arg, shell) ?? $"unknown command \"{op}\"";

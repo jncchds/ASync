@@ -10,7 +10,7 @@ using Avalonia.VisualTree;
 namespace ASync.App.Tests;
 
 /// <summary>
-/// Contacts and Calendars folders in the app (task 20) against fakes: the folder cards, the screen (the permission's explanation, then
+/// Contacts and Calendars folders in the app against fakes: the folder cards, the screen (the permission's explanation, then
 /// everything or chosen accounts / calendars, and "events since"), the restore (snapshot and target, WRITE asked only then, its
 /// progress), New folder / Add to a folder on a phone and not on a computer, and the views at phone size.
 /// </summary>

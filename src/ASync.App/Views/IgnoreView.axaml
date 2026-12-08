@@ -4,7 +4,7 @@
              x:Class="ASync.App.Views.IgnoreView"
              x:DataType="vm:IgnoreViewModel"
              MaxWidth="640" Margin="12,24">
-  <!-- What this device ignores in a folder (task 27): ticked = synced; untick to ignore, with everything inside. -->
+  <!-- What this device ignores in a folder: ticked = synced; untick to ignore, with everything inside. -->
   <Border Classes="card" Name="IgnoreDialog" BoxShadow="0 8 32 0 #40000000" Padding="14">
     <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
       <TextBlock Grid.Row="0" Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" />

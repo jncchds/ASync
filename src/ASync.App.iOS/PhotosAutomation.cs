@@ -8,7 +8,7 @@ using Photos;
 namespace ASync.App.iOS;
 
 /// <summary>
-/// Tests only: the photo commands of <see cref="Automation"/> (task 23, <c>scripts/smoke-ios.sh</c>). The Photos screen:
+/// Tests only: the photo commands of <see cref="Automation"/> (<c>scripts/smoke-ios.sh</c>). The Photos screen:
 /// <c>photos-dialog &lt;folder&gt;</c>, <c>photos-state</c>, <c>photos-allow</c> (the system's question), <c>photos-ask</c> (the same without the screen), <c>photos-more</c> (the limited
 /// library picker), <c>photos-albums all|&lt;name&gt;,…</c>, <c>photos-cloud on|off</c>, <c>photos-save</c>, <c>photos-force
 /// none|partial|off</c> (what the screen and card show, for a screenshot of a state simctl cannot grant; the agent keeps reading the

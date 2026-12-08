@@ -26,13 +26,12 @@ namespace ASync.App.Android;
 /// All files access: <c>choose-local &lt;folder&gt;</c> (the explanation or the in-app picker), <c>picker</c>,
 /// <c>picker-go|picker-open|picker-up|picker-volume|picker-use|picker-allow|picker-system|picker-cancel</c>,
 /// <c>switch-real &lt;folder&gt;</c>, <c>storage [refresh]</c>.
-/// Adding folders (task 18): <c>add-folder new|join</c>, <c>add-folder-set &lt;field&gt; &lt;value&gt;</c>, <c>add-folder-local</c> (the
+/// Adding folders: <c>add-folder new|join</c>, <c>add-folder-set &lt;field&gt; &lt;value&gt;</c>, <c>add-folder-local</c> (the
 /// picker), <c>add-folder-submit</c>, <c>add-folder-state</c>, <c>add-folder-reload</c>, <c>add-folder-close</c>.
-/// Photos (task 19): <c>photos-dialog &lt;folder&gt;</c> (the Photos screen of a folder card), <c>photos-state</c>, <c>photos-allow</c>,
+/// Photos: <c>photos-dialog &lt;folder&gt;</c> (the Photos screen of a folder card), <c>photos-state</c>, <c>photos-allow</c>,
 /// <c>photos-albums all|&lt;name&gt;,…</c>, <c>photos-save</c>; without the UI <c>bg-photos</c> (access, location, albums, the restore),
 /// <c>bg-photos-set &lt;folder&gt; all|&lt;album id&gt;,…</c>, <c>bg-photos-restore &lt;folder&gt; [snapshot]</c>, <c>bg-photos-trigger</c>.
-/// Contacts and calendars (task 20): <c>pim-…</c> and <c>bg-pim…</c>, see <see cref="CollectionsAutomation"/>.
-/// <c>bg-worker-names &lt;n&gt;</c>: the queued work as an app with workers' names of version n left it, then planned again (the upgrade's migration).
+/// Contacts and calendars: <c>pim-…</c> and <c>bg-pim…</c>, see <see cref="CollectionsAutomation"/>.
 /// </summary>
 [BroadcastReceiver(Name = "ua.pp.chds.async.Automation", Exported = true, Permission = "android.permission.DUMP")]
 [IntentFilter(["ua.pp.chds.async.AUTOMATION"])]
@@ -158,7 +157,7 @@ public sealed class Automation : BroadcastReceiver
             case "picker-cancel":
                 shell.Open<LocalFolderViewModel>()?.Cancel();
                 return "ok";
-            // ── Adding folders from the app (task 18) ──
+            // ── Adding folders from the app ──
             case "add-folder":
                 // add-folder new|join: opens the page as the dashboard's buttons do, after the agent answered folder-options.
                 await shell.OpenAddFolderAsync(join: arg == "join");
@@ -467,12 +466,6 @@ public sealed class Automation : BroadcastReceiver
                 Notifications.Reminder(context, folder.FolderId, title, message);
                 return title;
             }
-            case "bg-worker-names":
-                // bg-worker-names <n>: as if the queued work came from an app whose workers had names of version n (0 = before
-                // v0.1.6), then plans again: the upgrade's migration (BackgroundWork.MigrateWorkers) runs as it would on that phone.
-                BackgroundState.Update(context, s => { s.WorkerNames = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture); return 0; });
-                BackgroundWork.Apply();
-                return $"worker names {BackgroundState.Load(context).WorkerNames}";
             case "bg-battery":
                 AndroidBackgroundServices.Instance.RequestIgnoreBatteryOptimizations();
                 return "asked";

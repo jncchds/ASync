@@ -248,7 +248,6 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
 public sealed partial class LogLineViewModel(LogLineDto line) : ObservableObject
 {
     public long Id => line.Id;
-    public LogSeverity Severity => line.Level;
     public string Source => line.Source;
     public string Message => line.Message;
     public string? Detail => line.Detail;
@@ -274,7 +273,6 @@ public sealed partial class LogLineViewModel(LogLineDto line) : ObservableObject
         _ => "error",
     };
 
-    public bool IsDebug => line.Level == LogSeverity.Debug;
     public bool IsInfo => line.Level == LogSeverity.Information;
     public bool IsWarning => line.Level == LogSeverity.Warning;
     public bool IsError => line.Level == LogSeverity.Error;

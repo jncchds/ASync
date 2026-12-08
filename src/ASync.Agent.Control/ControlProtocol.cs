@@ -54,7 +54,7 @@ public static class ControlProtocol
         /// <summary>Forget this device's identity (sign out): stops syncing, deletes the identity and cancels a pending enrollment.</summary>
         public const string Forget = "forget";
 
-        // Added for background work (M4-2, still protocol 1).
+        // Added for background work (still protocol 1).
 
         /// <summary>Set a folder's run conditions on this device (<c>folderId</c>, <c>conditions</c>); the server keeps them.</summary>
         public const string SetConditions = "set-conditions";
@@ -66,7 +66,7 @@ public static class ControlProtocol
         /// </summary>
         public const string InitEncryption = "init-encryption";
 
-        // Added for browsing from the web UI (task 17, still protocol 1).
+        // Added for browsing from the web UI (still protocol 1).
 
         /// <summary>
         /// Allow or forbid the web UI to browse this device's folders (<c>enabled</c>); the agent keeps it in its config
@@ -74,7 +74,7 @@ public static class ControlProtocol
         /// </summary>
         public const string SetBrowsing = "set-browsing";
 
-        // Added for adding folders from the apps (task 18, still protocol 1).
+        // Added for adding folders from the apps (still protocol 1).
 
         /// <summary>
         /// What this device may do about folders: <see cref="ControlResponse.FolderOptions"/> (the storage back-ends it may
@@ -91,7 +91,7 @@ public static class ControlProtocol
         /// <summary>Detach this device from a folder (<c>folderId</c>); the folder and its data stay.</summary>
         public const string LeaveFolder = "leave-folder";
 
-        // Added for photo backups (task 19, still protocol 1). A Photos folder's join-folder sends media instead of path.
+        // Added for photo backups (still protocol 1). A Photos folder's join-folder sends media instead of path.
 
         /// <summary>What this device may read of its photo library, and its albums: <see cref="ControlResponse.MediaLibrary"/>.</summary>
         public const string MediaLibrary = "media-library";
@@ -105,7 +105,7 @@ public static class ControlProtocol
         /// <summary>A Photos folder's snapshots to restore from (<c>folderId</c>): <see cref="ControlResponse.MediaSnapshots"/>, newest first.</summary>
         public const string MediaSnapshots = "media-snapshots";
 
-        // Added for contacts and calendars (task 20, still protocol 1). Their join-folder sends collections instead of path.
+        // Added for contacts and calendars (still protocol 1). Their join-folder sends collections instead of path.
 
         /// <summary>The device's contact accounts or calendars (<c>kind</c>): <see cref="ControlResponse.Collections"/>.</summary>
         public const string CollectionList = "collection-list";
@@ -119,7 +119,7 @@ public static class ControlProtocol
         /// </summary>
         public const string RestoreCollections = "restore-collections";
 
-        // Added for presets and the ignore tree (task 27, still protocol 1). join-folder and create-folder also carry excludes.
+        // Added for presets and the ignore tree (still protocol 1). join-folder and create-folder also carry excludes.
 
         /// <summary>Set what this device ignores in a folder (<c>folderId</c>, <c>excludes</c>: the whole list); the server keeps it.</summary>
         public const string SetExcludes = "set-excludes";
@@ -171,7 +171,7 @@ public sealed record ControlRequest
     public FolderKind? Kind { get; init; }
     /// <summary><c>restore-collections</c>: the account or calendar to import into (null: each into its own).</summary>
     public string? Target { get; init; }
-    /// <summary><c>set-excludes</c>, <c>join-folder</c>: what this device ignores in the folder (task 27).</summary>
+    /// <summary><c>set-excludes</c>, <c>join-folder</c>: what this device ignores in the folder.</summary>
     public string[]? Excludes { get; init; }
     /// <summary><c>logs</c>: which lines.</summary>
     public LogQueryDto? LogQuery { get; init; }
@@ -229,7 +229,7 @@ public sealed record LogQueryDto(long? Before = null, long? After = null, LogSev
 public sealed record LogPageDto(List<LogLineDto> Lines, List<string> Sources, int Capacity);
 
 /// <summary>
-/// The device's contact accounts or calendars as the agent sees them (task 20). <paramref name="CanWrite"/>: a restore may add to them
+/// The device's contact accounts or calendars as the agent sees them. <paramref name="CanWrite"/>: a restore may add to them
 /// now (WRITE_CONTACTS / WRITE_CALENDAR granted); <paramref name="Problem"/>: why they cannot be read, for people.
 /// </summary>
 public sealed record CollectionListDto(FolderKind Kind, MediaAccess Access, List<CollectionDto> Collections, int Items = 0, bool CanWrite = false,
@@ -239,7 +239,7 @@ public sealed record CollectionListDto(FolderKind Kind, MediaAccess Access, List
 public sealed record MediaSnapshotDto(string Id, string ShortId, DateTimeOffset Time, string? Device, bool Mine, int Files);
 
 /// <summary>
-/// The device's photo library as the agent sees it (task 19). <paramref name="Access"/>: what the permissions allow;
+/// The device's photo library as the agent sees it. <paramref name="Access"/>: what the permissions allow;
 /// <paramref name="Problem"/>: why it cannot be read, for people.
 /// </summary>
 public sealed record MediaLibraryDto(MediaAccess Access, List<MediaAlbumDto> Albums, int Photos = 0, int Videos = 0, string? Problem = null);
@@ -359,13 +359,13 @@ public sealed record FolderStatusDto
     public MirrorDirection? Direction { get; init; }
     public FolderEncryption Encryption { get; init; }
     public string LocalPath { get; init; } = "";
-    /// <summary>Files, or Photos (task 19: <see cref="Media"/> instead of a local path).</summary>
+    /// <summary>Files, or Photos (<see cref="Media"/> instead of a local path).</summary>
     public FolderKind Kind { get; init; }
     /// <summary>A Photos folder's selection on this device.</summary>
     public MediaSelectionDto? Media { get; init; }
     /// <summary>A Photos folder's last backup: what it holds.</summary>
     public MediaCountsDto? MediaCounts { get; init; }
-    /// <summary>A Contacts or Calendars folder's selection on this device (task 20), and what its last backup holds.</summary>
+    /// <summary>A Contacts or Calendars folder's selection on this device, and what its last backup holds.</summary>
     public CollectionSelectionDto? Collections { get; init; }
     public CollectionCountsDto? CollectionCounts { get; init; }
     public int IntervalMinutes { get; init; }
@@ -385,13 +385,13 @@ public sealed record FolderStatusDto
     public RunConditionsDto? Conditions { get; init; }
     /// <summary>Why automatic runs wait now ("Waiting for Wi-Fi…"), or null.</summary>
     public string? Waiting { get; init; }
-    /// <summary>Local changes wait for the folder's quiet period (task 26): when they run; null when none wait (or an older agent).</summary>
+    /// <summary>Local changes wait for the folder's quiet period: when they run; null when none wait.</summary>
     public DateTimeOffset? ChangesWaitingUntil { get; init; }
-    /// <summary>The folder's wait after local changes, in seconds (task 26; 0 from an older agent).</summary>
+    /// <summary>The folder's wait after local changes, in seconds.</summary>
     public int ChangeDelaySeconds { get; init; }
-    /// <summary>What every device ignores in the folder (the folder's excludes; task 27, null from an older agent).</summary>
+    /// <summary>What every device ignores in the folder (the folder's excludes).</summary>
     public string[]? FolderExcludes { get; init; }
-    /// <summary>What this device ignores besides <see cref="FolderExcludes"/> (task 27, null from an older agent).</summary>
+    /// <summary>What this device ignores besides <see cref="FolderExcludes"/>.</summary>
     public string[]? DeviceExcludes { get; init; }
 }
 

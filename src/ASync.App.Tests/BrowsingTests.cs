@@ -82,18 +82,14 @@ public sealed class BrowsingTests : IDisposable
     }
 
     [Fact]
-    public async Task ForcedOff_IsShownLocked_AndAnOlderAgent_HidesTheSetting()
+    public async Task ForcedOff_IsShownLocked()
     {
-        await using (var f = await new ShellFixture().StartAndWait(WithBrowsing(new BrowsingStatusDto(false, Locked: true))))
-        {
-            f.Shell.OpenSettingsCommand.Execute(null);
-            var settings = f.Shell.Open<SettingsViewModel>()!;
-            Assert.True(settings.BrowsingLocked);
-            Assert.Contains("--no-browse", settings.BrowsingNote);
-        }
-        await using var old = await new ShellFixture().StartAndWait(WithBrowsing(null));
-        old.Shell.OpenSettingsCommand.Execute(null);
-        Assert.False(old.Shell.Open<SettingsViewModel>()!.SupportsBrowsing);
+        await using var f = await new ShellFixture().StartAndWait(WithBrowsing(new BrowsingStatusDto(false, Locked: true)));
+        f.Shell.OpenSettingsCommand.Execute(null);
+        var settings = f.Shell.Open<SettingsViewModel>()!;
+        Assert.True(settings.SupportsBrowsing);
+        Assert.True(settings.BrowsingLocked);
+        Assert.Contains("--no-browse", settings.BrowsingNote);
     }
 
     [Fact]

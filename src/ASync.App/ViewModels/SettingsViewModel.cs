@@ -86,7 +86,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 
     // ── Browsing this device's folders from the web UI ────────────────────────
 
-    /// <summary>The agent offers browsing (an older agent reports nothing, and the setting is hidden).</summary>
+    /// <summary>The browsing setting shows once the device is enrolled.</summary>
     [ObservableProperty] public partial bool SupportsBrowsing { get; private set; }
 
     [ObservableProperty] public partial bool AllowBrowsing { get; set; }
@@ -103,7 +103,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
         _updatingBrowsing = true;
         try
         {
-            SupportsBrowsing = browsing is not null && _enrolled;
+            SupportsBrowsing = _enrolled;
             AllowBrowsing = browsing?.Allowed == true;
             BrowsingLocked = browsing?.Locked == true;
             var where = _shell.OffersWebUi ? "the web UI" : "the web UI on your computer";

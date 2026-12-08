@@ -10,8 +10,8 @@ namespace ASync.App.iOS;
 /// <summary>
 /// The sync agent of this app, once per process, as on Android (<c>AndroidAgent</c>): the same <see cref="AgentRuntime"/>
 /// as the desktop's service without a control channel, with the Secure Enclave key, the Keychain-sealed store and the
-/// iPhone's folder trees. Process-wide on purpose: the UI, the background tasks and pushes (task 22), and the File Provider
-/// (task 25) later reach the one agent through <see cref="Connector"/> or <see cref="Runtime"/>; none of them owns it.
+/// iPhone's folder trees. Process-wide on purpose: the UI, the background tasks and pushes, and the File Provider
+/// later reach the one agent through <see cref="Connector"/> or <see cref="Runtime"/>; none of them owns it.
 /// As on Android, the agent does not run folders on its own interval or at start (iOS suspends the app soon after it leaves
 /// the screen, so a timer would mean nothing): <see cref="IosBackground"/> schedules BGTaskScheduler tasks from the folders,
 /// and folders run on requests, on the server's events while connected, on a reconnect, when the app comes to the front
@@ -36,10 +36,9 @@ public static class IosAgent
 
     /// <summary>
     /// The agent's store: Library/Application Support/async (not Documents, which the Files app shows; not .NET's
-    /// ApplicationData, which on iOS is Documents/.config), in the app group's container when the build has the group (task
-    /// 25: the File Provider extension reads it; task 21's store is moved there once), in the app's own otherwise (unsigned
-    /// builds). Excluded from backups: its sealing key and the device key stay on this device, so a restored copy could not
-    /// be read anyway.
+    /// ApplicationData, which on iOS is Documents/.config), in the app group's container when the build has the group (the
+    /// File Provider extension reads it), in the app's own otherwise (unsigned builds). Excluded from backups: its sealing key
+    /// and the device key stay on this device, so a restored copy could not be read anyway.
     /// </summary>
     public static string ConfigDirectory => FileProviderDomains.StoreDirectory;
 
@@ -52,7 +51,7 @@ public static class IosAgent
     public static void AppOpened() => _agent?.AppOpened();
 
     /// <summary>
-    /// The app is open: every few minutes the folders whose interval is over run (as the interval did before task 22). Background
+    /// The app is open: every few minutes the folders whose interval is over run. Background
     /// tasks do not run while the app is in the foreground, so this keeps a long-open app syncing.
     /// </summary>
     private static void OnActive()
@@ -86,7 +85,7 @@ public static class IosAgent
                 .AddProvider(new RollingFileLoggerProvider(LogPath, maxBytes: 2 * 1024 * 1024, keep: 2))
                 .AddProvider(new LineLoggerProvider((level, line) => Console.WriteLine($"ASync [{level}] {line}")))
                 .SetMinimumLevel(LogLevel.Information));
-            // Picked folders in other providers (iCloud Drive, other apps' File Providers) are read through NSFileCoordinator (task 25).
+            // Picked folders in other providers (iCloud Drive, other apps' File Providers) are read through NSFileCoordinator.
             Trees = new IosTreeFactory(Home, new BookmarkStore(Path.Combine(ConfigDirectory, "bookmarks.json")), NSUrlBookmarks.Instance, DeviceNoun)
             {
                 Coordination = NSFileCoordination.Instance,
@@ -101,19 +100,19 @@ public static class IosAgent
                 Protector = new SealedStoreProtector(new KeychainSealingKey()),
                 DeviceKeys = new SecureEnclaveDeviceKeys(),
                 LocalTrees = Trees,
-                // Background work (task 22): BGTaskScheduler schedules the runs (IosBackground); the agent checks the run conditions
+                // Background work: BGTaskScheduler schedules the runs (IosBackground); the agent checks the run conditions
                 // (NWPathMonitor, the battery, Low Power Mode) before each automatic run.
                 Conditions = IosDeviceConditions.Instance,
                 RunAtStart = false,
                 RunOnInterval = false,
-                // A due full rescan waits for Wi-Fi and the charger (task 26; iOS has no watched folders today, see AGENTS.md).
+                // A due full rescan waits for Wi-Fi and the charger (iOS has no watched folders, see AGENTS.md).
                 FullRescanConditions = new ASync.Contracts.RunConditionsDto(UnmeteredOnly: true, ChargingOnly: true),
-                // The web UI may browse the app's Documents (task 17); picked folders are chosen on the phone.
+                // The web UI may browse the app's Documents; picked folders are chosen on the phone.
                 Browse = new IosBrowseScope(Home, DeviceNoun),
-                // Photos folders back up PhotoKit (task 23); its albums are listed for the web UI under the same browsing setting.
+                // Photos folders back up PhotoKit; its albums are listed for the web UI under the same browsing setting.
                 Media = IosPhotos.Create(ConfigDirectory, Home),
                 MediaSource = IosPhotoMapping.Source,
-                // Contacts and Calendars folders back up the Contacts framework and EventKit (task 24); their lists go to the web UI
+                // Contacts and Calendars folders back up the Contacts framework and EventKit; their lists go to the web UI
                 // like the albums.
                 Contacts = CreateCollections(),
                 Calendars = IosCollections.Calendars,
@@ -126,7 +125,7 @@ public static class IosAgent
             IosBackground.Attach(runtime, ConfigDirectory);
             IosPhotos.Attach(runtime);
             IosCollections.Attach(runtime);
-            // The Files app location (task 25): the domain, the account file and the change signals for the extension.
+            // The Files app location: the domain, the account file and the change signals for the extension.
             FileProviderDomains.Attach(runtime);
             NSNotificationCenter.DefaultCenter.AddObserver(UIKit.UIApplication.DidBecomeActiveNotification, _ => OnActive());
             NSNotificationCenter.DefaultCenter.AddObserver(UIKit.UIApplication.DidEnterBackgroundNotification, _ => OnBackground());

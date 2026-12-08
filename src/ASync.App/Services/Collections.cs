@@ -3,7 +3,7 @@ using ASync.Contracts;
 namespace ASync.App.Services;
 
 /// <summary>
-/// The phone's permission to read (and, for a restore only, add to) its contacts or calendars (task 20): Android's READ_CONTACTS /
+/// The phone's permission to read (and, for a restore only, add to) its contacts or calendars: Android's READ_CONTACTS /
 /// WRITE_CONTACTS and READ_CALENDAR / WRITE_CALENDAR. Null on desktops (<see cref="IPlatformServices.Contacts"/>,
 /// <see cref="IPlatformServices.Calendars"/>). iOS's Contacts and EventKit authorisation fit the same shape (limited contacts = Partial).
 /// </summary>

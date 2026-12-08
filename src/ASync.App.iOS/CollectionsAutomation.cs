@@ -10,7 +10,7 @@ using ObjCRuntime;
 namespace ASync.App.iOS;
 
 /// <summary>
-/// Tests only: the contacts and calendars commands of <see cref="Automation"/> (task 24, <c>scripts/smoke-ios-collections.sh</c>). The
+/// Tests only: the contacts and calendars commands of <see cref="Automation"/> (<c>scripts/smoke-ios-collections.sh</c>). The
 /// screens: <c>pim-dialog &lt;folder&gt;</c>, <c>pim-state</c>, <c>pim-allow</c>, <c>pim-ask contacts|calendars</c> (the system's question
 /// without the screen), <c>pim-choose all|&lt;name&gt;,…</c>, <c>pim-save</c>, <c>pim-force contacts|calendars none|partial|off</c> (what the
 /// screens and cards show, for a screenshot of a state simctl cannot grant), <c>pim-restore-choose|pim-restore-cancel &lt;folder&gt;</c>,

@@ -10,7 +10,7 @@ using Uri = Android.Net.Uri;
 namespace ASync.App.Android;
 
 /// <summary>
-/// Tests only (<c>scripts/smoke-android-collections.sh</c>, through <see cref="Automation"/>): contacts and calendars (task 20).
+/// Tests only (<c>scripts/smoke-android-collections.sh</c>, through <see cref="Automation"/>): contacts and calendars.
 /// UI: <c>pim-dialog &lt;folder&gt;</c>, <c>pim-state</c>, <c>pim-allow</c>, <c>pim-choose all|&lt;name&gt;,…</c>, <c>pim-save</c>,
 /// <c>pim-restore-choose &lt;folder&gt;</c>, <c>pim-restore-confirm &lt;folder&gt; [target]</c>, <c>pim-restore-cancel &lt;folder&gt;</c>. Without the UI: <c>bg-pim contacts|calendars</c> (the
 /// list, the folders and the restore), <c>bg-pim-set &lt;folder&gt; all|&lt;id&gt;,… [days|all]</c>, <c>bg-pim-restore &lt;folder&gt; &lt;snapshot|-&gt;

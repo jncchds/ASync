@@ -9,7 +9,7 @@ using Avalonia.VisualTree;
 namespace ASync.App.Tests;
 
 /// <summary>
-/// What this device ignores in a folder (task 27): the ignore tree's ticks and patterns, entries ignored by other patterns locked,
+/// What this device ignores in a folder: the ignore tree's ticks and patterns, entries ignored by other patterns locked,
 /// presets in the New folder form (the home folder on computers, internal storage and SD cards on phones), the patterns going to the
 /// agent with a new folder, a join and from the folder card; and the dialog in a phone-sized window.
 /// </summary>

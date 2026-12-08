@@ -52,7 +52,7 @@ public sealed partial class UpdatesViewModel : ObservableObject
     public TimeSpan InitialDelay { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>How often the feed is checked while the app runs.</summary>
-    public TimeSpan CheckInterval { get; set; } = TimeSpan.FromHours(24);
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
 
     /// <summary>How long to wait for the stopped agent's connection to close before handing over to the updater.</summary>
     public TimeSpan AgentExitTimeout { get; set; } = TimeSpan.FromSeconds(30);

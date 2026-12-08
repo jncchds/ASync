@@ -11,7 +11,7 @@ using Avalonia.VisualTree;
 namespace ASync.App.Tests;
 
 /// <summary>
-/// Adding folders from the app (task 18): New folder and Add this device to a folder against a fake agent: what is sent,
+/// Adding folders from the app: New folder and Add this device to a folder against a fake agent: what is sent,
 /// the defaults, the local folder from the platform's pickers (the All files access picker on a phone), the refusal with
 /// "May add folders" off, the server's errors, the encryption setup and the recovery key afterwards; and the view.
 /// </summary>

@@ -14,7 +14,7 @@ public sealed record StorageChoice(int Id, string Name, StorageBackendType Type,
     public string Label => $"{Name} ({Format.StorageType(Type)}{(Shared ? ", shared" : "")})";
 }
 
-/// <summary>A folder preset as it lands on this device (task 27): its path here, and which SD card when there are several.</summary>
+/// <summary>A folder preset as it lands on this device: its path here, and which SD card when there are several.</summary>
 public sealed record PresetChoice(ResolvedPreset Resolved, bool ShowPlace)
 {
     public string Label => ShowPlace ? $"{Resolved.Preset.Name} ({Resolved.Label})" : Resolved.Preset.Name;
@@ -24,7 +24,7 @@ public sealed record PresetChoice(ResolvedPreset Resolved, bool ShowPlace)
 /// <summary>A sync interval the form offers.</summary>
 public sealed record IntervalChoice(int Minutes, string Label);
 
-/// <summary>A wait after local changes the form offers (task 26): the quiet period; its cap is <see cref="ChangeDelayDefaults.CapFor"/>.</summary>
+/// <summary>A wait after local changes the form offers: the quiet period; its cap is <see cref="ChangeDelayDefaults.CapFor"/>.</summary>
 public sealed record ChangeDelayChoice(int Seconds, string Label)
 {
     public int CapSeconds => ChangeDelayDefaults.CapFor(Seconds);
@@ -63,7 +63,7 @@ public sealed record JoinableFolder(DeviceJoinableFolderDto Folder)
 }
 
 /// <summary>
-/// Adding a folder from this device (task 18): <b>New folder</b> (name, mode, Mirror direction, encryption, storage, the
+/// Adding a folder from this device: <b>New folder</b> (name, mode, Mirror direction, encryption, storage, the
 /// directory on the storage, interval, and where it lives here) or <b>Add this device to a folder</b> (one of the owner's
 /// folders, then where it lives here). The agent asks the server (<c>folder-options</c>, <c>create-folder</c>,
 /// <c>join-folder</c>), which applies the web UI's rules and the device's "May add folders" setting. Local folders are
@@ -109,7 +109,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
         SubmitCommand.NotifyCanExecuteChanged();
     }
 
-    // ── Presets and what this device ignores (task 27) ────────────────────────
+    // ── Presets and what this device ignores ────────────────────────
 
     /// <summary>
     /// The presets of this device's system that resolve here: the home folder on computers; on phones internal storage and each SD
@@ -270,7 +270,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
     [ObservableProperty] public partial bool HasNoStorage { get; private set; }
     [ObservableProperty] public partial bool HasNothingToJoin { get; private set; }
 
-    /// <summary>Asks the agent (and so the server) what this device may do. Errors (offline, an old agent) stay on the page.</summary>
+    /// <summary>Asks the agent (and so the server) what this device may do. Errors (offline) stay on the page.</summary>
     [RelayCommand(CanExecute = nameof(NotBusy))]
     public async Task Reload()
     {

@@ -36,69 +36,61 @@ public interface IAgentSession : IAsyncDisposable
     Task<string> ForgetAsync(CancellationToken ct);
 
     /// <summary>A folder's run conditions on this device (only on Wi-Fi, while charging, not on a low battery).</summary>
-    Task<string> SetConditionsAsync(int folderId, RunConditionsDto conditions, CancellationToken ct) =>
-        throw new ControlException("This agent cannot change run conditions.");
+    Task<string> SetConditionsAsync(int folderId, RunConditionsDto conditions, CancellationToken ct);
 
     /// <summary>Sets up a new end-to-end folder with a passphrase; returns its recovery key (shown once).</summary>
-    Task<string> InitEncryptionAsync(int folderId, string passphrase, CancellationToken ct) =>
-        throw new ControlException("This agent cannot set up encryption.");
+    Task<string> InitEncryptionAsync(int folderId, string passphrase, CancellationToken ct);
 
     /// <summary>Stops the running run of a folder, or of all (null).</summary>
-    Task<string> CancelAsync(int? folderId, CancellationToken ct) => throw new ControlException("This agent cannot stop runs.");
+    Task<string> CancelAsync(int? folderId, CancellationToken ct);
 
     /// <summary>Allows or forbids browsing this device's folders from the web UI (the agent keeps it and tells the server).</summary>
-    Task<string> SetBrowsingAsync(bool enabled, CancellationToken ct) => throw new ControlException("This agent cannot change browsing.");
+    Task<string> SetBrowsingAsync(bool enabled, CancellationToken ct);
 
-    /// <summary>The storage back-ends this device may create folders on, the folders it could join, or why it may not (task 18).</summary>
-    Task<DeviceFolderOptionsDto> FolderOptionsAsync(CancellationToken ct) => throw new ControlException(NoFolders);
+    /// <summary>The storage back-ends this device may create folders on, the folders it could join, or why it may not.</summary>
+    Task<DeviceFolderOptionsDto> FolderOptionsAsync(CancellationToken ct);
 
     /// <summary>Creates a folder of the owner with this device attached.</summary>
-    Task<FolderAddedDto> CreateFolderAsync(DeviceCreateFolderRequest request, CancellationToken ct) => throw new ControlException(NoFolders);
+    Task<FolderAddedDto> CreateFolderAsync(DeviceCreateFolderRequest request, CancellationToken ct);
 
     /// <summary>Attaches this device to one of the owner's folders.</summary>
-    Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct) =>
-        throw new ControlException(NoFolders);
+    Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct);
 
-    /// <summary>What this device ignores in a folder (task 27): the whole list.</summary>
-    Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct) => throw new ControlException(NoFolders);
+    /// <summary>What this device ignores in a folder: the whole list.</summary>
+    Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct);
 
-    Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => throw new ControlException(NoFolders);
+    Task<string> LeaveFolderAsync(int folderId, CancellationToken ct);
 
     /// <summary>The agent's recent log lines, newest first (the Log page).</summary>
-    Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) =>
-        throw new ControlException("This agent keeps no log for the app: update it (the agent service updates with the app).");
+    Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct);
 
-    /// <summary>The device's photo library: what may be read, and its albums (task 19).</summary>
-    Task<MediaLibraryDto> MediaLibraryAsync(CancellationToken ct) => throw new ControlException(NoPhotos);
+    /// <summary>The device's photo library: what may be read, and its albums.</summary>
+    Task<MediaLibraryDto> MediaLibraryAsync(CancellationToken ct);
 
     /// <summary>Which photos and videos a Photos folder backs up on this device.</summary>
-    Task<string> SetMediaAsync(int folderId, MediaSelectionDto media, CancellationToken ct) => throw new ControlException(NoPhotos);
+    Task<string> SetMediaAsync(int folderId, MediaSelectionDto media, CancellationToken ct);
 
     /// <summary>Attaches this device to one of the owner's Photos folders.</summary>
-    Task<FolderAddedDto> JoinPhotosAsync(int folderId, MediaSelectionDto media, CancellationToken ct) => throw new ControlException(NoPhotos);
+    Task<FolderAddedDto> JoinPhotosAsync(int folderId, MediaSelectionDto media, CancellationToken ct);
 
     /// <summary>A Photos folder's snapshots, newest first (the restore's choice).</summary>
-    Task<List<MediaSnapshotDto>> MediaSnapshotsAsync(int folderId, CancellationToken ct) => throw new ControlException(NoPhotos);
+    Task<List<MediaSnapshotDto>> MediaSnapshotsAsync(int folderId, CancellationToken ct);
 
     /// <summary>Starts restoring a Photos snapshot (null: this device's newest) into the photo library.</summary>
-    Task<string> RestoreMediaAsync(int folderId, string? snapshot, CancellationToken ct) => throw new ControlException(NoPhotos);
+    Task<string> RestoreMediaAsync(int folderId, string? snapshot, CancellationToken ct);
 
-    const string NoFolders = "This agent cannot add folders: update it (async-cli or the agent service).";
-    const string NoPhotos = "This agent cannot back up photos: update it.";
+    /// <summary>The device's contact accounts or calendars.</summary>
+    Task<CollectionListDto> CollectionListAsync(FolderKind kind, CancellationToken ct);
 
-    /// <summary>The device's contact accounts or calendars (task 20).</summary>
-    Task<CollectionListDto> CollectionListAsync(FolderKind kind, CancellationToken ct) => throw new ControlException(NoCollections);
+    Task<string> SetCollectionsAsync(int folderId, CollectionSelectionDto collections, CancellationToken ct);
 
-    Task<string> SetCollectionsAsync(int folderId, CollectionSelectionDto collections, CancellationToken ct) => throw new ControlException(NoCollections);
+    Task<FolderAddedDto> JoinCollectionsAsync(int folderId, CollectionSelectionDto collections, CancellationToken ct);
 
-    Task<FolderAddedDto> JoinCollectionsAsync(int folderId, CollectionSelectionDto collections, CancellationToken ct) => throw new ControlException(NoCollections);
-
-    Task<List<MediaSnapshotDto>> CollectionSnapshotsAsync(int folderId, CancellationToken ct) => throw new ControlException(NoCollections);
+    Task<List<MediaSnapshotDto>> CollectionSnapshotsAsync(int folderId, CancellationToken ct);
 
     /// <summary>Starts importing a snapshot (null: this device's newest) into <paramref name="target"/> (null: each into its own).</summary>
-    Task<string> RestoreCollectionsAsync(int folderId, string? snapshot, string? target, CancellationToken ct) => throw new ControlException(NoCollections);
+    Task<string> RestoreCollectionsAsync(int folderId, string? snapshot, string? target, CancellationToken ct);
 
-    const string NoCollections = "This agent cannot back up contacts or calendars: update it.";
 }
 
 /// <summary>The agent of a config directory, over its Unix socket or named pipe.</summary>

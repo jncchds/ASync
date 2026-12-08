@@ -100,7 +100,7 @@ internal sealed class FakeAgent : IAgentConnector, IAgentSession
         return Answer($"init-encryption {folderId}", "ABCD-EFGH-JKMN-PQRS");
     }
 
-    /// <summary>What <c>folder-options</c> answers (task 18).</summary>
+    /// <summary>What <c>folder-options</c> answers.</summary>
     public DeviceFolderOptionsDto FolderOptions { get; set; } = new(true, null,
         [new DeviceStorageOptionDto(7, "NAS", StorageBackendType.Sftp, false), new DeviceStorageOptionDto(8, "Server disk", StorageBackendType.Local, true)],
         [new DeviceJoinableFolderDto(5, "Photos", SyncMode.TwoWay, FolderEncryption.Transport, FolderKind.Files, "NAS", "photos", true, ["laptop"]),
@@ -154,7 +154,7 @@ internal sealed class FakeAgent : IAgentConnector, IAgentSession
         return Fail is { } e ? Task.FromException<LogPageDto>(e) : Task.FromResult(Log.Query(query));
     }
 
-    // ── Photos (task 19) ──────────────────────────────────────────────────────
+    // ── Photos ──────────────────────────────────────────────────────
 
     /// <summary>What <c>media-library</c> answers.</summary>
     public MediaLibraryDto MediaLibrary { get; set; } = new(MediaAccess.Full,
@@ -187,7 +187,7 @@ internal sealed class FakeAgent : IAgentConnector, IAgentSession
     public Task<string> RestoreMediaAsync(int folderId, string? snapshot, CancellationToken ct) =>
         Answer($"restore-media {folderId} {snapshot ?? "newest"}", "Restoring…");
 
-    // ── Contacts and calendars (task 20) ──────────────────────────────────────
+    // ── Contacts and calendars ──────────────────────────────────────
 
     public CollectionListDto Contacts { get; set; } = new(FolderKind.Contacts, MediaAccess.Full,
         [new CollectionDto("com.google:alice@gmail.com", "alice@gmail.com", 300, "Google"), new CollectionDto("local", "Phone", 12, "Phone"),
@@ -242,7 +242,7 @@ internal sealed class FakePhotos : IPhotoAccess
 
     public void OpenSettings() => Calls.Add("settings");
 
-    /// <summary>iOS's words, its limited-library picker and the iCloud switch when set (task 23).</summary>
+    /// <summary>iOS's words, its limited-library picker and the iCloud switch when set.</summary>
     public PhotoTexts Texts { get; set; } = AndroidTexts.Photos;
     public bool CanChooseMore { get; set; }
     public void ChooseMore() => Calls.Add("choose-more");
@@ -356,11 +356,11 @@ internal sealed class FakePlatform : IPlatformServices
     public FakeStorage? StorageAccess { get; set; }
     public IStorageAccess? Storage => StorageAccess;
 
-    /// <summary>Set for a phone with a photo library (task 19).</summary>
+    /// <summary>Set for a phone with a photo library.</summary>
     public FakePhotos? PhotoAccess { get; set; }
     public IPhotoAccess? Photos => PhotoAccess;
 
-    /// <summary>Set for a phone with contacts and calendars (task 20).</summary>
+    /// <summary>Set for a phone with contacts and calendars.</summary>
     public FakeCollectionAccess? ContactsAccess { get; set; }
     public FakeCollectionAccess? CalendarsAccess { get; set; }
     public ICollectionAccess? Contacts => ContactsAccess;
@@ -400,7 +400,7 @@ internal sealed class FakeBackground : IBackgroundServices
     public PushState Push { get; set; } = PushState.None;
     public int ReminderDays { get; set; } = 3;
     public event Action? Changed;
-    /// <summary>iOS's words and its system push instead of Android's (task 22).</summary>
+    /// <summary>iOS's words and its system push instead of Android's.</summary>
     public BackgroundTexts Texts { get; set; } = AndroidTexts.Background;
     public string? RestrictionText { get; set; }
     public bool UsesDistributors { get; set; } = true;

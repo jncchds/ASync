@@ -112,7 +112,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         AndroidStorage.Instance.NotifyChanged();
         // Back from the app's settings ("Allow all" photos, the location): the Photos screen and the cards look again.
         AndroidPhotoAccess.Instance.NotifyChanged();
-        // And from a contacts or calendar permission changed there (task 20).
+        // And from a contacts or calendar permission changed there.
         AndroidCollectionAccess.Contacts.NotifyChanged();
         AndroidCollectionAccess.Calendars.NotifyChanged();
     }
@@ -121,8 +121,8 @@ public sealed class MainActivity : AvaloniaMainActivity
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == 2) AndroidStorage.Instance.NotifyChanged(); // the storage permission on Android 8–10
-        if (requestCode == AndroidPhotoAccess.RequestCode) AndroidPhotoAccess.Instance.NotifyChanged(); // photos and videos (task 19)
-        AndroidCollectionAccess.OnResult(requestCode); // contacts and calendars (task 20)
+        if (requestCode == AndroidPhotoAccess.RequestCode) AndroidPhotoAccess.Instance.NotifyChanged(); // photos and videos
+        AndroidCollectionAccess.OnResult(requestCode); // contacts and calendars
     }
 
     /// <summary>Starts an activity and waits for its result (OK, and its data).</summary>
