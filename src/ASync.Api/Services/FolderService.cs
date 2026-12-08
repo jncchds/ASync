@@ -101,7 +101,8 @@ public class FolderService(
             Mode = req.Mode,
             Encryption = req.Encryption,
             Kind = req.Kind,
-            Layout = FolderLayout.Open,
+            // Photos, contacts and calendars keep the repository layout until their trees have the open one (path templates).
+            Layout = req.Kind == FolderKind.Files ? FolderLayout.Open : FolderLayout.Repository,
             PathTemplate = req.Kind == FolderKind.Photos && !string.IsNullOrWhiteSpace(req.PathTemplate) ? req.PathTemplate.Trim() : null,
             StorageBackendId = backend.Id,
             StorageBackend = backend,

@@ -1,4 +1,5 @@
 using System.Text;
+using ASync.Client.Core.Documents;
 using ASync.Client.Core.Sync;
 using ASync.Contracts;
 using ASync.Engine.Backup;
@@ -6,6 +7,7 @@ using ASync.Engine.Crypto;
 using ASync.Engine.Local;
 using ASync.Engine.Maintenance;
 using ASync.Engine.Open;
+using ASync.Engine.Repository;
 using ASync.Engine.Storage;
 using ASync.Tests.Engine;
 
@@ -42,6 +44,40 @@ public sealed class OpenBackupTests : IDisposable
     private Task<OpenBackupJob.Result> RunAsync(OpenFolder open, bool encrypted) =>
         new OpenBackupJob(open, Folder(encrypted ? FolderEncryption.Transport : FolderEncryption.None), Device, "Laptop",
             new FileSystemTree(_local.Path), _state.Path).RunAsync();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASnapshotFile_IsReadAtAnyOffset_FromTheLiveTree_ThePendingStore_AndThePacks(bool encrypted)
+    {
+        var open = await CreateAsync(encrypted);
+        var first = TestData.Random(300_000, seed: 31);
+        _local.File("big.bin", first, T0);
+        var snapshot = (await RunAsync(open, encrypted)).Backup.Snapshot;
+
+        async Task AssertReadsAsync()
+        {
+            var node = (await open.History.LoadTreeAsync(snapshot.Tree)).Nodes.Single(n => n.Name == "big.bin");
+            Assert.Null(node.Content);
+            await using var reader = new SnapshotRangeReader(open.History, node, path: "big.bin");
+            Assert.Equal(first.Length, reader.Length);
+            foreach (var (offset, length) in new[] { (100_000L, 50_000), (10L, 1_000), (299_990L, 100) })
+            {
+                var buffer = new byte[length];
+                var n = await reader.ReadAtAsync(offset, buffer);
+                var expected = first.AsSpan((int)offset, (int)Math.Min(length, first.Length - offset));
+                Assert.Equal(expected.ToArray(), buffer.AsSpan(0, n).ToArray());
+            }
+        }
+
+        await AssertReadsAsync(); // the live file
+        _local.File("big.bin", TestData.Random(300_000, seed: 32), T0.AddMinutes(1));
+        await RunAsync(open, encrypted);
+        await AssertReadsAsync(); // the replaced version, kept in the history store
+        await new RepositoryMaintenance(open.History).PruneAsync();
+        await open.History.LoadIndexAsync();
+        await AssertReadsAsync(); // packed by the prune
+    }
 
     [Theory]
     [InlineData(false)]

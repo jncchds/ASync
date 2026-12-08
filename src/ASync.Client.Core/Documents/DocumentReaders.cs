@@ -108,13 +108,53 @@ public sealed class SnapshotRangeReader : IDocumentReader
     private byte[] _chunk = [];
     private long _fetched;
 
-    public SnapshotRangeReader(Repo repository, TreeNode file, Func<CancellationToken, Task>? reloadIndex = null)
+    /// <param name="path">The file's path in the snapshot: an open-layout file not packed yet is read from the history store's
+    /// pending files or the live tree (<see cref="Repo.OpenFileAsync"/>), sequentially.</param>
+    public SnapshotRangeReader(Repo repository, TreeNode file, Func<CancellationToken, Task>? reloadIndex = null, string? path = null)
     {
         if (file.Type != NodeType.File) throw new ArgumentException($"\"{file.Name}\" is not a file.");
         _repository = repository;
-        _chunks = file.Content ?? [];
+        _file = file;
+        _path = path;
+        _chunks = file.Content ?? (file.Hash is { } hash ? repository.FindContent(hash)?.Blobs : null) ?? [];
+        _unpacked = file.Content is null && file.Hash is not null && _chunks.Count == 0 && file.Size > 0;
         Length = file.Size;
         _reloadIndex = reloadIndex ?? repository.LoadIndexAsync;
+    }
+
+    private readonly TreeNode _file;
+    private readonly string? _path;
+    private readonly bool _unpacked;
+    private Stream? _stream;
+    private long _streamAt;
+
+    /// <summary>An unpacked open-layout file: a forward stream, opened again for a read before its position.</summary>
+    private async Task<int> ReadUnpackedAsync(long offset, Memory<byte> buffer, CancellationToken ct)
+    {
+        if (_path is null) throw new InvalidOperationException($"\"{_file.Name}\" is read by its path; none was given.");
+        if (_stream is null || offset < _streamAt)
+        {
+            if (_stream is not null) await _stream.DisposeAsync();
+            _stream = await _repository.OpenFileAsync(_file, _path, ct);
+            _streamAt = 0;
+        }
+        var skip = new byte[64 * 1024];
+        while (_streamAt < offset)
+        {
+            var n = await _stream.ReadAsync(skip.AsMemory(0, (int)Math.Min(skip.Length, offset - _streamAt)), ct);
+            if (n == 0) return 0;
+            _streamAt += n;
+        }
+        var total = 0;
+        while (total < buffer.Length)
+        {
+            var n = await _stream.ReadAsync(buffer[total..], ct);
+            if (n == 0) break;
+            total += n;
+        }
+        _streamAt += total;
+        Interlocked.Add(ref _fetched, total);
+        return total;
     }
 
     public long Length { get; }
@@ -147,6 +187,7 @@ public sealed class SnapshotRangeReader : IDocumentReader
         await _gate.WaitAsync(ct);
         try
         {
+            if (_unpacked) return await ReadUnpackedAsync(offset, buffer, ct);
             var starts = await StartsAsync(ct);
             var total = 0;
             while (total < buffer.Length && offset < Length)
@@ -183,9 +224,9 @@ public sealed class SnapshotRangeReader : IDocumentReader
         }
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        if (_stream is not null) await _stream.DisposeAsync();
         _gate.Dispose();
-        return ValueTask.CompletedTask;
     }
 }

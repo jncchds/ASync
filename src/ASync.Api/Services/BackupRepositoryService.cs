@@ -5,6 +5,7 @@ using ASync.Core.Interfaces;
 using ASync.Core.Models;
 using ASync.Engine.Crypto;
 using ASync.Engine.Open;
+using ASync.Engine.Repository;
 using ASync.Engine.Storage;
 using Microsoft.AspNetCore.DataProtection;
 using Repo = ASync.Engine.Repository.Repository;
@@ -45,9 +46,9 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
 
     /// <summary>Opens the history of a folder the server can read (see <see cref="ServerReadable"/>) on <paramref name="backend"/>, the folder's root.</summary>
     public async Task<Repo> OpenHistoryAsync(Folder folder, IStorageBackend backend, CancellationToken ct) =>
-        folder.Layout == FolderLayout.Open
-            ? (await OpenFolderAsync(folder, backend, ct)).History
-            : await Repo.OpenAsync(backend, ServerKey(folder), ct);
+        folder.Layout == FolderLayout.Open ? (await OpenFolderAsync(folder, backend, ct)).History
+        : folder.Encryption == FolderEncryption.None ? await Repo.OpenWithSecretAsync(backend, "", ct)
+        : await Repo.OpenAsync(backend, ServerKey(folder), ct);
 
     /// <summary>An open-layout folder the server can read: its live tree (decrypted) and its history store.</summary>
     public Task<OpenFolder> OpenFolderAsync(Folder folder, IStorageBackend backend, CancellationToken ct) =>
@@ -73,6 +74,19 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
             // the repository layout; it can be converted to the open layout afterwards.
             if (folder.Mode == SyncMode.Backup && await Repo.ExistsAsync(backend, ct)) folder.Layout = FolderLayout.Repository;
             return await CreateOrAdoptAsync(folder, adoptWith, ct);
+        }
+        if (folder.Layout == FolderLayout.Repository)
+        {
+            // Photos, contacts and calendars (until their open layout): an unencrypted repository, opened without a secret.
+            if (await Repo.ExistsAsync(backend, ct))
+            {
+                try { await Repo.OpenWithSecretAsync(backend, "", ct); }
+                catch (WrongKeyException) { throw new RepositorySetupException("That directory holds an encrypted backup repository. Choose another directory."); }
+                return (null, null, null);
+            }
+            var keys = RepositoryKeys.Generate();
+            await Repo.InitAsync(backend, keys, [KeyFile.ForOpen(keys)], ct: ct);
+            return (null, null, null);
         }
         if (await Repo.ExistsAsync(backend, ct))
             throw new RepositorySetupException("That directory holds a backup repository of an older ASync. Choose another directory, or create the " +
