@@ -162,6 +162,22 @@ public sealed class ConversionServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ATwoWayFolderOfAnEarlierVersion_WithoutLayoutFile_IsAdoptedAndEncrypted()
+    {
+        var folder = await CreateAsync("shared", FolderEncryption.None, mode: SyncMode.TwoWay);
+        var dir = Path.Combine(_store.Path, "shared");
+        Directory.Delete(Path.Combine(dir, ".async"), recursive: true); // as an earlier version left it: the plain tree only
+        File.WriteAllText(Path.Combine(dir, "notes.txt"), "plain notes");
+
+        await ConvertAsync(folder, FolderEncryption.Transport);
+
+        Assert.Equal((FolderEncryption.Transport, FolderLayout.Open), (folder.Encryption, folder.Layout));
+        Assert.False(File.Exists(Path.Combine(dir, "notes.txt")));
+        await using var root = await _cache.OpenDedicatedAsync(folder);
+        Assert.Equal("plain notes"u8.ToArray(), await (await _repositories.OpenFolderAsync(folder, root, default)).Live.ReadAllBytesAsync("notes.txt"));
+    }
+
+    [Fact]
     public async Task WhatCannotBeConverted_IsRefused()
     {
         var plain = await CreateAsync("plain", FolderEncryption.None, mode: SyncMode.TwoWay);

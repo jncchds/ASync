@@ -12,6 +12,15 @@
   open-layout folders (nothing changes on the storage); existing Backup folders, and photo, contact and calendar backups
   for now, keep their repository format. `restore --repo` reads open-layout folders, an unencrypted one without a key.
   Design: `docs/design/open-layout.md`.
+- feat: **Convert…, photos as files, and moving from Nextcloud.** *Convert…* in a folder's ⋯ menu turns a Backup folder
+  of an earlier version into an ordinary folder on the storage, keeping every snapshot, or changes a folder's encryption
+  in place. The server does it in the background, picks up where it stopped after a restart, and shows how far it is on
+  the folder's card. A conversion that involves end-to-end encryption runs on a device: `async-cli convert`. Photos,
+  contacts and calendars are kept as ordinary files too. Photos go to `2026/05/IMG_1234.jpg` by default, or where
+  *Advanced → Where photos go* says, and a photo already there is not uploaded again. End-to-end encryption is now
+  offered for Mirror and two-way folders. Taking over a folder already on the storage (a Nextcloud folder) uploads
+  nothing a device already has: the server compares contents for it. A version replaced after the storage was copied
+  elsewhere (modification times lost) is still kept. README: "Moving from Nextcloud".
 - fix(web): **a removed device in a folder** (removing a computer or phone and adding it again makes a new device) no
   longer offers an *Edit* that fails with "Choose one of your devices.". It is marked *Removed device*, and **Move to…**
   gives its folder path, ignore list and settings to another device (the one with the same name first), then takes the

@@ -64,9 +64,13 @@ public class ConversionService(IFolderRepository folders, FolderBackendCache bac
         if (kind == ConversionKind.Encryption && req.Snapshot is not null)
             return ServiceResult<ConvertFolderResultDto>.Fail("Only a backup repository's conversion takes a snapshot.");
         string? recoveryKey = null;
-        if (kind == ConversionKind.Encryption && req.Encryption == FolderEncryption.Transport)
+        if (kind == ConversionKind.Encryption && folder.Encryption == FolderEncryption.None)
         {
-            try { recoveryKey = await AddServerKeyAsync(folder, ct); }
+            try
+            {
+                await EnsureLayoutAsync(folder, ct);
+                if (req.Encryption == FolderEncryption.Transport) recoveryKey = await AddServerKeyAsync(folder, ct);
+            }
             catch (Exception e) when (e is IOException or InvalidOperationException or WrongKeyException or HttpRequestException)
             {
                 return ServiceResult<ConvertFolderResultDto>.Fail($"Could not prepare the folder's keys: {e.Message}");
@@ -82,6 +86,16 @@ public class ConversionService(IFolderRepository folders, FolderBackendCache bac
         logger.LogInformation("Conversion of folder {FolderId} ({Kind}, to {Encryption}) started, run by the {RunBy}.", folder.Id, kind, req.Encryption, runBy);
         await NotifyAsync(folder, configChanged: true);
         return ServiceResult<ConvertFolderResultDto>.Ok(new ConvertFolderResultDto(conversion, recoveryKey));
+    }
+
+    /// <summary>
+    /// A Mirror or two-way folder of an earlier version is a plain tree without <c>.async/layout.json</c>: it is adopted as an
+    /// unencrypted open-layout folder first, as creating it would.
+    /// </summary>
+    private async Task EnsureLayoutAsync(Folder folder, CancellationToken ct)
+    {
+        await using var root = await backendCache.OpenDedicatedAsync(folder);
+        if (await OpenFolder.ReadLayoutAsync(root, ct) is null) await OpenFolder.CreateUnencryptedAsync(root, ct);
     }
 
     /// <summary>An unencrypted folder that will be encrypted with the server's key: its server and recovery key files.</summary>

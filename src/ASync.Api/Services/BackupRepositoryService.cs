@@ -93,7 +93,7 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
     }
 
     /// <summary>
-    /// Creates a repository opened by a random server key and by a new recovery key, or, given
+    /// Creates an encrypted open-layout folder opened by a random server key and by a new recovery key, or, given
     /// <paramref name="adoptWith"/>, takes over the one already there. Returns the server key (protected), the new
     /// recovery key (null when adopting: the person already has theirs) and when the recovery key was made.
     /// </summary>
@@ -134,15 +134,9 @@ public class BackupRepositoryService(IFolderRepository folders, FolderBackendCac
         var keys = RepositoryKeys.Generate();
         var recoveryKey = RecoveryKey.Generate();
         KeyFile[] newKeyFiles = [KeyFile.ForServerKey(keys, serverKey), KeyFile.ForRecoveryKey(keys, recoveryKey)];
-        if (folder.Layout == FolderLayout.Open)
-        {
-            try { await OpenFolder.CreateAsync(root, encrypted: true, keys, newKeyFiles, ct); }
-            catch (InvalidOperationException e) { throw new RepositorySetupException(e.Message); }
-        }
-        else
-        {
-            await Repo.InitAsync(backend, keys, newKeyFiles, ct: ct);
-        }
+        // New folders get the open layout only; the repository layout is for repositories that already exist (taken over above).
+        try { await OpenFolder.CreateAsync(root, encrypted: true, keys, newKeyFiles, ct); }
+        catch (InvalidOperationException e) { throw new RepositorySetupException(e.Message); }
         return (protectedKey, recoveryKey, Now);
     }
 

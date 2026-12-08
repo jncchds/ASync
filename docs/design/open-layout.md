@@ -1,11 +1,12 @@
-# Open layout (task D1)
+# Open layout (tasks D1, D2)
 
 Status: **approved** by the user on 2026-12-08 (one copy of history; Mirror/TwoWay keep versions and trash; new folders default to no encryption; devices of a Backup folder share one tree). AGENTS.md links here; this file is the reference for the format.
 
-Implementation (task D1): the engine (sections 1–6), device backup runs and Mirror/TwoWay on encrypted trees, server
-set-up, browsing, maintenance and purges, the web UI and app choice of encryption. Left for the next task: Photos,
-Contacts and Calendars in the open layout with templates (section 7; they keep the repository layout until then),
-conversion (section 9) and adoption by a gateway hash (section 10). See AGENTS.md "Open layout".
+Implementation: task D1 built the engine (sections 1–6), device backup runs and Mirror/TwoWay on encrypted trees, server
+set-up, browsing, maintenance and purges, and the choice of encryption in the web UI and the app. Task D2 added Photos,
+Contacts and Calendars in the open layout with templates (section 7), conversion jobs (section 9), adoption by a gateway
+hash (section 10) and end-to-end encryption for Mirror and TwoWay. The "As built" notes say where the code differs from
+the plan. See AGENTS.md "Open layout".
 
 The goal, in the user's words: *"an easy conversion between an existing backup via Nextcloud or similar and ASync."*
 A folder on storage is an ordinary tree that Nextcloud, an SMB share or a bucket shows as it is. ASync keeps its
@@ -197,6 +198,20 @@ Default `{yyyy}/{MM}/{name}`; for a Nextcloud instant-upload folder, for example
 - Contacts and calendars: one file per collection, `{collection}.vcf` / `{collection}.ics` at the root (today's
   `CollectionLayout` names); no template.
 
+**As built (D2):**
+- `OpenMedia.PlaceAsync` places assets oldest first (date, then id), so clashes resolve the same way on every run. A
+  file already at the path with the same size and time, or the same SHA-256 as the asset's original, is adopted
+  instead of getting a suffix. The device's `media.json` keeps each asset's path and its sidecar's hash.
+- Sidecars are written after the sync (`OpenMedia.WriteSidecarsAsync`): a changed one is preserved into the history
+  store first, and the sidecar of an asset that left the selection is deleted. They name the placed files, and they
+  are snapshotted with the tree (`OpenFolder.IsSnapshotted`: the live tree plus `.async/media/`).
+- The template can be edited later (web form under *Advanced*, the app's add-folder view); assets already placed keep
+  their path.
+- Contacts and calendars keep today's tree: a directory per account or calendar with `account.json`. Their generated
+  files are uploaded when their hash changes (`BaseEntry.Hash`), since a regenerated file may keep its size and time.
+- `MediaRestorer` and `CollectionRestorer` read through `Repository.OpenFileAsync`; for open-layout snapshots
+  (`Source == "folder"`) sidecars come from `.async/media/`.
+
 ## 8. Data model
 
 - `Folder.Encryption`: new value `None`. Migration: Mirror and TwoWay folders become `None` (that is what they are on
@@ -222,6 +237,24 @@ again where it stopped.
   2. Write the chosen snapshot (default: the newest; any source) into the live tree, encrypted if the folder stays
      encrypted. Further runs work on the open layout.
   - "Replay oldest to newest" is unnecessary: the snapshots are already in the history store.
+
+**As built (D2):** `OpenLayoutConverter` with a state file `.async/convert.json` (`Kind`, `Encrypted`, `Snapshot`,
+`Started`, `Moved`):
+- Repository → open copies the key files first, moves `data/`, `index/` and `snapshots/`, and `config` last; leftover
+  root key files and locks are removed only until the move is recorded. A resumed job breaks the history's locks (the
+  interrupted job held them). The live tree is written file by file, skipping files that already match; then
+  `layout.json` and the state file goes. An encrypted repository may also become `None` here (an Open key file
+  replaces the others).
+- Encrypted ↔ none adds the new key files first, packs `pending/` (a prune) so only the live tree and `.async/` files
+  need rewriting, rewrites every file under its new name (a name that decrypts tells done from to-do), drops
+  `.async/names` when decrypting, removes emptied directories, then writes `layout.json` and the final key files.
+- **Not built:** the offer to start a new history store when going from none to encrypted; the web dialog warns
+  instead. Server key ↔ end-to-end is refused: convert to none first.
+- The server's part: `ConversionService` (start, run, device reports), `ConversionWorker` (one job at a time, every
+  minute and when signalled, continues after a restart), `POST api/folders/{id}/convert`,
+  `PUT api/sync/folders/{id}/conversion`, `async-cli convert` (`DeviceConversion`). While a job runs devices see the
+  folder as paused (instead of a 409 per run) and the server skips its prune and check. A Mirror or TwoWay folder of an
+  earlier version without `layout.json` is adopted as unencrypted first.
 - **Encrypted ↔ none, in place:** each live file is read, decrypted (or encrypted) and written under its new name,
   then the old one is deleted. A name that decrypts is still to do (to none) or done (to encrypted), so resuming
   needs no list. Then the key files change: to none, an `Open` key file is added and the others are deleted; to
@@ -239,6 +272,12 @@ Creating a folder on a path that holds a plain tree (a Nextcloud folder) adopts 
   call (`GET storage/hash?path=`), so the server reads it, not the device.
 - The first snapshot reads the device's copy for matching files, the storage for the rest.
 - Encrypted folders cannot adopt a plain tree directly: adopt it unencrypted, then convert (section 9).
+
+**As built (D2):** the gateway answers `GET storage/hash?path=` with `{ sha256 }` for the folder's devices only. On the
+device, `RemoteStorageBackend` implements `IContentHashing`, which `FolderSyncer` uses to compare when it can (other
+back-ends read the file). Mirror Upload adopts a first-seen file of the same size the way Backup does: the same time,
+or else the same content, is recorded as synced; a different one is uploaded. TwoWay compares the same way and makes a
+conflict copy when the contents differ.
 
 ## 11. What changes where
 
