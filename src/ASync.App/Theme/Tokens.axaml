@@ -2,13 +2,12 @@
   The web UI's tokens (src/async-ui/src/index.css) as Avalonia brushes, one dictionary per theme: lilac-white by day,
   deep plum at night, fuchsia accent. Same names in PascalCase (- -text-muted → TextMuted). The derived colour-mix tokens
   are written out with their alpha (#AARRGGBB here, #RRGGBBAA in CSS). Views never hard-code a colour; new UI uses these.
-  The Fluent keys at the end make the stock controls (text boxes, check boxes, toggles) use the same palette.
+  Each theme ends with Fluent keys taken from these tokens, so stock controls use the same palette.
 -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Light">
-      <Color x:Key="AccentColor">#a21caf</Color>
       <SolidColorBrush x:Key="Bg" Color="#faf5fb" />
       <SolidColorBrush x:Key="Surface" Color="#ffffff" />
       <SolidColorBrush x:Key="BorderBrush" Color="#e9d8ed" />
@@ -29,10 +28,23 @@
       <SolidColorBrush x:Key="DangerLine" Color="#59c8233f" />
       <SolidColorBrush x:Key="MutedFaint" Color="#2177607d" />
       <SolidColorBrush x:Key="Backdrop" Color="#662a1530" />
-      <SolidColorBrush x:Key="Shadow" Color="#332a1530" />
+      <BoxShadows x:Key="Shadow">0 8 32 0 #332a1530</BoxShadows>
+      <SolidColorBrush x:Key="InputBg" Color="#fdf9fd" />
+      <SolidColorBrush x:Key="BorderHover" Color="#d8bfde" />
+      <SolidColorBrush x:Key="Placeholder" Color="#9a869f" />
+      <!-- Fluent's own keys from the tokens, so stock controls (text boxes, check boxes, toggles) use them. -->
+      <StaticResource x:Key="TextControlBackground" ResourceKey="InputBg" />
+      <StaticResource x:Key="TextControlBackgroundPointerOver" ResourceKey="InputBg" />
+      <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="InputBg" />
+      <StaticResource x:Key="TextControlBorderBrush" ResourceKey="BorderBrush" />
+      <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="BorderHover" />
+      <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="Accent" />
+      <StaticResource x:Key="TextControlForeground" ResourceKey="Text" />
+      <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="Text" />
+      <StaticResource x:Key="TextControlForegroundPointerOver" ResourceKey="Text" />
+      <StaticResource x:Key="TextControlPlaceholderForeground" ResourceKey="Placeholder" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
-      <Color x:Key="AccentColor">#c026d3</Color>
       <SolidColorBrush x:Key="Bg" Color="#130c17" />
       <SolidColorBrush x:Key="Surface" Color="#1d1323" />
       <SolidColorBrush x:Key="BorderBrush" Color="#392841" />
@@ -53,9 +65,24 @@
       <SolidColorBrush x:Key="DangerLine" Color="#59ff7a85" />
       <SolidColorBrush x:Key="MutedFaint" Color="#21b39fba" />
       <SolidColorBrush x:Key="Backdrop" Color="#99000000" />
-      <SolidColorBrush x:Key="Shadow" Color="#80000000" />
+      <BoxShadows x:Key="Shadow">0 8 32 0 #80000000</BoxShadows>
+      <SolidColorBrush x:Key="InputBg" Color="#160e1b" />
+      <SolidColorBrush x:Key="BorderHover" Color="#55405f" />
+      <SolidColorBrush x:Key="Placeholder" Color="#8a7691" />
+      <!-- Fluent's own keys from the tokens, so stock controls (text boxes, check boxes, toggles) use them. -->
+      <StaticResource x:Key="TextControlBackground" ResourceKey="InputBg" />
+      <StaticResource x:Key="TextControlBackgroundPointerOver" ResourceKey="InputBg" />
+      <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="InputBg" />
+      <StaticResource x:Key="TextControlBorderBrush" ResourceKey="BorderBrush" />
+      <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="BorderHover" />
+      <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="Accent" />
+      <StaticResource x:Key="TextControlForeground" ResourceKey="Text" />
+      <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="Text" />
+      <StaticResource x:Key="TextControlForegroundPointerOver" ResourceKey="Text" />
+      <StaticResource x:Key="TextControlPlaceholderForeground" ResourceKey="Placeholder" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
+
 
   <!-- Inter from Avalonia.Fonts.Inter (registered by WithInterFont()), falling back to the system's sans-serif. -->
   <FontFamily x:Key="AppFont">fonts:Inter#Inter, $Default</FontFamily>

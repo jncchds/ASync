@@ -5,7 +5,7 @@
              x:DataType="vm:AddFolderViewModel">
   <StackPanel Spacing="12">
     <Grid ColumnDefinitions="*,Auto" Margin="2,0,0,0">
-      <TextBlock Classes="h1" Name="AddFolderTitle" Text="{Binding Title}" VerticalAlignment="Center" TextWrapping="Wrap" />
+      <TextBlock Classes="h1" Name="AddFolderTitle" Text="{Binding Title}" VerticalAlignment="Center" />
       <Button Grid.Column="1" Classes="secondary" Name="CloseAddFolder" Content="Cancel" Command="{Binding CloseCommand}" />
     </Grid>
 
@@ -20,14 +20,14 @@
     <!-- This device may not add folders: where to allow it. -->
     <Border Classes="notice" Name="Refusal" IsVisible="{Binding IsRefused}">
       <StackPanel Spacing="8">
-        <TextBlock Name="RefusalText" Text="{Binding Refusal}" TextWrapping="Wrap" />
+        <TextBlock Name="RefusalText" Text="{Binding Refusal}" />
         <Button Classes="small secondary" Name="ReloadOptions" Content="Try again" Command="{Binding ReloadCommand}" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
 
-    <Border Classes="notice danger" IsVisible="{Binding HasError}">
+    <Border Classes="notice error" IsVisible="{Binding HasError}">
       <StackPanel Spacing="8">
-        <SelectableTextBlock Name="AddFolderError" Text="{Binding Error}" TextWrapping="Wrap" />
+        <SelectableTextBlock Name="AddFolderError" Text="{Binding Error}" />
         <Button Classes="small secondary" Content="Try again" Command="{Binding ReloadCommand}" HorizontalAlignment="Left"
                 IsVisible="{Binding !Loaded}" />
       </StackPanel>
@@ -53,7 +53,7 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Classes="muted small" Text="{Binding ModeHint}" TextWrapping="Wrap" />
+          <TextBlock Classes="muted small" Text="{Binding ModeHint}" />
         </StackPanel>
 
         <StackPanel Spacing="4" IsVisible="{Binding ShowDirection}">
@@ -66,13 +66,13 @@
 
         <StackPanel Spacing="4" IsVisible="{Binding !EndToEnd}">
           <CheckBox Name="Encrypted" Content="Encrypt on the storage" IsChecked="{Binding Encrypted}" />
-          <TextBlock Classes="muted small" TextWrapping="Wrap"
+          <TextBlock Classes="muted small"
                      Text="Off: the folder is kept as ordinary files, which other apps on the storage (Nextcloud, a file manager) can show. On: names and contents are encrypted there, and the server keeps the key." />
         </StackPanel>
 
         <StackPanel Spacing="4">
           <CheckBox Name="EndToEnd" Content="End-to-end encryption" IsChecked="{Binding EndToEnd}" />
-          <TextBlock Classes="muted small" TextWrapping="Wrap"
+          <TextBlock Classes="muted small"
                      Text="Files are encrypted on your devices with a passphrase you choose next; nobody can read them on the storage without it, not even the server's admin." />
         </StackPanel>
 
@@ -83,20 +83,20 @@
               <DataTemplate DataType="vm:StorageChoice"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBlock Classes="muted small" TextWrapping="Wrap" IsVisible="{Binding HasNoStorage}"
+          <TextBlock Classes="muted small" IsVisible="{Binding HasNoStorage}"
                      Text="There is no storage to put folders on yet: add one in the web UI (Storage)." />
         </StackPanel>
 
         <StackPanel Spacing="4">
           <TextBlock Classes="label" Text="Directory on the storage" />
           <TextBox Name="RootPath" Text="{Binding RootPath}" PlaceholderText="e.g. photos" Classes="mono" />
-          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Folders never share a directory, nor one inside another. It cannot change later." />
+          <TextBlock Classes="muted small" Text="Folders never share a directory, nor one inside another. It cannot change later." />
         </StackPanel>
 
         <StackPanel Spacing="4" IsVisible="{Binding ForPhotos}">
           <TextBlock Classes="label" Text="Where photos go" />
           <TextBox Name="PathTemplate" Text="{Binding PathTemplate}" Classes="mono" />
-          <TextBlock Classes="muted small" TextWrapping="Wrap"
+          <TextBlock Classes="muted small"
                      Text="Parts: {yyyy} {MM} {dd} {name} {stem} {ext} {type} {album} {device}. For a Nextcloud upload folder, for example InstantUpload/Camera/{yyyy}/{MM}/{name}." />
         </StackPanel>
 
@@ -107,7 +107,7 @@
               <DataTemplate DataType="vm:IntervalChoice"><TextBlock Text="{Binding Label}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Also when files change and on Sync now. Retention, excludes and the rest are in the web UI." />
+          <TextBlock Classes="muted small" Text="Also when files change and on Sync now. Retention, excludes and the rest are in the web UI." />
         </StackPanel>
 
         <StackPanel Spacing="4" IsVisible="{Binding ShowChangeDelay}">
@@ -117,7 +117,7 @@
               <DataTemplate DataType="vm:ChangeDelayChoice"><TextBlock Text="{Binding Label}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{Binding ChangeDelayHint}" />
+          <TextBlock Classes="muted small" Text="{Binding ChangeDelayHint}" />
         </StackPanel>
       </StackPanel>
     </Border>
@@ -126,15 +126,15 @@
     <Border Classes="card" Name="JoinFolderForm" IsVisible="{Binding ShowJoinForm}">
       <StackPanel Spacing="12">
         <TextBlock Classes="label" Text="Folder" />
-        <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasNothingToJoin}" Name="NothingToJoin"
+        <TextBlock Classes="muted" IsVisible="{Binding HasNothingToJoin}" Name="NothingToJoin"
                    Text="This device is already part of every folder of the account. Create a new one instead." />
         <ListBox Name="JoinableFolders" ItemsSource="{Binding JoinableFolders}" SelectedItem="{Binding SelectedFolder}"
                  IsVisible="{Binding !HasNothingToJoin}" Background="Transparent">
           <ListBox.ItemTemplate>
             <DataTemplate DataType="vm:JoinableFolder">
               <StackPanel Spacing="2" Margin="0,4">
-                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Classes="muted small" Text="{Binding Description}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                <TextBlock Classes="muted small" Text="{Binding Description}" />
               </StackPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>
@@ -152,32 +152,32 @@
     <!-- Where it lives here: both forms. -->
     <Border Classes="card" Name="LocalCard" IsVisible="{Binding ShowLocal}">
       <StackPanel Spacing="8">
-        <TextBlock Classes="label" Text="{Binding LocalTitle}" TextWrapping="Wrap" />
+        <TextBlock Classes="label" Text="{Binding LocalTitle}" />
         <StackPanel Spacing="8" IsVisible="{Binding ForFiles}">
           <StackPanel Spacing="4" IsVisible="{Binding ShowPresets}">
             <ComboBox Name="Preset" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" PlaceholderText="Start from a preset (optional)"
                       HorizontalAlignment="Stretch">
               <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:PresetChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate>
+                <DataTemplate x:DataType="vm:PresetChoice"><TextBlock Text="{Binding Label}" /></DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBlock Classes="muted small" Name="PresetDescription" Text="{Binding PresetDescription}" TextWrapping="Wrap" IsVisible="{Binding HasPreset}" />
+            <TextBlock Classes="muted small" Name="PresetDescription" Text="{Binding PresetDescription}" IsVisible="{Binding HasPreset}" />
           </StackPanel>
           <TextBox Name="LocalPath" Text="{Binding LocalPath}" Classes="mono" IsVisible="{Binding CanTypePath}"
                    PlaceholderText="A folder on this computer" />
-          <TextBlock Name="LocalDisplay" Classes="mono" Text="{Binding LocalDisplay}" TextWrapping="Wrap" IsVisible="{Binding IsPhone}"
+          <TextBlock Name="LocalDisplay" Classes="mono" Text="{Binding LocalDisplay}" IsVisible="{Binding IsPhone}"
                      Classes.muted="{Binding !HasLocalPath}" />
           <Button Classes="secondary" Name="ChooseLocal" Content="Choose folder…" Command="{Binding ChooseLocalCommand}" HorizontalAlignment="Left" />
-          <TextBlock Classes="muted small" Name="IgnoreSummary" Text="{Binding IgnoreSummary}" TextWrapping="Wrap" />
+          <TextBlock Classes="muted small" Name="IgnoreSummary" Text="{Binding IgnoreSummary}" />
           <Button Classes="secondary small" Name="ChooseIgnored" Content="Choose what to ignore…" Command="{Binding ChooseIgnoredCommand}"
                   HorizontalAlignment="Left" />
         </StackPanel>
         <StackPanel Spacing="8" IsVisible="{Binding ForPhotos}">
-          <TextBlock Name="MediaText" Text="{Binding MediaText}" TextWrapping="Wrap" />
+          <TextBlock Name="MediaText" Text="{Binding MediaText}" />
           <Button Classes="secondary" Name="ChooseMedia" Content="Choose photos…" Command="{Binding ChoosePhotosCommand}" HorizontalAlignment="Left" />
         </StackPanel>
         <StackPanel Spacing="8" IsVisible="{Binding ForCollections}">
-          <TextBlock Name="CollectionsText" Text="{Binding CollectionsText}" TextWrapping="Wrap" />
+          <TextBlock Name="CollectionsText" Text="{Binding CollectionsText}" />
           <Button Classes="secondary" Name="ChooseCollections" Content="{Binding ChooseCollectionsText}" Command="{Binding ChooseCollectionsCommand}" HorizontalAlignment="Left" />
         </StackPanel>
       </StackPanel>
@@ -191,11 +191,11 @@
     <!-- A new standard Backup folder: its recovery key, once. -->
     <Border Classes="card" Name="CreatedRecoveryKey" IsVisible="{Binding HasRecoveryKey}">
       <StackPanel Spacing="12">
-        <TextBlock Classes="h2" Text="{Binding CreatedText}" TextWrapping="Wrap" />
-        <TextBlock TextWrapping="Wrap"
+        <TextBlock Classes="h2" Text="{Binding CreatedText}" />
+        <TextBlock
                    Text="This is its recovery key: write it down or store it in a password manager now. It is shown only this once." />
-        <SelectableTextBlock Name="RecoveryKeyText" Classes="mono" Text="{Binding RecoveryKey}" TextWrapping="Wrap" FontSize="15" />
-        <TextBlock Classes="muted small" TextWrapping="Wrap"
+        <SelectableTextBlock Name="RecoveryKeyText" Classes="mono" Text="{Binding RecoveryKey}" FontSize="15" />
+        <TextBlock Classes="muted small"
                    Text="It opens the backups without this server (after losing its database, or on another server). The web UI can make a new one later." />
         <Button Name="RecoveryKeyDone" Content="I have written it down" Command="{Binding CloseCommand}" HorizontalAlignment="Left" />
       </StackPanel>

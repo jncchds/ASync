@@ -41,13 +41,13 @@
         <!-- The device-code flow: start, show the code, wait. -->
         <StackPanel Spacing="10" IsVisible="{Binding UseDeviceCode}">
           <StackPanel Spacing="10" IsVisible="{Binding IsNotWaiting}">
-            <TextBlock Classes="muted" Text="{Binding DeviceCodeIntro}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" Text="{Binding DeviceCodeIntro}" />
             <Button Name="StartDeviceCode" Content="Get a code" Command="{Binding StartDeviceCodeCommand}" HorizontalAlignment="Left" />
           </StackPanel>
           <Border Classes="notice info" IsVisible="{Binding IsWaiting}">
             <StackPanel Spacing="8">
               <TextBlock Classes="code" Name="UserCode" Text="{Binding Pending.UserCode}" />
-              <TextBlock Name="ApproveHint" Text="{Binding ApproveHint}" TextWrapping="Wrap" />
+              <TextBlock Name="ApproveHint" Text="{Binding ApproveHint}" />
               <TextBlock Classes="muted small" Text="{Binding ExpiresText}" />
               <WrapPanel ItemSpacing="8" LineSpacing="8">
                 <Button Classes="small" Content="Open the approval page" Command="{Binding OpenApprovalLinkCommand}" IsVisible="{Binding OffersWebUi}" />
@@ -61,7 +61,7 @@
           </Border>
         </StackPanel>
 
-        <Border Classes="notice danger" IsVisible="{Binding HasError}">
+        <Border Classes="notice error" IsVisible="{Binding HasError}">
           <TextBlock Name="Error" Text="{Binding Error}" />
         </Border>
       </StackPanel>

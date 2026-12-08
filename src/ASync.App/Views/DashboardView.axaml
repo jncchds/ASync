@@ -8,8 +8,8 @@
     <Border Classes="card" Name="BatteryPrompt" IsVisible="{Binding Shell.Background.ShowBatteryPrompt, FallbackValue=False}">
       <StackPanel Spacing="8">
         <TextBlock Name="BatteryPromptTitle" Text="{Binding Shell.Background.Texts.PromptTitle, FallbackValue=''}" FontWeight="SemiBold" />
-        <TextBlock Classes="muted" Name="BatteryPromptText" Text="{Binding Shell.Background.Texts.PromptExplanation, FallbackValue=''}" TextWrapping="Wrap" />
-        <TextBlock Classes="muted small" Text="{Binding Shell.Background.VendorHint, FallbackValue=''}" TextWrapping="Wrap"
+        <TextBlock Classes="muted" Name="BatteryPromptText" Text="{Binding Shell.Background.Texts.PromptExplanation, FallbackValue=''}" />
+        <TextBlock Classes="muted small" Text="{Binding Shell.Background.VendorHint, FallbackValue=''}"
                    IsVisible="{Binding Shell.Background.HasVendorHint, FallbackValue=False}" />
         <WrapPanel ItemSpacing="8" LineSpacing="8">
           <Button Name="AllowBackground" Content="Allow" Command="{Binding Shell.Background.AllowBatteryCommand, FallbackValue={x:Null}}" />
@@ -31,7 +31,7 @@
         <TextBlock Classes="muted">
           <Run Text="{Binding Account}" /><Run Text=" on " /><Run Text="{Binding ServerUrl}" />
         </TextBlock>
-        <Border Classes="notice danger" IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Border Classes="notice error" IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}">
           <TextBlock Text="{Binding Problem}" />
         </Border>
         <WrapPanel ItemSpacing="8" LineSpacing="8">
@@ -52,7 +52,7 @@
     <Border Classes="card" IsVisible="{Binding HasNoFolders}">
       <StackPanel Spacing="6">
         <TextBlock Text="No folders on this device yet." FontWeight="SemiBold" />
-        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding NoFoldersHint}" />
+        <TextBlock Classes="muted" Text="{Binding NoFoldersHint}" />
         <Button Classes="secondary" Content="Open the web UI" Command="{Binding Shell.OpenWebUiCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
                 IsVisible="{Binding Shell.OffersWebUi}" />
       </StackPanel>
@@ -76,15 +76,15 @@
                 <Border Classes="pill accent" IsVisible="{Binding IsEndToEnd}"><TextBlock Text="🔒 End-to-end" /></Border>
               </WrapPanel>
 
-              <TextBlock Classes="muted small mono" Text="{Binding LocalPath}" TextWrapping="Wrap" />
-              <TextBlock Classes="muted small" Name="MediaCounts" Text="{Binding MediaCountsText}" TextWrapping="Wrap"
+              <TextBlock Classes="muted small mono" Text="{Binding LocalPath}" />
+              <TextBlock Classes="muted small" Name="MediaCounts" Text="{Binding MediaCountsText}"
                          IsVisible="{Binding MediaCountsText, Converter={x:Static ObjectConverters.IsNotNull}}" />
               <Border Classes="notice" Name="PhotoAccess" IsVisible="{Binding PhotoAccessText, Converter={x:Static ObjectConverters.IsNotNull}}">
-                <TextBlock Classes="small" Text="{Binding PhotoAccessText}" TextWrapping="Wrap" />
+                <TextBlock Classes="small" Text="{Binding PhotoAccessText}" />
               </Border>
               <Border Classes="notice" Name="RestoreChoice" IsVisible="{Binding ChoosingRestore}">
                 <StackPanel Spacing="6">
-                  <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding RestoreQuestion}" TextWrapping="Wrap" />
+                  <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding RestoreQuestion}" />
                   <ComboBox Name="RestoreSnapshots" ItemsSource="{Binding RestoreChoices}" SelectedItem="{Binding SelectedRestore}" HorizontalAlignment="Stretch">
                     <ComboBox.ItemTemplate>
                       <DataTemplate DataType="vm:RestoreChoice"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate>
@@ -92,7 +92,7 @@
                   </ComboBox>
                   <ComboBox Name="RestoreTargets" ItemsSource="{Binding RestoreTargets}" SelectedItem="{Binding SelectedTarget}" HorizontalAlignment="Stretch"
                             IsVisible="{Binding ChoosesTarget}" />
-                  <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{Binding RestoreHint}" />
+                  <TextBlock Classes="muted small" Text="{Binding RestoreHint}" />
                   <WrapPanel ItemSpacing="6" LineSpacing="6">
                     <Button Classes="small" Name="ConfirmRestore" Content="Restore" Command="{Binding ConfirmRestoreCommand}" />
                     <Button Classes="small secondary" Content="Cancel" Command="{Binding CancelRestoreCommand}" />
@@ -101,12 +101,12 @@
               </Border>
               <StackPanel Spacing="4" Name="Restore" IsVisible="{Binding RestoreText, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <ProgressBar Value="{Binding RestorePercent}" Maximum="100" IsVisible="{Binding RestoreRunning}" />
-                <TextBlock Classes="muted small" Text="{Binding RestoreText}" TextWrapping="Wrap" />
+                <TextBlock Classes="muted small" Text="{Binding RestoreText}" />
               </StackPanel>
 
               <StackPanel Spacing="4" IsVisible="{Binding IsBusy}">
                 <ProgressBar Value="{Binding ProgressPercent}" IsIndeterminate="{Binding IsProgressIndeterminate}" Maximum="100" />
-                <TextBlock Classes="small" Name="ProgressStep" Text="{Binding ProgressStep}" TextWrapping="Wrap"
+                <TextBlock Classes="small" Name="ProgressStep" Text="{Binding ProgressStep}"
                            IsVisible="{Binding ProgressStep, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock Classes="muted small" Text="{Binding ProgressText}"
                            IsVisible="{Binding ProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -118,9 +118,9 @@
                 <Run Text="{Binding LastRunText}" /><Run Text=" · " /><Run Text="{Binding LastResultText}" />
               </TextBlock>
               <TextBlock Classes="muted small" Text="{Binding NextRunText}" />
-              <TextBlock Classes="muted small" Text="{Binding ConditionsText}" TextWrapping="Wrap"
+              <TextBlock Classes="muted small" Text="{Binding ConditionsText}"
                          IsVisible="{Binding ConditionsText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-              <TextBlock Classes="muted small mono" Name="IgnoreText" Text="{Binding IgnoreText}" TextWrapping="Wrap"
+              <TextBlock Classes="muted small mono" Name="IgnoreText" Text="{Binding IgnoreText}"
                          IsVisible="{Binding IgnoreText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
               <Border Classes="notice" IsVisible="{Binding EditingConditions}">
@@ -129,9 +129,9 @@
                   <CheckBox Name="UnmeteredOnly" Content="On Wi-Fi (not on mobile data or a metered hotspot)" IsChecked="{Binding EditUnmeteredOnly}" />
                   <CheckBox Name="ChargingOnly" Content="While charging" IsChecked="{Binding EditChargingOnly}" />
                   <CheckBox Name="BatteryNotLow" Content="When the battery is not low" IsChecked="{Binding EditBatteryNotLow}" />
-                  <TextBlock Classes="muted small" TextWrapping="Wrap"
+                  <TextBlock Classes="muted small"
                              Text="Scheduled runs, changes and wake-ups wait for these. Sync now runs at once." />
-                  <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{Binding ConditionsNote}" IsVisible="{Binding HasConditionsNote}" />
+                  <TextBlock Classes="muted small" Text="{Binding ConditionsNote}" IsVisible="{Binding HasConditionsNote}" />
                   <WrapPanel ItemSpacing="6" LineSpacing="6">
                     <Button Classes="small" Name="SaveConditions" Content="Save" Command="{Binding SaveConditionsCommand}" />
                     <Button Classes="small secondary" Content="Cancel" Command="{Binding CancelConditionsCommand}" />
@@ -143,15 +143,15 @@
                 <TextBlock Classes="small" Text="{Binding AlertText}" />
               </Border>
               <Border Classes="notice" IsVisible="{Binding CanBeUnlocked}">
-                <TextBlock Classes="small" TextWrapping="Wrap" Text="End-to-end encrypted and locked on this device: unlock it with the passphrase or the recovery key to back it up here." />
+                <TextBlock Classes="small" Text="End-to-end encrypted and locked on this device: unlock it with the passphrase or the recovery key to back it up here." />
               </Border>
               <Border Classes="notice" IsVisible="{Binding NeedsSetup}">
-                <TextBlock Classes="small" TextWrapping="Wrap" Text="End-to-end encrypted and not set up yet: choose its passphrase here (you get its recovery key once). Other devices then unlock it with the same passphrase." />
+                <TextBlock Classes="small" Text="End-to-end encrypted and not set up yet: choose its passphrase here (you get its recovery key once). Other devices then unlock it with the same passphrase." />
               </Border>
 
               <Border Classes="notice" Name="RealPathOffer" IsVisible="{Binding CanSwitchToRealPath}">
                 <StackPanel Spacing="6">
-                  <TextBlock Classes="small" TextWrapping="Wrap"
+                  <TextBlock Classes="small"
                              Text="With All files access this folder can use its real path: faster, and files that changed are noticed. Its sync state is kept: nothing is uploaded again." />
                   <Button Classes="small" Name="SwitchToRealPath" Content="{Binding SwitchText}" Command="{Binding SwitchToRealPathCommand}"
                           HorizontalAlignment="Left" />
@@ -179,10 +179,10 @@
                         IsVisible="{Binding !ConfirmingLeave}" />
               </WrapPanel>
 
-              <Border Classes="notice danger" Name="LeaveConfirm" IsVisible="{Binding ConfirmingLeave}">
+              <Border Classes="notice error" Name="LeaveConfirm" IsVisible="{Binding ConfirmingLeave}">
                 <StackPanel Spacing="6">
-                  <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding LeaveQuestion}" TextWrapping="Wrap" />
-                  <TextBlock Classes="small" Text="{Binding LeaveHint}" TextWrapping="Wrap" />
+                  <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding LeaveQuestion}" />
+                  <TextBlock Classes="small" Text="{Binding LeaveHint}" />
                   <WrapPanel ItemSpacing="6" LineSpacing="6">
                     <Button Classes="small danger" Name="ConfirmLeave" Content="Stop syncing" Command="{Binding ConfirmLeaveCommand}" />
                     <Button Classes="small secondary" Content="Cancel" Command="{Binding CancelLeaveCommand}" />

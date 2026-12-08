@@ -54,29 +54,17 @@
     </Border>
 
     <!-- What the last action did, or why it failed. -->
-    <Border Grid.Row="1" IsVisible="{Binding HasMessage}" Padding="14,8" BorderThickness="0,0,0,1"
-            Classes.error="{Binding MessageIsError}" Classes="banner">
-      <Border.Styles>
-        <Style Selector="Border.banner">
-          <Setter Property="Background" Value="{DynamicResource AccentFaint}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource AccentSoft}" />
-        </Style>
-        <Style Selector="Border.banner.error">
-          <Setter Property="Background" Value="{DynamicResource DangerFaint}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource DangerLine}" />
-        </Style>
-      </Border.Styles>
+    <Border Grid.Row="1" Classes="banner" Classes.error="{Binding MessageIsError}" IsVisible="{Binding HasMessage}">
       <Grid ColumnDefinitions="*,Auto">
-        <SelectableTextBlock Name="MessageText" Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13.5" />
+        <SelectableTextBlock Name="MessageText" Text="{Binding Message}" VerticalAlignment="Center" FontSize="13.5" />
         <Button Grid.Column="1" Classes="icon small" Content="✕" Command="{Binding DismissMessageCommand}" ToolTip.Tip="Dismiss" />
       </Grid>
     </Border>
 
     <!-- A new version: nothing is installed until "Install and restart" is pressed. -->
-    <Border Grid.Row="2" Name="UpdateBanner" IsVisible="{Binding Updates.ShowBanner}" Padding="14,10" BorderThickness="0,0,0,1"
-            Background="{DynamicResource AccentFaint}" BorderBrush="{DynamicResource AccentSoft}">
+    <Border Grid.Row="2" Classes="banner" Name="UpdateBanner" IsVisible="{Binding Updates.ShowBanner}">
       <StackPanel Spacing="8">
-        <TextBlock Name="UpdateText" Text="{Binding Updates.BannerText}" TextWrapping="Wrap" FontSize="13.5" />
+        <TextBlock Name="UpdateText" Text="{Binding Updates.BannerText}" FontSize="13.5" />
         <ProgressBar Value="{Binding Updates.Progress}" Maximum="100" IsVisible="{Binding Updates.ShowProgress}" Height="6" />
         <WrapPanel ItemSpacing="8" LineSpacing="8">
           <Button Classes="small" Name="InstallUpdate" Content="Install and restart" Command="{Binding Updates.InstallCommand}"

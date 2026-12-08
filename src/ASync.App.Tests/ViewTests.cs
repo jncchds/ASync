@@ -144,13 +144,20 @@ public class ViewTests
     {
         var (window, f) = await ShowAsync(Statuses.Connected());
         await using var _ = f;
-        static string Bg(Window w) => w.TryFindResource("Bg", w.ActualThemeVariant, out var b) && b is Avalonia.Media.ISolidColorBrush brush ? brush.Color.ToString() : "none";
+        static string Brush(Window w, string key) => w.TryFindResource(key, w.ActualThemeVariant, out var b) && b is Avalonia.Media.ISolidColorBrush brush ? brush.Color.ToString() : "none";
+        static string Bg(Window w) => Brush(w, "Bg");
 
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         Assert.Equal("#ff130c17", Bg(window));
+        // Fluent's keys follow the tokens in each theme.
+        Assert.Equal("#ff160e1b", Brush(window, "TextControlBackground"));
+        Assert.Equal("#ffc026d3", Brush(window, "TextControlBorderBrushFocused"));
+        Assert.True(window.TryFindResource("Shadow", window.ActualThemeVariant, out var shadow) && shadow is Avalonia.Media.BoxShadows);
         using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
         Application.Current.RequestedThemeVariant = ThemeVariant.Light;
         Assert.Equal("#fffaf5fb", Bg(window));
+        Assert.Equal("#fffdf9fd", Brush(window, "TextControlBackground"));
+        Assert.Equal("#ffa21caf", Brush(window, "TextControlBorderBrushFocused"));
         Application.Current.RequestedThemeVariant = ThemeVariant.Default;
     }
 

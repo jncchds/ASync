@@ -54,7 +54,7 @@
               Classes.secondary="{Binding !Paused}" VerticalAlignment="Stretch" />
       <Button Grid.Column="2" Classes="secondary" Name="CloseLog" Content="Done" Command="{Binding CloseCommand}" VerticalAlignment="Stretch" />
     </Grid>
-    <TextBlock Grid.Row="1" Classes="muted small" Text="{Binding Subtitle}" TextWrapping="Wrap" />
+    <TextBlock Grid.Row="1" Classes="muted small" Text="{Binding Subtitle}" />
 
     <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="8">
       <StackPanel Orientation="Horizontal" Spacing="4">
@@ -72,14 +72,14 @@
       <TextBox Name="LogSearch" Text="{Binding Search}" PlaceholderText="Find in messages…" MinWidth="240" />
     </WrapPanel>
 
-    <Border Grid.Row="3" Classes="notice danger" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <TextBlock Name="LogError" Text="{Binding Error}" TextWrapping="Wrap" />
+    <Border Grid.Row="3" Classes="notice error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <TextBlock Name="LogError" Text="{Binding Error}" />
     </Border>
 
     <Border Grid.Row="4" Classes="card" Padding="12,6" Container.Name="LogList" Container.Sizing="Width">
       <Grid>
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" Height="4" VerticalAlignment="Top" />
-        <TextBlock Classes="muted" Name="LogEmpty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Margin="4,8" TextWrapping="Wrap" />
+        <TextBlock Classes="muted" Name="LogEmpty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Margin="4,8" />
         <ListBox Name="LogLines" ItemsSource="{Binding Lines}" SelectionMode="Single" IsVisible="{Binding !IsEmpty}">
           <ListBox.ItemTemplate>
             <DataTemplate DataType="vm:LogLineViewModel">
@@ -95,14 +95,14 @@
                       <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Source}" />
                     </Border>
                     <StackPanel Classes="message" Orientation="Vertical" Spacing="2">
-                      <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13"
+                      <SelectableTextBlock Text="{Binding Message}" FontSize="13"
                                            Classes.error="{Binding IsError}" />
                       <Button Classes="link small" Content="{Binding DetailHint}" Command="{Binding ToggleDetailCommand}"
                               IsVisible="{Binding HasDetail}" HorizontalAlignment="Left" />
                     </StackPanel>
                   </Grid>
                   <Border Classes="detail" IsVisible="{Binding IsOpen}" Background="{DynamicResource MutedFaint}" CornerRadius="6" Padding="8">
-                    <SelectableTextBlock Classes="mono" Text="{Binding Detail}" TextWrapping="Wrap" FontSize="11.5" />
+                    <SelectableTextBlock Classes="mono" Text="{Binding Detail}" FontSize="11.5" />
                   </Border>
                 </StackPanel>
               </Border>
