@@ -178,7 +178,7 @@ internal static class Automation
                 {
                     case "name": page.Name = value; break;
                     case "root": page.RootPath = value; break;
-                    case "mode": page.Mode = Enum.Parse<ASync.Contracts.SyncMode>(value); break;
+                    case "mode": page.Choose(ASync.Contracts.FolderKind.Files, Enum.Parse<ASync.Contracts.SyncMode>(value)); break;
                     case "direction": page.Direction = Enum.Parse<ASync.Contracts.MirrorDirection>(value); break;
                     case "e2e": page.EndToEnd = bool.Parse(value); break;
                     case "storage": page.SelectedStorage = page.Storages.First(s => s.Id.ToString(CultureInfo.InvariantCulture) == value); break;

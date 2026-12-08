@@ -824,13 +824,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     private static async Task<T> AskServerAsync<T>(Func<Task<T>> call)
     {
         try { return await call(); }
-        // An older server has no such route: a bare 404/405 (ours always say why).
-        catch (ApiException e) when (e.Status is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed
-                                     && e.Message.StartsWith("The server answered", StringComparison.Ordinal))
-        {
-            throw new ControlException("The server cannot add folders from devices yet: update it.");
-        }
-        catch (ApiException e) { throw new ControlException(e.Message); }
+        catch (ApiException e) { throw new ControlException(e.Message, refused: e.Status == System.Net.HttpStatusCode.Forbidden); }
         catch (HttpRequestException e) { throw new ControlException($"Cannot reach the server, so nothing was changed: {e.Message}"); }
     }
 

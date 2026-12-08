@@ -125,7 +125,7 @@ public sealed class IgnoreTests
         Assert.Contains("caches", page.PresetDescription);
 
         page.Name = "Home";
-        page.IsBackup = true;
+        page.Choose(FolderKind.Files, SyncMode.Backup);
         await page.SubmitCommand.ExecuteAsync(null);
         Assert.Equal(page.DeviceExcludes, f.Agent.LastCreate!.Excludes);
         Assert.Equal(home, f.Agent.LastCreate.LocalPath);

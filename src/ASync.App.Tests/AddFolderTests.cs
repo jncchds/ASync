@@ -74,7 +74,7 @@ public sealed class AddFolderTests : IDisposable
         f.Platform.NextPick = "/home/me/Camera";
         var page = await OpenAsync(f);
         page.Name = "Camera";
-        page.IsMirror = true;
+        page.Choose(FolderKind.Files, SyncMode.Mirror);
         Assert.True(page.ShowDirection);
         page.IsDownload = true;
         page.SelectedStorage = page.Storages[1];
@@ -105,11 +105,11 @@ public sealed class AddFolderTests : IDisposable
         page.SelectedChangeDelay = AddFolderViewModel.ChangeDelays.Single(d => d.Seconds == 1800);
         Assert.Contains("at the latest 120 minutes after the first change", page.ChangeDelayHint);
         Assert.Contains("conflict", page.ChangeDelayHint); // TwoWay
-        page.IsMirror = true;
+        page.Choose(FolderKind.Files, SyncMode.Mirror);
         Assert.DoesNotContain("conflict", page.ChangeDelayHint);
-        page.IsBackup = true;
+        page.Choose(FolderKind.Files, SyncMode.Backup);
         Assert.False(page.ShowChangeDelay);
-        page.IsTwoWay = true;
+        page.Choose(FolderKind.Files, SyncMode.TwoWay);
 
         page.Name = "Work";
         await page.ChooseLocalCommand.ExecuteAsync(null);
@@ -124,7 +124,7 @@ public sealed class AddFolderTests : IDisposable
         var page = await OpenAsync(f);
         page.Name = "Vault";
         page.LocalPath = "/home/me/vault";
-        page.IsTwoWay = true;
+        page.Choose(FolderKind.Files, SyncMode.TwoWay);
         page.EndToEnd = true;
 
         await page.SubmitCommand.ExecuteAsync(null);
@@ -140,7 +140,7 @@ public sealed class AddFolderTests : IDisposable
         await using var f = await StartAsync(s => s.Agent.CreatedRecoveryKey = "AAAA-BBBB-CCCC-DDDD");
         var page = await OpenAsync(f);
         page.Name = "Phone";
-        page.IsBackup = true;
+        page.Choose(FolderKind.Files, SyncMode.Backup);
         page.LocalPath = "/home/me/phone";
 
         await page.SubmitCommand.ExecuteAsync(null);
@@ -203,7 +203,7 @@ public sealed class AddFolderTests : IDisposable
     public async Task TurnedOffWhileTheFormWasOpen_The403BecomesTheRefusal()
     {
         await using var f = await StartAsync(s => s.Agent.AddFails =
-            new ControlException("Adding folders from this device is turned off. Allowed in the web UI under Devices (\"May add folders\")."));
+            new ControlException("Adding folders from this device is turned off. Allowed in the web UI under Devices (\"May add folders\").", refused: true));
         var page = await OpenAsync(f, join: true);
         page.SelectedFolder = page.JoinableFolders[0];
         page.LocalPath = "/home/me/p";
@@ -269,7 +269,7 @@ public sealed class AddFolderTests : IDisposable
         await using var f = await StartAsync(s => s.Agent.FolderOptions = s.Agent.FolderOptions with { Folders = [] });
         var page = await OpenAsync(f, join: true);
         Assert.True(page.HasNothingToJoin);
-        page.SwitchCommand.Execute("new");
+        page.IsCreating = true;
         Assert.True(page.ShowNewForm);
         Assert.Equal("New folder", page.Title);
     }
@@ -375,7 +375,7 @@ public sealed class AddFolderTests : IDisposable
         Named<TextBox>(window, "FolderName").Text = "Photos";
         Assert.Equal("Photos", page.Name);
         Assert.Equal("photos", Named<TextBox>(window, "RootPath").Text);
-        Named<RadioButton>(window, "ModeMirror").IsChecked = true;
+        window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.Content as string == "Mirror").IsChecked = true;
         Assert.Equal(SyncMode.Mirror, page.Mode);
         Assert.True(Named<RadioButton>(window, "DirectionUpload").IsEffectivelyVisible);
         Named<TextBox>(window, "LocalPath").Text = "/home/me/Photos";
@@ -430,7 +430,7 @@ public sealed class AddFolderTests : IDisposable
         await f.Shell.OpenAddFolderAsync(join: false);
         var page = f.Shell.Open<AddFolderViewModel>()!;
         page.Name = "Holiday photos";
-        page.IsMirror = true;
+        page.Choose(FolderKind.Files, SyncMode.Mirror);
         page.LocalPath = "/home/alice/Pictures/Holiday";
         await Save("add-folder");
 
@@ -441,11 +441,13 @@ public sealed class AddFolderTests : IDisposable
         await Save("add-folder-join");
     }
 
+    private const string Refused = "Adding folders from this device is turned off. Allowed in the web UI under Devices (\"May add folders\").";
+
     [AvaloniaFact]
     public async Task TheView_ShowsTheRefusal()
     {
         var f = new ShellFixture();
-        f.Agent.FolderOptions = new DeviceFolderOptionsDto(false, AddFolderViewModel.FolderOptionsRefusal, [], []);
+        f.Agent.FolderOptions = new DeviceFolderOptionsDto(false, Refused, [], []);
         f.Start(Statuses.Connected());
         await using var _ = f;
         var window = new Window { Width = 360, Height = 760, Content = new ShellView { DataContext = f.Shell } };
@@ -453,7 +455,7 @@ public sealed class AddFolderTests : IDisposable
         await Pump(() => f.Shell.Status is not null);
         await f.Shell.OpenAddFolderAsync(join: false);
         await Pump(() => f.Shell.Open<AddFolderViewModel>() is { Loaded: true });
-        Assert.Equal(AddFolderViewModel.FolderOptionsRefusal, Named<TextBlock>(window, "RefusalText").Text);
+        Assert.Equal(Refused, Named<TextBlock>(window, "RefusalText").Text);
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), c => c.Name == "NewFolderForm" && c.IsEffectivelyVisible);
     }
 }

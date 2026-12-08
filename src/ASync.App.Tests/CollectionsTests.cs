@@ -184,18 +184,18 @@ public sealed class CollectionsTests
         await using var f = await PhoneAsync(MediaAccess.Full);
         await f.Shell.OpenAddFolderAsync(join: false);
         var page = f.Shell.Open<AddFolderViewModel>()!;
-        Assert.True(page.OffersContacts);
-        page.IsCalendarsMode = true;
+        Assert.Contains(page.Types, t => t.Label == "Contacts");
+        page.Choose(FolderKind.Calendars);
         Assert.Equal("Calendars", page.Name);
         Assert.Equal("calendars", page.RootPath);
         Assert.True(page.ForCollections);
         Assert.False(page.ForFiles);
-        Assert.False(page.IsBackup);
+        Assert.NotEqual(FolderKind.Files, page.Kind);
         Assert.Contains(".ics", page.ModeHint);
         Assert.Equal("All calendars · events of the last 2 years", page.CollectionsText);
         Assert.True(page.SubmitCommand.CanExecute(null));
 
-        page.IsContactsMode = true;
+        page.Choose(FolderKind.Contacts);
         Assert.Equal("Contacts", page.Name);
         await page.ChooseCollectionsCommand.ExecuteAsync(null);
         var screen = f.Shell.Open<SelectionViewModel>()!;

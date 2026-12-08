@@ -173,17 +173,14 @@ public sealed class Automation : BroadcastReceiver
                 {
                     case "name": page.Name = value; break;
                     case "root": page.RootPath = value; break;
-                    case "mode": page.Mode = Enum.Parse<ASync.Contracts.SyncMode>(value); break;
+                    case "mode": page.Choose(ASync.Contracts.FolderKind.Files, Enum.Parse<ASync.Contracts.SyncMode>(value)); break;
                     case "direction": page.Direction = Enum.Parse<ASync.Contracts.MirrorDirection>(value); break;
                     case "e2e": page.EndToEnd = bool.Parse(value); break;
                     case "storage": page.SelectedStorage = page.Storages.First(s => s.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;
                     case "interval": page.SelectedInterval = AddFolderViewModel.Intervals.First(i => i.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;
                     case "folder": page.SelectedFolder = page.JoinableFolders.First(f => f.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;
                     case "local": page.LocalPath = value; break;
-                    case "kind": // Photos | Contacts | Calendars (task 20): the type picker's last choices
-                        if (value == "Photos") page.IsPhotosMode = true;
-                        else page.CollectionKind = Enum.Parse<ASync.Contracts.FolderKind>(value);
-                        break;
+                    case "kind": page.Choose(Enum.Parse<ASync.Contracts.FolderKind>(value)); break; // Photos, Contacts or Calendars
                     default: return $"error: unknown field {kv[0]}";
                 }
                 return AddFolderState(shell);

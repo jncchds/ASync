@@ -99,7 +99,11 @@ public interface IControlHandler
 }
 
 /// <summary>An error the agent reports to the client as it is (no stack trace).</summary>
-public sealed class ControlException(string message) : Exception(message);
+/// <summary>An error to show as it is. <paramref name="refused"/>: the server refused it for this device (403), not a failure.</summary>
+public sealed class ControlException(string message, bool refused = false) : Exception(message)
+{
+    public bool Refused { get; } = refused;
+}
 
 /// <summary>
 /// Listens on a <see cref="ControlEndpoint"/>, answers requests with an <see cref="IControlHandler"/> and fans
@@ -309,7 +313,7 @@ public sealed class ControlServer : IAsyncDisposable
         {
             // Every error goes back to the client as a message; the agent keeps running.
             if (e is not ControlException) _log?.Invoke($"Control channel: \"{r.Op}\" failed: {e.GetType().Name}: {e.Message}");
-            return new ControlResponse { Id = r.Id, Error = e.Message };
+            return new ControlResponse { Id = r.Id, Error = e.Message, Refused = e is ControlException { Refused: true } };
         }
     }
 

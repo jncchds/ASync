@@ -158,11 +158,11 @@ public sealed class PhotosTests
         await f.Shell.OpenAddFolderAsync(join: false);
         var page = f.Shell.Open<AddFolderViewModel>()!;
         Assert.True(page.OffersPhotos);
-        page.IsPhotosMode = true;
+        page.Choose(FolderKind.Photos);
         Assert.Equal("Photos", page.Name);
         Assert.Equal("photos", page.RootPath);
         Assert.True(page.ForPhotos);
-        Assert.False(page.IsBackup);
+        Assert.NotEqual(FolderKind.Files, page.Kind);
         Assert.False(page.ShowDirection);
         Assert.Contains("photos and videos", page.ModeHint);
         Assert.Equal("All photos and videos", page.MediaText);
@@ -186,8 +186,8 @@ public sealed class PhotosTests
         // Back to files: a folder again.
         await f.Shell.OpenAddFolderAsync(join: false);
         var files = f.Shell.Open<AddFolderViewModel>()!;
-        files.IsPhotosMode = true;
-        files.IsTwoWay = true;
+        files.Choose(FolderKind.Photos);
+        files.Choose(FolderKind.Files, SyncMode.TwoWay);
         Assert.False(files.ForPhotos);
         Assert.False(files.SubmitCommand.CanExecute(null));
     }

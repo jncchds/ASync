@@ -61,7 +61,7 @@ public sealed class ControlClient : IAsyncDisposable
             var response = await _connection.ReadAsync(ControlJsonContext.Default.ControlResponse, ct)
                            ?? throw new ControlException("The agent closed the connection (did it stop?).");
             if (response.Id != id) throw new InvalidDataException($"The agent answered request {response.Id}, not {id}.");
-            if (!response.Ok) throw new ControlException(response.Error ?? "The agent refused the request.");
+            if (!response.Ok) throw new ControlException(response.Error ?? "The agent refused the request.", response.Refused);
             return response;
         }
         finally

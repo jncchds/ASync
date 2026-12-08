@@ -183,6 +183,8 @@ public sealed record ControlResponse
     public int Id { get; init; }
     public bool Ok { get; init; }
     public string? Error { get; init; }
+    /// <summary>With <see cref="Error"/>: the server refused it for this device (<see cref="ControlException.Refused"/>).</summary>
+    public bool Refused { get; init; }
     /// <summary>What happened, for people (pause, resume, set-path, unlock).</summary>
     public string? Message { get; init; }
     public HelloDto? Hello { get; init; }
