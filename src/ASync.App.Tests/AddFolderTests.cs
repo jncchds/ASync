@@ -335,11 +335,10 @@ public sealed class AddFolderTests : IDisposable
     }
 
     [Fact]
-    public async Task TheDashboard_PointsToTheNewButtons()
+    public async Task TheDashboard_PointsToAddFolder()
     {
         await using var f = await StartAsync();
-        Assert.Contains("New folder…", f.Shell.Dashboard.NoFoldersHint);
-        Assert.Contains("Add to a folder…", f.Shell.Dashboard.NoFoldersHint);
+        Assert.Contains("Add folder…", f.Shell.Dashboard.NoFoldersHint);
     }
 
     // ── The view ──────────────────────────────────────────────────────────────
@@ -368,7 +367,7 @@ public sealed class AddFolderTests : IDisposable
         window.Show();
         await Pump(() => f.Shell.Status is not null && window.GetVisualDescendants().OfType<DashboardView>().Any());
 
-        Named<Button>(window, "NewFolder").Command!.Execute(null);
+        Named<Button>(window, "AddFolder").Command!.Execute(null);
         await Pump(() => f.Shell.Open<AddFolderViewModel>() is { Loaded: true } && window.GetVisualDescendants().OfType<AddFolderView>().Any(v => v.IsEffectivelyVisible));
         var page = f.Shell.Open<AddFolderViewModel>()!;
 

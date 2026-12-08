@@ -32,6 +32,7 @@
     <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
     <DataTemplate DataType="vm:LogViewModel"><views:LogView /></DataTemplate>
     <DataTemplate DataType="vm:UnlockViewModel"><views:UnlockView /></DataTemplate>
+    <DataTemplate DataType="vm:PanelDialog"><views:PanelDialogView /></DataTemplate>
     <DataTemplate DataType="vm:LocalFolderViewModel"><views:LocalFolderView /></DataTemplate>
     <DataTemplate DataType="vm:IgnoreViewModel"><views:IgnoreView /></DataTemplate>
     <DataTemplate DataType="vm:AddFolderViewModel"><views:AddFolderView /></DataTemplate>

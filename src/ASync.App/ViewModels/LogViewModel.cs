@@ -7,13 +7,16 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace ASync.App.ViewModels;
 
-/// <summary>The lowest level the Log page shows: everything, information and up, warnings and up, errors.</summary>
-public enum LogFilterLevel { Everything, Info, Warnings, Errors }
+/// <summary>A choice of the Log page's level drop-down: that level and the ones above it.</summary>
+public sealed record LogLevelChoice(string Label, LogSeverity Severity)
+{
+    public override string ToString() => Label;
+}
 
 /// <summary>
 /// The Log page: what the agent is doing, newest first, following live: each run's steps and results, folders it skipped and why,
 /// problems. The agent keeps its last lines in memory (<see cref="LogPageDto.Capacity"/>); the full history is in its log file or
-/// the system's log. Filters: the lowest level, a folder (or the agent), text in the message. New lines are fetched every
+/// the system's log. Filters: the lowest level (the drop-down), a folder (or the agent), text in the message. New lines are fetched every
 /// <see cref="FollowEvery"/> while the page is open and not paused.
 /// </summary>
 public sealed partial class LogViewModel : ObservableObject, IOverlay
@@ -40,7 +43,13 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
     public ObservableCollection<LogLineViewModel> Lines { get; } = [];
     public ObservableCollection<string> Sources { get; } = [];
 
-    [ObservableProperty] public partial LogFilterLevel Level { get; private set; } = LogFilterLevel.Info;
+    /// <summary>The level drop-down: Debug (lines the agent writes only with --verbose), Info, Warning, Error.</summary>
+    public static IReadOnlyList<LogLevelChoice> Levels { get; } =
+    [
+        new("Debug", LogSeverity.Debug), new("Info", LogSeverity.Information), new("Warning", LogSeverity.Warning), new("Error", LogSeverity.Error),
+    ];
+
+    [ObservableProperty] public partial LogLevelChoice SelectedLevel { get; set; } = Levels[1];
     [ObservableProperty] public partial string SelectedSource { get; set; }
     [ObservableProperty] public partial string Search { get; set; } = "";
     [ObservableProperty] public partial bool Paused { get; private set; }
@@ -50,14 +59,10 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
     [ObservableProperty] public partial string? Error { get; private set; }
     [ObservableProperty] public partial string Subtitle { get; private set; } = "";
 
-    public bool IsEverything => Level == LogFilterLevel.Everything;
-    public bool IsInfo => Level == LogFilterLevel.Info;
-    public bool IsWarnings => Level == LogFilterLevel.Warnings;
-    public bool IsErrors => Level == LogFilterLevel.Errors;
     public bool IsEmpty => Lines.Count == 0 && !IsLoading && Error is null;
     public bool CanLoadOlder => Lines.Count > 0 && !AtEnd;
-    public string PauseText => Paused ? "▶ Follow live" : "⏸ Pause";
-    public string EmptyText => Level != LogFilterLevel.Info || SelectedSource != AllSources || Search.Trim().Length > 0
+    public string PauseText => Paused ? "Follow live" : "Pause";
+    public string EmptyText => SelectedLevel != Levels[1] || SelectedSource != AllSources || Search.Trim().Length > 0
         ? "No log lines that match the filter."
         : "No log lines yet. Press Sync now on a folder to see what happens.";
 
@@ -70,13 +75,7 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
             : $"since the app started on this {_shell.Platform.DeviceNoun}.");
 
     private LogQueryDto Query(long? before = null, long? after = null) => new(before, after,
-        Level switch
-        {
-            LogFilterLevel.Everything => LogSeverity.Debug,
-            LogFilterLevel.Warnings => LogSeverity.Warning,
-            LogFilterLevel.Errors => LogSeverity.Error,
-            _ => LogSeverity.Information,
-        },
+        SelectedLevel.Severity,
         SelectedSource is { } s && s != AllSources ? s : null,
         Search.Trim() is { Length: > 0 } text ? text : null,
         PageSize);
@@ -190,16 +189,10 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
             if (!Sources.Contains(source)) Sources.Add(source);
     }
 
-    [RelayCommand]
-    private Task SetLevel(LogFilterLevel level)
+    partial void OnSelectedLevelChanged(LogLevelChoice value)
     {
-        if (Level == level) return Task.CompletedTask;
-        Level = level;
-        OnPropertyChanged(nameof(IsEverything));
-        OnPropertyChanged(nameof(IsInfo));
-        OnPropertyChanged(nameof(IsWarnings));
-        OnPropertyChanged(nameof(IsErrors));
-        return ReloadAsync();
+        if (value is null) return; // the ComboBox may clear it
+        _ = ReloadAsync();
     }
 
     [RelayCommand]

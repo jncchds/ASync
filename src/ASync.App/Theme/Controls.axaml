@@ -133,6 +133,19 @@
     <Setter Property="Foreground" Value="{DynamicResource Danger}" />
   </Style>
 
+  <!-- A form's or dialog's buttons, at the bottom right: Cancel, then the primary (as the web UI's dialogs). -->
+  <Style Selector="StackPanel.footer">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Spacing" Value="8" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+  </Style>
+
+  <!-- The icons (Tokens.axaml's glyphs): one size. -->
+  <Style Selector="PathIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+  </Style>
+
   <!-- ── Buttons: primary by default, .secondary, .danger, .small, .link ── -->
   <Style Selector="Button">
     <Setter Property="Background" Value="{DynamicResource Accent}" />

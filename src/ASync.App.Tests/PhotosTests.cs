@@ -293,7 +293,7 @@ public sealed class PhotosTests
         await Pump(() => f.Shell.Dashboard.Folders.Count == 1 && window.GetVisualDescendants().OfType<DashboardView>().Any());
 
         Assert.True(Named<Border>(window, "PhotoAccess").IsEffectivelyVisible);
-        Assert.Contains("12 photos, 1 video", Named<TextBlock>(window, "MediaCounts").Text);
+        Assert.Contains("12 photos, 1 video", Named<TextBlock>(window, "Place").Text);
         Assert.Empty(Outside(window, 360));
 
         Named<Button>(window, "ChoosePhotos").Command!.Execute(null);

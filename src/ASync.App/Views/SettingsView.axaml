@@ -23,6 +23,19 @@
             <RadioButton GroupName="theme" Name="ThemeSystem" Content="Same as the system" IsChecked="{Binding IsSystemTheme}" />
           </WrapPanel>
         </StackPanel>
+        <!-- New versions: desktop builds only (phones update through their store or APK). -->
+        <StackPanel Spacing="6" IsVisible="{Binding Updates.IsSupported}">
+          <CheckBox Name="CheckForUpdates" Content="Check for new versions automatically" IsChecked="{Binding CheckForUpdates}" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Name="UpdateStatus" Classes="muted small" Text="{Binding Updates.StatusText}" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Classes="small secondary" Name="CheckUpdatesNow" Content="Check now" Command="{Binding Updates.CheckNowCommand}"
+                      IsEnabled="{Binding Updates.CanCheck}" />
+              <Button Classes="small" Name="InstallUpdateFromSettings" Content="Install and restart" Command="{Binding Updates.InstallCommand}"
+                      IsVisible="{Binding Updates.CanInstall}" />
+            </StackPanel>
+          </Grid>
+        </StackPanel>
         <Border Classes="notice error" IsVisible="{Binding HasError}">
           <TextBlock Text="{Binding Error}" />
         </Border>
@@ -34,25 +47,13 @@
         <TextBlock Classes="h2" Text="This device" />
         <TextBlock Text="{Binding DeviceText}" IsVisible="{Binding CanSignOut}" />
         <TextBlock Classes="muted" Text="Not enrolled." IsVisible="{Binding !CanSignOut}" />
-        <WrapPanel ItemSpacing="8" LineSpacing="8">
-          <Button Classes="secondary" Content="Open the web UI" Command="{Binding OpenWebUiCommand}" IsVisible="{Binding OffersWebUi}" />
-          <Button Classes="danger" Name="SignOut" Content="Sign out of this device…" Command="{Binding SignOutCommand}"
-                  IsVisible="{Binding CanSignOut}" IsEnabled="{Binding !ConfirmingSignOut}" />
-        </WrapPanel>
         <StackPanel Spacing="4" Name="BrowsingPanel" IsVisible="{Binding SupportsBrowsing}">
           <CheckBox Name="AllowBrowsing" Content="Allow browsing folders from the web" IsChecked="{Binding AllowBrowsing}"
                     IsEnabled="{Binding !BrowsingLocked}" />
           <TextBlock Classes="muted small" Name="BrowsingNote" Text="{Binding BrowsingNote}" />
         </StackPanel>
-        <Border Classes="notice error" IsVisible="{Binding ConfirmingSignOut}">
-          <StackPanel Spacing="8">
-            <TextBlock Text="{Binding SignOutText}" />
-            <WrapPanel ItemSpacing="8" LineSpacing="8">
-              <Button Classes="danger" Name="ConfirmSignOut" Content="Sign out" Command="{Binding ConfirmSignOutCommand}" />
-              <Button Classes="secondary" Content="Keep it" Command="{Binding CancelSignOutCommand}" />
-            </WrapPanel>
-          </StackPanel>
-        </Border>
+        <Button Classes="danger" Name="SignOut" Content="Sign out of this device…" Command="{Binding SignOutCommand}"
+                IsVisible="{Binding CanSignOut}" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
 
@@ -114,30 +115,13 @@
     </Border>
 
     <Border Classes="card">
-      <StackPanel Spacing="10">
-        <TextBlock Classes="h2" Text="Updates" />
-        <CheckBox Name="CheckForUpdates" Content="Check for new versions automatically" IsChecked="{Binding CheckForUpdates}"
-                  IsVisible="{Binding Updates.IsSupported}" />
-        <TextBlock Name="UpdateStatus" Classes="muted" Text="{Binding Updates.StatusText}" />
-        <WrapPanel ItemSpacing="8" LineSpacing="8" IsVisible="{Binding Updates.IsSupported}">
-          <Button Classes="secondary" Name="CheckUpdatesNow" Content="Check now" Command="{Binding Updates.CheckNowCommand}"
-                  IsEnabled="{Binding Updates.CanCheck}" />
-          <Button Name="InstallUpdateFromSettings" Content="Install and restart" Command="{Binding Updates.InstallCommand}"
-                  IsVisible="{Binding Updates.CanInstall}" />
-        </WrapPanel>
-      </StackPanel>
-    </Border>
-
-    <Border Classes="card">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="About" />
         <TextBlock Name="AppVersion" Text="{Binding AppText}" />
         <TextBlock Classes="muted" Text="{Binding AgentText}" />
         <TextBlock Classes="muted small" Name="FilesLocationNote" Text="{Binding FilesLocationNote}"
                    IsVisible="{Binding HasFilesLocationNote}" />
-        <TextBlock Classes="muted small" Text="Self-hosted sync and backup. MIT licence." />
-        <TextBlock Classes="muted small"
-                   Text="ASync by CHDS: created and maintained by CHDS, built together with Claude by Anthropic." />
+        <TextBlock Classes="muted small" Text="ASync by CHDS: created and maintained by CHDS, built together with Claude by Anthropic. MIT licence." />
         <Button Classes="link" Name="RepositoryLink" Content="Source code, releases and issues on GitHub"
                 Command="{Binding OpenRepositoryCommand}" HorizontalAlignment="Left" Cursor="Hand" />
       </StackPanel>

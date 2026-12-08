@@ -43,22 +43,28 @@
 
     <Grid ColumnDefinitions="*,Auto" Margin="2,6,0,0">
       <TextBlock Classes="h2" Text="Folders" VerticalAlignment="Center" />
-      <WrapPanel Grid.Column="1" ItemSpacing="6" LineSpacing="6" HorizontalAlignment="Right">
-        <Button Classes="small" Name="NewFolder" Content="New folder…" Command="{Binding Shell.NewFolderCommand}" />
-        <Button Classes="small secondary" Name="JoinFolder" Content="Add to a folder…" Command="{Binding Shell.JoinFolderCommand}"
-                ToolTip.Tip="Add this device to one of your folders" />
-      </WrapPanel>
+      <Button Grid.Column="1" Classes="small" Name="AddFolder" Content="Add folder…" Command="{Binding Shell.AddFolderCommand}" />
     </Grid>
     <Border Classes="card" IsVisible="{Binding HasNoFolders}">
       <StackPanel Spacing="6">
         <TextBlock Text="No folders on this device yet." FontWeight="SemiBold" />
         <TextBlock Classes="muted" Text="{Binding NoFoldersHint}" />
-        <Button Classes="secondary" Content="Open the web UI" Command="{Binding Shell.OpenWebUiCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
-                IsVisible="{Binding Shell.OffersWebUi}" />
       </StackPanel>
     </Border>
 
-    <ItemsControl Name="FolderList" ItemsSource="{Binding Folders}">
+    <ItemsControl Name="FolderList" ItemsSource="{Binding Folders}" Container.Name="FolderList" Container.Sizing="Width">
+      <ItemsControl.Styles>
+        <!-- Wide: the main actions right of the name. Narrow (a phone): under it. -->
+        <Style Selector="WrapPanel.folder-actions">
+          <Setter Property="Grid.Column" Value="1" />
+        </Style>
+        <ContainerQuery Name="FolderList" Query="max-width:560">
+          <Style Selector="WrapPanel.folder-actions">
+            <Setter Property="Grid.Column" Value="0" />
+            <Setter Property="Grid.Row" Value="1" />
+          </Style>
+        </ContainerQuery>
+      </ItemsControl.Styles>
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
@@ -66,37 +72,44 @@
         <DataTemplate DataType="vm:FolderViewModel">
           <Border Classes="card">
             <StackPanel Spacing="8">
-              <WrapPanel ItemSpacing="6" LineSpacing="4">
-                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15.5" Margin="0,0,4,0" />
-                <Border Classes="pill" Classes.success="{Binding State.IsSuccess}" Classes.warning="{Binding State.IsWarning}"
-                        Classes.danger="{Binding State.IsDanger}" Classes.accent="{Binding State.IsAccent}">
-                  <TextBlock Text="{Binding State.Text}" />
-                </Border>
-                <Border Classes="pill accent"><TextBlock Text="{Binding ModeText}" /></Border>
-              </WrapPanel>
+              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                <WrapPanel ItemSpacing="6" LineSpacing="4" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15.5" Margin="0,0,4,0" />
+                  <Border Classes="pill accent"><TextBlock Text="{Binding ModeText}" /></Border>
+                  <Border Classes="pill" Classes.success="{Binding State.IsSuccess}" Classes.warning="{Binding State.IsWarning}"
+                          Classes.danger="{Binding State.IsDanger}" Classes.accent="{Binding State.IsAccent}">
+                    <TextBlock Text="{Binding State.Text}" />
+                  </Border>
+                </WrapPanel>
+                <!-- The main actions; the rest is in ⋯ (FolderViewModel.MoreActions). -->
+                <WrapPanel Classes="folder-actions" ItemSpacing="6" LineSpacing="6" VerticalAlignment="Top">
+                  <Button Classes="small" Content="Unlock…" Command="{Binding UnlockCommand}" IsVisible="{Binding CanBeUnlocked}" />
+                  <Button Classes="small" Name="SetUpEncryption" Content="Set up encryption…" Command="{Binding SetUpEncryptionCommand}" IsVisible="{Binding NeedsSetup}" />
+                  <Button Classes="small" Content="Choose folder…" Command="{Binding ChooseFolderCommand}" IsVisible="{Binding NeedsPath}" />
+                  <Button Classes="small" Content="{Binding RunNowText}" Command="{Binding SyncNowCommand}" IsVisible="{Binding ShowRunNow}" />
+                  <Button Classes="small secondary" Content="Open folder" Command="{Binding OpenFolderCommand}" IsVisible="{Binding ShowFolderButtons}" />
+                  <Button Classes="small secondary" Name="ChoosePhotos" Content="Photos…" Command="{Binding ChoosePhotosCommand}" IsVisible="{Binding IsPhotos}" />
+                  <Button Classes="small secondary" Name="ChooseCollections" Content="{Binding ChooseCollectionsText}" Command="{Binding ChooseCollectionsCommand}"
+                          IsVisible="{Binding IsCollection}" />
+                  <Button Classes="small secondary" Name="More" ToolTip.Tip="More" Padding="8,3">
+                    <PathIcon Data="{StaticResource MoreGlyph}" Width="14" Height="14" />
+                    <Button.Flyout>
+                      <MenuFlyout Placement="BottomEdgeAlignedRight" ItemsSource="{Binding MoreActions}">
+                        <MenuFlyout.ItemContainerTheme>
+                          <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vm:FolderAction">
+                            <Setter Property="Header" Value="{Binding Label}" />
+                            <Setter Property="Command" Value="{Binding Command}" />
+                          </ControlTheme>
+                        </MenuFlyout.ItemContainerTheme>
+                      </MenuFlyout>
+                    </Button.Flyout>
+                  </Button>
+                </WrapPanel>
+              </Grid>
 
-              <TextBlock Classes="muted small mono" Text="{Binding LocalPath}" />
-              <TextBlock Classes="muted small" Name="MediaCounts" Text="{Binding MediaCountsText}"
-                         IsVisible="{Binding MediaCountsText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <TextBlock Classes="muted small" Classes.mono="{Binding ShowFolderButtons}" Name="Place" Text="{Binding PlaceText}" />
               <Border Classes="notice" Name="PhotoAccess" IsVisible="{Binding PhotoAccessText, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <TextBlock Classes="small" Text="{Binding PhotoAccessText}" />
-              </Border>
-              <Border Classes="notice" Name="RestoreChoice" IsVisible="{Binding ChoosingRestore}">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding RestoreQuestion}" />
-                  <ComboBox Name="RestoreSnapshots" ItemsSource="{Binding RestoreChoices}" SelectedItem="{Binding SelectedRestore}" HorizontalAlignment="Stretch">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate DataType="vm:RestoreChoice"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <ComboBox Name="RestoreTargets" ItemsSource="{Binding RestoreTargets}" SelectedItem="{Binding SelectedTarget}" HorizontalAlignment="Stretch"
-                            IsVisible="{Binding ChoosesTarget}" />
-                  <TextBlock Classes="muted small" Text="{Binding RestoreHint}" />
-                  <WrapPanel ItemSpacing="6" LineSpacing="6">
-                    <Button Classes="small" Name="ConfirmRestore" Content="Restore" Command="{Binding ConfirmRestoreCommand}" />
-                    <Button Classes="small secondary" Content="Cancel" Command="{Binding CancelRestoreCommand}" />
-                  </WrapPanel>
-                </StackPanel>
               </Border>
               <StackPanel Spacing="4" Name="Restore" IsVisible="{Binding RestoreText, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <ProgressBar Value="{Binding RestorePercent}" Maximum="100" IsVisible="{Binding RestoreRunning}" />
@@ -113,79 +126,28 @@
                            IsVisible="{Binding CurrentFile, Converter={x:Static ObjectConverters.IsNotNull}}" />
               </StackPanel>
 
-              <TextBlock Classes="small" Classes.error="{Binding !LastResultOk}" Classes.muted="{Binding LastResultOk}">
-                <Run Text="{Binding LastRunText}" /><Run Text=" · " /><Run Text="{Binding LastResultText}" />
-              </TextBlock>
-              <TextBlock Classes="muted small" Text="{Binding NextRunText}" />
+              <TextBlock Classes="small" Classes.error="{Binding !LastResultOk}" Classes.muted="{Binding LastResultOk}" Name="StatusLine" Text="{Binding StatusLine}" />
               <TextBlock Classes="muted small" Text="{Binding ConditionsText}"
                          IsVisible="{Binding ConditionsText, Converter={x:Static ObjectConverters.IsNotNull}}" />
               <TextBlock Classes="muted small mono" Name="IgnoreText" Text="{Binding IgnoreText}"
                          IsVisible="{Binding IgnoreText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-              <Border Classes="notice" IsVisible="{Binding EditingConditions}">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="small" FontWeight="SemiBold" Text="Run by itself only" />
-                  <CheckBox Name="UnmeteredOnly" Content="On Wi-Fi (not on mobile data or a metered hotspot)" IsChecked="{Binding EditUnmeteredOnly}" />
-                  <CheckBox Name="ChargingOnly" Content="While charging" IsChecked="{Binding EditChargingOnly}" />
-                  <CheckBox Name="BatteryNotLow" Content="When the battery is not low" IsChecked="{Binding EditBatteryNotLow}" />
-                  <TextBlock Classes="muted small"
-                             Text="Scheduled runs, changes and wake-ups wait for these. Sync now runs at once." />
-                  <TextBlock Classes="muted small" Text="{Binding ConditionsNote}" IsVisible="{Binding HasConditionsNote}" />
-                  <WrapPanel ItemSpacing="6" LineSpacing="6">
-                    <Button Classes="small" Name="SaveConditions" Content="Save" Command="{Binding SaveConditionsCommand}" />
-                    <Button Classes="small secondary" Content="Cancel" Command="{Binding CancelConditionsCommand}" />
-                  </WrapPanel>
-                </StackPanel>
-              </Border>
-
               <Border Classes="notice" IsVisible="{Binding AlertText, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <TextBlock Classes="small" Text="{Binding AlertText}" />
               </Border>
               <Border Classes="notice" IsVisible="{Binding CanBeUnlocked}">
-                <TextBlock Classes="small" Text="End-to-end encrypted and locked on this device: unlock it with the passphrase or the recovery key to back it up here." />
+                <TextBlock Classes="small" Text="Locked on this device: unlock it with the passphrase or the recovery key to back it up here." />
               </Border>
               <Border Classes="notice" IsVisible="{Binding NeedsSetup}">
                 <TextBlock Classes="small" Text="End-to-end encrypted and not set up yet: choose its passphrase here (you get its recovery key once). Other devices then unlock it with the same passphrase." />
               </Border>
 
-              <Border Classes="notice" Name="RealPathOffer" IsVisible="{Binding CanSwitchToRealPath}">
+              <Border Classes="notice info" Name="RealPathOffer" IsVisible="{Binding CanSwitchToRealPath}">
                 <StackPanel Spacing="6">
                   <TextBlock Classes="small"
                              Text="With All files access this folder can use its real path: faster, and files that changed are noticed. Its sync state is kept: nothing is uploaded again." />
                   <Button Classes="small" Name="SwitchToRealPath" Content="{Binding SwitchText}" Command="{Binding SwitchToRealPathCommand}"
                           HorizontalAlignment="Left" />
-                </StackPanel>
-              </Border>
-
-              <WrapPanel ItemSpacing="6" LineSpacing="6" Margin="0,2,0,0">
-                <Button Classes="small" Content="Unlock…" Command="{Binding UnlockCommand}" IsVisible="{Binding CanBeUnlocked}" />
-                <Button Classes="small" Name="SetUpEncryption" Content="Set up encryption…" Command="{Binding SetUpEncryptionCommand}" IsVisible="{Binding NeedsSetup}" />
-                <Button Classes="small" Content="Choose folder…" Command="{Binding ChooseFolderCommand}" IsVisible="{Binding NeedsPath}" />
-                <Button Classes="small" Content="{Binding RunNowText}" Command="{Binding SyncNowCommand}" IsVisible="{Binding CanRunHere}" />
-                <Button Classes="small secondary" Content="{Binding PauseText}" Command="{Binding TogglePauseCommand}" />
-                <Button Classes="small secondary" Content="Open folder" Command="{Binding OpenFolderCommand}" IsVisible="{Binding ShowFolderButtons}" />
-                <Button Classes="small secondary" Content="Change folder…" Command="{Binding ChooseFolderCommand}" IsVisible="{Binding ShowFolderButtons}" />
-                <Button Classes="small secondary" Name="ChoosePhotos" Content="Photos…" Command="{Binding ChoosePhotosCommand}" IsVisible="{Binding IsPhotos}" />
-                <Button Classes="small secondary" Name="ChooseCollections" Content="{Binding ChooseCollectionsText}" Command="{Binding ChooseCollectionsCommand}"
-                        IsVisible="{Binding IsCollection}" />
-                <Button Classes="small secondary" Name="RestorePhotos" Content="{Binding RestoreButtonText}" Command="{Binding RestorePhotosCommand}"
-                        IsVisible="{Binding CanImport}" />
-                <Button Classes="small secondary" Name="EditIgnored" Content="Ignored here…" Command="{Binding EditIgnoredCommand}"
-                        IsVisible="{Binding CanIgnore}" />
-                <Button Classes="small secondary" Name="EditConditions" Content="Conditions…" Command="{Binding EditConditionsCommand}"
-                        IsVisible="{Binding !EditingConditions}" />
-                <Button Classes="small secondary" Name="AskLeave" Content="Stop syncing here…" Command="{Binding AskLeaveCommand}"
-                        IsVisible="{Binding !ConfirmingLeave}" />
-              </WrapPanel>
-
-              <Border Classes="notice error" Name="LeaveConfirm" IsVisible="{Binding ConfirmingLeave}">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="small" FontWeight="SemiBold" Text="{Binding LeaveQuestion}" />
-                  <TextBlock Classes="small" Text="{Binding LeaveHint}" />
-                  <WrapPanel ItemSpacing="6" LineSpacing="6">
-                    <Button Classes="small danger" Name="ConfirmLeave" Content="Stop syncing" Command="{Binding ConfirmLeaveCommand}" />
-                    <Button Classes="small secondary" Content="Cancel" Command="{Binding CancelLeaveCommand}" />
-                  </WrapPanel>
                 </StackPanel>
               </Border>
             </StackPanel>

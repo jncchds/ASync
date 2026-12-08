@@ -170,9 +170,16 @@ internal static class Automation
         if (at < 0) throw new InvalidOperationException("usage: folder <folder name> | <button text>");
         var (folder, text) = (arg[..at], arg[(at + 3)..]);
         var button = All(window).OfType<Button>().FirstOrDefault(b =>
-                         b.DataContext is FolderViewModel f && f.Name == folder && b.Content as string == text && b.IsEffectivelyVisible)
-                     ?? throw new InvalidOperationException($"no button \"{text}\" for the folder {folder}");
-        return Press(button);
+            b.DataContext is FolderViewModel f && f.Name == folder && b.Content as string == text && b.IsEffectivelyVisible);
+        if (button is not null) return Press(button);
+        // Not one of the card's main buttons: an entry of its ⋯ menu.
+        var card = All(window).OfType<Control>().Select(c => c.DataContext).OfType<FolderViewModel>().FirstOrDefault(f => f.Name == folder)
+                   ?? throw new InvalidOperationException($"no folder {folder}");
+        var action = card.MoreActions.FirstOrDefault(a => a.Label == text)
+                     ?? throw new InvalidOperationException($"no button or menu entry \"{text}\" for the folder {folder}");
+        if (!action.Command.CanExecute(null)) throw new InvalidOperationException($"{text} is disabled");
+        action.Command.Execute(null);
+        return Ok();
     }
 
     private static JsonObject PickFolder(DesktopPlatform platform, string path)

@@ -5,7 +5,7 @@
              x:DataType="vm:ShellViewModel"
              Background="{DynamicResource Bg}">
   <Grid RowDefinitions="Auto,Auto,Auto,*">
-    <!-- Top bar: app name and version pill (like the web UI's sidebar head), web UI and settings. -->
+    <!-- Top bar: app name and version pill (like the web UI's sidebar head), web UI, log and settings. -->
     <Border Grid.Row="0" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
             Padding="14,8" Container.Name="TopBar" Container.Sizing="Width">
       <Border.Styles>
@@ -22,30 +22,27 @@
             <PathIcon Data="{StaticResource SyncGlyph}" Width="16" Height="16" Foreground="{DynamicResource AccentContrast}" />
           </Border>
           <TextBlock Text="ASync" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" TextWrapping="NoWrap" />
-          <Button Classes="link" Name="VersionPill" Command="{Binding OpenRepositoryCommand}" Cursor="Hand"
-                  ToolTip.Tip="ASync on GitHub" VerticalAlignment="Center">
-            <Border Classes="pill accent">
-              <TextBlock Text="{Binding AppVersion}" />
-            </Border>
-          </Button>
+          <Border Classes="pill accent" Name="VersionPill">
+            <TextBlock Text="{Binding AppVersion}" />
+          </Border>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
           <Button Classes="icon" Name="WebUiButton" Command="{Binding OpenWebUiCommand}" ToolTip.Tip="Open the web UI in the browser"
                   IsVisible="{Binding OffersWebUi}">
             <StackPanel Orientation="Horizontal" Spacing="5">
-              <PathIcon Data="{StaticResource WebGlyph}" Width="14" Height="14" VerticalAlignment="Center" />
+              <PathIcon Data="{StaticResource WebGlyph}" VerticalAlignment="Center" />
               <TextBlock Classes="bar-label" Text="Web UI" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button Classes="icon" Name="LogButton" Command="{Binding OpenLogCommand}" ToolTip.Tip="Activity log: what the agent is doing">
             <StackPanel Orientation="Horizontal" Spacing="5">
-              <TextBlock Text="☰" VerticalAlignment="Center" />
+              <PathIcon Data="{StaticResource LogGlyph}" VerticalAlignment="Center" />
               <TextBlock Classes="bar-label" Name="LogButtonLabel" Text="Log" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button Classes="icon" Name="SettingsButton" Command="{Binding OpenSettingsCommand}" ToolTip.Tip="Settings">
             <StackPanel Orientation="Horizontal" Spacing="5">
-              <TextBlock Text="⚙" VerticalAlignment="Center" />
+              <PathIcon Data="{StaticResource SettingsGlyph}" VerticalAlignment="Center" />
               <TextBlock Classes="bar-label" Text="Settings" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
@@ -57,7 +54,9 @@
     <Border Grid.Row="1" Classes="banner" Classes.error="{Binding MessageIsError}" IsVisible="{Binding HasMessage}">
       <Grid ColumnDefinitions="*,Auto">
         <SelectableTextBlock Name="MessageText" Text="{Binding Message}" VerticalAlignment="Center" FontSize="13.5" />
-        <Button Grid.Column="1" Classes="icon small" Content="✕" Command="{Binding DismissMessageCommand}" ToolTip.Tip="Dismiss" />
+        <Button Grid.Column="1" Classes="icon small" Command="{Binding DismissMessageCommand}" ToolTip.Tip="Dismiss">
+          <PathIcon Data="{StaticResource CloseGlyph}" Width="12" Height="12" />
+        </Button>
       </Grid>
     </Border>
 

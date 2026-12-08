@@ -145,6 +145,5 @@ public class PhoneOnlyTests
         var window = new Window { Width = 760, Height = 720, Content = new ShellView { DataContext = f.Shell } };
         window.Show();
         await Pump(() => f.Shell.Status is not null && ShowsButton(window, "Web UI"));
-        Assert.True(ShowsButton(window, "Open the web UI")); // the empty dashboard's
     }
 }

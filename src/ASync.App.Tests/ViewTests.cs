@@ -103,6 +103,36 @@ public class ViewTests
     }
 
     [AvaloniaFact]
+    public async Task TheMoreMenu_ShowsTheRestOfTheActions_AndItsEntriesRunThem()
+    {
+        var (window, f) = await ShowAsync(Statuses.Connected(
+            Statuses.Folder() with { LastResult = new FolderRunDto(1, "Docs", true, "1 up", false, DateTimeOffset.UtcNow) }));
+        await using var _ = f;
+        await Pump(() => All<Button>(window).Any(b => b.Name == "More" && b.IsEffectivelyVisible));
+        // The main actions stay on the card; Pause, Change folder… and the rest are in ⋯.
+        var buttons = All<Button>(window).Where(b => b.IsEffectivelyVisible).Select(b => b.Content as string).ToList();
+        Assert.Contains("Sync now", buttons);
+        Assert.Contains("Open folder", buttons);
+        Assert.DoesNotContain("Pause", buttons);
+        Assert.DoesNotContain("Change folder…", buttons);
+
+        var more = Named<Button>(window, "More");
+        more.Flyout!.ShowAt(more);
+        // The flyout's popup is its own top level: reach its presenter through the (protected) Popup.
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var popup = typeof(Avalonia.Controls.Primitives.PopupFlyoutBase).GetProperties(any)
+            .First(p => p.PropertyType == typeof(Avalonia.Controls.Primitives.Popup)).GetValue(more.Flyout) as Avalonia.Controls.Primitives.Popup;
+        Assert.NotNull(popup);
+        IEnumerable<MenuItem> Items() => popup.Child?.GetVisualDescendants().OfType<MenuItem>() ?? [];
+        await Pump(() => Items().Any());
+        var items = Items().ToList();
+        Assert.Equal(["Pause", "Change folder…", "Ignored here…", "Conditions…", "Stop syncing here…"], items.Select(i => i.Header as string));
+        items[0].Command!.Execute(null);
+        await Pump(() => f.Agent.Calls.Contains("pause 1"));
+        more.Flyout.Hide();
+    }
+
+    [AvaloniaFact]
     public async Task Unlock_TheSecretIsMasked()
     {
         var (window, f) = await ShowAsync(Statuses.Connected(Statuses.Folder() with { Encryption = FolderEncryption.EndToEnd, Locked = true }));

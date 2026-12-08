@@ -78,7 +78,7 @@
                             Background="Transparent" CornerRadius="0"
                             Command="{Binding $parent[ItemsControl].((vm:LocalFolderViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}">
                       <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="📁" />
+                        <PathIcon Data="{StaticResource FolderGlyph}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                     </Button>

@@ -277,7 +277,7 @@ public sealed class CollectionsTests
         await Pump(() => f.Shell.Dashboard.Folders.Count == 1 && window.GetVisualDescendants().OfType<DashboardView>().Any());
 
         Assert.True(Named<Border>(window, "PhotoAccess").IsEffectivelyVisible);
-        Assert.Contains("40 events in 2 calendars", Named<TextBlock>(window, "MediaCounts").Text);
+        Assert.Contains("40 events in 2 calendars", Named<TextBlock>(window, "Place").Text);
         Assert.Empty(Outside(window, 360));
 
         Named<Button>(window, "ChooseCollections").Command!.Execute(null);
