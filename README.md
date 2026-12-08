@@ -62,13 +62,17 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     Nextcloud, an SMB share or a bucket shows it as it is; ASync keeps its history beside it in `.async/`. A Backup
     folder's snapshots keep earlier versions there, a file another app adds to the stored folder is in the next
     snapshot, and a directory that already holds the files is taken over without uploading them again. If you stop
-    using ASync, the files are still there. Encryption is chosen when the folder is made: *None* (the default),
-    *Encrypted with the server's key* (names and contents unreadable on the storage; the server can still show and
-    restore them; you get a recovery key) or, for backups, *End-to-end* (only your devices can read them). Backup
-    folders from earlier versions keep their repository format and work as before; so do photo, contact and
-    calendar backups for now. Details: `docs/design/open-layout.md`.
-  - Each card's and row's less common actions are in its **⋯** menu (*Recovery key…*, *Delete folder…*, *Remove from
-    folder…*).
+    using ASync, the files are still there. Encryption is chosen when the folder is made, for any mode: *None* (the
+    default), *Encrypted with the server's key* (names and contents unreadable on the storage; the server can still
+    show and restore them; you get a recovery key) or *End-to-end* (only your devices can read them). Photo, contact and
+    calendar backups are kept the same way. Details: `docs/design/open-layout.md`.
+  - **Convert…** (in a folder's ⋯ menu) turns a Backup folder of an earlier version (a repository only ASync can read)
+    into an ordinary folder on the storage, keeping every snapshot, or changes a folder's encryption in place. The
+    server does it in the background and the card shows how far it is; the folder's devices pause it meanwhile. A
+    conversion to or from end-to-end encryption runs on one of the folder's devices: `async-cli convert --folder N`.
+    Going from *None* to encrypted keeps the history's keys, which anyone with the storage could read until then.
+  - Each card's and row's less common actions are in its **⋯** menu (*Recovery key…*, *Convert…*, *Delete folder…*,
+    *Remove from folder…*).
   - **Wait after changes** (two-way and mirror folders): how long a device waits after you change files before it
     syncs them: *Immediately* (a few seconds, the default), 1, 5, 15 or 30 minutes. Every change restarts the wait, so a burst
     of saves becomes one sync, but files that keep changing still sync at the latest after a cap (10 minutes, or four times
@@ -211,11 +215,11 @@ starting point.
 You don't need a computer to start syncing a new folder from your phone. The Android and desktop apps have:
 
 - **New folder…** above the folder cards: a name; *Two-way*, *Mirror* (and which side is the original) or *Backup*;
-  end-to-end encryption for backups; which of your storage to put it on; the directory there (filled in from the name);
+  end-to-end encryption; which of your storage to put it on; the directory there (filled in from the name);
   how often it runs; how long it waits after local changes (two-way and mirror, see *Wait after changes* above); and where it
   lives on the device, chosen with the folder picker (on a phone with
   [All files access](#folders-anywhere-on-the-phone) anywhere on the phone, otherwise with Android's picker). A new
-  end-to-end backup asks for its passphrase right away and shows its recovery key once; a standard backup shows its
+  end-to-end folder asks for its passphrase right away and shows its recovery key once; a standard backup shows its
   recovery key once.
 - **Add to a folder…**: pick one of your folders this device is not part of yet (it shows its mode, storage and
   devices), then where it lives here. An end-to-end folder then asks for its passphrase to unlock it.
@@ -303,7 +307,11 @@ A **Photos** folder backs up a phone's photo library instead of a directory: eve
 you choose.
 
 1. *Folders → Add folder → Photos & videos* (or *New folder… → Photos & videos* in the phone's app). It is a backup
-   folder like the others: snapshots, how many to keep, standard or end-to-end encryption, a recovery key.
+   folder like the others: snapshots, how many to keep, standard or end-to-end encryption, a recovery key. On the
+   storage the photos are ordinary files, by default in `2026/05/IMG_1234.jpg`; *Advanced → Where photos go* changes
+   that (`{yyyy}`, `{MM}`, `{dd}`, `{album}`, `{name}`, …) for photos stored from then on. A name that is taken gets
+   ` (2)`; a photo already there (same size and time, or same content) is not uploaded again. Each photo's details
+   (albums, favourites, its extra files) are in `.async/media/`.
 2. Add your phone to it. Instead of a folder on the device you choose **what it backs up**: *All photos and videos*, or
    *Chosen albums*. The album list comes from the phone itself (it is asked live, and woken if it is asleep and has
    UnifiedPush); when the phone is offline you see the list it reported last. You can also leave out videos or
@@ -397,6 +405,22 @@ Listing accounts and calendars from the web is the same phone setting as browsin
   repetitions, the occurrences you moved or deleted, alerts and all-day days come back. Events are backed up up to five years ahead.
 - On a new iPhone the accounts and calendars have new identities: a restore goes into the one of the same name (iCloud, say), or
   you choose where.
+
+## Moving from Nextcloud
+
+ASync can take over a folder you already keep in Nextcloud (or on any WebDAV, SMB, SFTP or S3 storage) without
+uploading it again:
+
+1. Add the storage under *Storage*: Nextcloud's WebDAV address (`https://cloud.example.com/remote.php/dav/files/<user>/`)
+   with an app password, or the data directory if the server can reach it.
+2. *Folders → Add folder* on that storage with the folder's existing directory and encryption *None*. The files there
+   stay as they are; ASync adds only `.async/`.
+3. Add your devices with their copy of the folder. On the first run each device compares its files with the storage's:
+   a file with the same size, and the same time or the same content, is recorded as synced. The server reads the
+   storage side to compare (no download); only files that differ are uploaded.
+
+Nextcloud keeps showing the files and syncing its own clients. Files it adds are kept by a Backup folder and synced
+by a two-way one. To encrypt the folder later, use *Convert…*; Nextcloud then shows encrypted names.
 
 ## Known limits
 
@@ -1102,7 +1126,8 @@ Identities made by earlier versions keep working and are moved to the new form t
 | `service install\|uninstall\|status [--system]` | Runs the agent in the background as a service of this OS (see above). |
 | `set-path`, `pause`, `resume` | Changes this device's settings for a folder. |
 | `browsing [--on\|--off]` | Shows, allows or forbids [choosing this device's folders from the web](#choosing-a-devices-folder-from-the-web) (on by default). `run --no-browse` or `ASYNC_ALLOW_BROWSE=0` keeps it off for that agent. |
-| `init-encryption --folder N` | Sets up an end-to-end encrypted Backup folder (on one device) and prints its recovery key. |
+| `init-encryption --folder N` | Sets up an end-to-end encrypted folder (on one device) and prints its recovery key. |
+| `convert --folder N` | Runs a conversion started with *Convert…* in the web UI that involves end-to-end encryption (the server cannot: it has no key). Asks for a passphrase when the folder becomes end-to-end, and prints its new recovery key. Run it again to continue an interrupted one. |
 | `unlock --folder N` | Unlocks an end-to-end encrypted folder on another device, with the passphrase or the recovery key. |
 | `snapshots`, `restore` | Lists a Backup folder's snapshots, and restores one (or `--path` a part of it) into `--target`. `--snapshot` takes the short id that `snapshots` and the web UI show (the id's last 8 digits), the start of the id, or `latest`. |
 | `snapshots --repo <dir>`, `restore --repo <dir>` | The same **without a server**, straight from the storage: `--repo` is the folder's directory (a local disk, a mounted share or a copy; an unencrypted folder needs no key). For S3, WebDAV, SFTP or SMB add `--storage settings.json` (the connection settings, see below) and give the directory on that storage as `--repo`. Opens with the recovery key, an end-to-end passphrase, or an exported folder key, from `--key-file`, `ASYNC_RECOVERY_KEY` or typed in. Needs no enrolment. |

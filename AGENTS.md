@@ -16,8 +16,8 @@ published apps, so mobile push goes through a relay that we host.
 | Topic | Decision |
 |---|---|
 | Sync mode | Per folder: `Backup` (snapshots + retention), `Mirror` (one-way) or `TwoWay` (conflict copies) |
-| Encryption | Per folder: `None` (readable files on the storage — the default), `Transport` (encrypted on the storage with a key the server holds; the server can read) or `EndToEnd` (device-side; server sees ciphertext; Backup folders) |
-| Storage layout | The open layout (`docs/design/open-layout.md`): a folder is an ordinary tree on its storage, history in `.async/`. The repository layout of Backup folders made before it stays readable (and is still used by Photos, Contacts and Calendars folders) |
+| Encryption | Per folder: `None` (readable files on the storage — the default), `Transport` (encrypted on the storage with a key the server holds; the server can read) or `EndToEnd` (device-side; server sees ciphertext), in every mode; changed later with *Convert…* |
+| Storage layout | The open layout (`docs/design/open-layout.md`) for every new folder: an ordinary tree on its storage, history in `.async/`. The repository layout of Backup folders made before it is kept for those folders and for their conversion only |
 | Storage back-ends (v1) | Local disk/volume, S3-compatible, WebDAV/Nextcloud, SFTP, SMB. Pluggable: Google Drive & co. later |
 | Topology | Hub and spoke: everything goes through the server. No peer-to-peer |
 | Accounts | Local accounts (password) + optional OIDC single sign-on |
@@ -166,8 +166,9 @@ Implemented (M2), both in `src/ASync.Core/Models/Folder.cs`:
 
 - **Folder**: Id, UserId (the owner), Name, Mode (`Backup`/`Mirror`/`TwoWay`), Encryption
   (`None`/`Transport`/`EndToEnd`), Kind (`Files`/`Photos`/`Contacts`/`Calendars`), Layout (`Open`/`Repository`, see
-  "Open layout"; the column's default is `Repository`, for rows from before it), PathTemplate (Photos folders, for their
-  open layout; not used yet), StorageBackendId, RootPath,
+  "Open layout"; the column's default is `Repository`, for rows from before it), PathTemplate (Photos folders: where a
+  new photo goes; null = `{yyyy}/{MM}/{name}`), ConversionJson (jsonb, a `FolderConversionDto`: the running or last
+  conversion), StorageBackendId, RootPath,
   IntervalMinutes, Excludes (gitignore-style patterns), RetentionJson (a `RetentionDto`), VersionsKeepDays,
   TrashKeepDays, Revision (grows with every change to the folder or its device settings), RepositoryReady
   (false until a device has initialised an end-to-end repository), ProtectedRepositoryKey (Transport folders
@@ -443,7 +444,7 @@ users").
 - **Known gap:** a back-end can be pointed at hosts on the server's private network (SSRF). That is fine for
   self-hosting with trusted users; a multi-tenant deployment would need an allow-list.
 
-## Open layout (task D1)
+## Open layout (tasks D1, D2)
 
 The format and its reasons are in `docs/design/open-layout.md` (the reference). In short: the folder is the tree on its
 storage; `.async/layout.json` marks it; `.async/history/` is a repository of format v2 (`RepositoryConfig.CurrentVersion`)
@@ -453,24 +454,38 @@ Encrypted folders (`Transport`, `EndToEnd`) encrypt names (SIV, Base32) and cont
 derived from the history store's keys (`Engine/Open`: `OpenKeys`, `NameCipher`, `ContentCipher`, `EncryptedTreeBackend`).
 An unencrypted folder's history store has a `KeyKind.Open` key file, so it opens without a secret.
 
-- **Which folders:** every new Files folder (`FolderService.CreateAsync` sets `Folder.Layout`). Photos, Contacts and
-  Calendars folders keep the repository layout until their trees get path templates (an unencrypted one gets an Open
-  key file). An earlier version's repository found in the directory of a new encrypted Backup folder is taken over in
-  the repository layout (`BackupRepositoryService.SetUpAsync`). The migration `OpenLayout` makes existing Mirror and
-  TwoWay folders `None`/`Open` (their tree was already plain; `Transport` only meant TLS for them) and leaves Backup
-  folders `Repository`.
+- **Which folders:** every new folder of every kind and mode (`FolderService.CreateAsync` sets `Folder.Layout = Open`).
+  An earlier version's repository found in the directory of a new encrypted Backup folder is taken over in the
+  repository layout (`BackupRepositoryService.SetUpAsync`), to be converted. The migration `OpenLayout` makes existing
+  Mirror and TwoWay folders `None`/`Open` (their tree was already plain; `Transport` only meant TLS for them) and leaves
+  Backup folders `Repository`.
 - **Set-up:** the server makes the layout and history store of `None` and `Transport` folders when the folder is created
   (`SetUpAsync`; `Transport` with a server key and a recovery key, as before); a device makes an end-to-end one with
-  `init-encryption`. An unencrypted directory that already holds files (or an earlier unencrypted ASync folder) is
-  adopted as it is.
+  `init-encryption` (or the app's set-up), in any mode, and the folder's other devices unlock it. An unencrypted
+  directory that already holds files (or an earlier unencrypted ASync folder) is adopted as it is.
 - **Backup runs** (`Client.Core/Sync/OpenBackupJob`): `FolderSyncer` in `SyncMode.Backup` (uploads local changes; keeps
   files that appeared on the storage; deletes on the storage only what this device put there and is unchanged;
   `SyncOptions.Preserve` moves a replaced or deleted file into `pending/` instead of making a version), then
   `SnapshotRunner` snapshots the whole live tree (unchanged files by size and time, others hashed from the local copy
   when it matches). All devices of a Backup folder share the one tree: last writer wins.
-- **Mirror/TwoWay** keep `.async/versions` and `.async/trash` as in the plain layout; an encrypted one is read and
-  written through `EncryptedTreeBackend` (devices: `RepositoryAccess.OpenFolderAsync(...).Live`; the server's file
-  browser: `PlainFileService.OpenAsync`; the document catalog: `DocumentCatalog.TreeAsync`).
+- **Preserve** (`OpenFolder.PreserveAsync`): the live file is the snapshot's when it has the node's size and time, or the
+  node's size and file id (read once: a copy of the storage that lost modification times still keeps the version).
+- **Photos** (`Client.Core/Media`): `MediaTree.Placement` puts each asset at `PathTemplates.Render(template, …)`; a taken
+  path gets a suffix (`IMG (2).jpg`); a file already at the path with the same size and time, or the same SHA-256, is
+  adopted (`OpenMedia.PlaceAsync`, state in the device's `media.json`). Extra resources (Live Photo video, edits) go
+  beside the original as `stem.role.ext`. Each asset's sidecar is `.async/media/<original path>.json`, written after the
+  sync and snapshotted with the tree (`OpenFolder.IsSnapshotted`). A template change applies to new photos only.
+  **Contacts and Calendars** keep their tree (a directory per account or calendar, `account.json`); generated files are
+  uploaded when their hash changes (`BaseEntry.Hash`). Restorers (`MediaRestorer`, `CollectionRestorer`) read through
+  `Repository.OpenFileAsync`, from open-layout and repository-layout snapshots alike.
+- **Mirror/TwoWay** keep `.async/versions` and `.async/trash` as in the plain layout; an encrypted one (server key or
+  end-to-end) is read and written through `EncryptedTreeBackend` (devices: `RepositoryAccess.OpenFolderAsync(...).Live`;
+  the server's file browser: `PlainFileService.OpenAsync`; the document catalog: `DocumentCatalog.TreeAsync`).
+- **Adoption by hash:** a device file first seen with the same path and size as a storage file is recorded as synced when
+  the times match or the contents do (Backup and Mirror Upload; TwoWay compares and makes a conflict copy otherwise).
+  The storage side's SHA-256 comes from the gateway, `GET api/sync/folders/{id}/storage/hash?path=` (device role, the
+  folder's devices only; the server reads the file), through `IContentHashing` on `RemoteStorageBackend`; other
+  back-ends read the file.
 - **Reading snapshots:** `Repository.OpenFileAsync(node, path)` reads a file from its packs, its contents entry, the
   pending store or the live file (verified against its file id); a file changed outside ASync since is reported lost
   (and by `check`). The server's snapshot browser, `RestoreRunner`, `SnapshotRangeReader` and the CLI's offline `--repo`
@@ -478,12 +493,46 @@ An unencrypted folder's history store has a `KeyKind.Open` key file, so it opens
 - **Server-side work** on `.async/history`: `BackupRepositoryService.OpenHistoryAsync`/`HistoryOf` (snapshots,
   prune/check, usage, recovery keys), purges (its `locks/`). The server maintains `None` Backup folders as well as
   `Transport` ones.
-- **Not done yet** (next task): Photos/Contacts/Calendars in the open layout with `Folder.PathTemplate`
-  (`Contracts/PathTemplates` validates and renders templates already), conversion jobs (repository → open, encrypted ↔
-  plain), adoption by a hash from the gateway (today a same-size-and-time file is adopted; a different time downloads
-  the storage copy to compare).
 
-## Repository layout (M1, Backup folders from before the open layout; Photos, Contacts and Calendars folders)
+### Conversions
+
+`Engine/Open/OpenLayoutConverter` (resumable; its state is `.async/convert.json`):
+- **Repository → open** (`FromRepositoryAsync`): the repository moves into `.async/history` (keys first, `config` last),
+  the chosen snapshot (default the newest) is written as the live tree, and every snapshot stays restorable. Encrypted
+  repositories stay encrypted or become `None` (an Open key file replaces the others).
+- **Encrypted ↔ none, in place** (`ChangeEncryptionAsync`): every live file and every `.async/` file is rewritten under its
+  new name and the old one deleted; whether a name decrypts tells done from to-do, so a resumed job needs no list. Then
+  the key files change. `None` → encrypted keeps the history's keys (which anyone with the storage could read until
+  then): the web dialog says so. Server key ↔ end-to-end goes through `None`.
+
+The server side is `Api/Services/ConversionService` and `HostedServices/ConversionWorker`: `POST api/folders/{id}/convert`
+(owner) starts a job and stores it in `Folder.ConversionJson`. The server runs the jobs it holds the key for (`None`,
+`Transport`), one at a time, retried every minute and continued after a restart; progress is saved every 2 s and
+announced with `folder.status`. A job that involves end-to-end encryption waits for a device: `async-cli convert`
+(`Client.Core/Sync/DeviceConversion`) runs it and reports to `PUT api/sync/folders/{id}/conversion` (device role,
+members only); its end changes the folder's layout and encryption. While a job runs, `DeviceFolderDto.Paused` is true
+and the server skips the folder's prune and check. Going to `Transport` makes the server and recovery key files at the
+start; the recovery key is shown once. An earlier version's Mirror or TwoWay folder without `layout.json` is adopted
+first.
+
+### Old formats (existing folders and conversion only)
+
+New folders never get the repository layout, and nothing writes a new repository. What remains of it is reachable only
+for Backup folders that already have one, and for their conversion: `BackupJob` and `BackupRunner` (their backups until
+converted), the take-over of a repository with its recovery key (`CreateOrAdoptAsync`, `SetUpAsync`), and the readers
+of repository-layout snapshots (snapshot browser, restores, maintenance, `MediaRestorer`/`CollectionRestorer` on
+`Source != "folder"` snapshots). The "plain layout" below lives on as the versions and trash of open-layout Mirror and
+TwoWay folders.
+
+### Moving from Nextcloud
+
+Point a storage back-end at the Nextcloud (WebDAV) or its data directory, and create a folder on the existing directory
+without encryption: the tree is adopted as it is (`layout.json` and an empty history store are added). The first run on
+each device lists the tree and records every file it already has (same size, and the same time or the gateway's hash)
+without uploading it; the first snapshot reads the device's copies. Nextcloud keeps showing the files, and files it adds
+are kept (Backup) or synced (TwoWay). To encrypt afterwards, use *Convert…*.
+
+## Repository layout (M1; existing Backup folders and their conversion only, see "Old formats")
 
 A self-contained, encrypted, deduplicated store (`src/ASync.Engine/Repository`). All the data and the wrapped
 repository keys are on the back-end, so with the storage and a key the person holds, any repository can be
@@ -671,9 +720,9 @@ the folder's root on its back-end, inside the owner's area when the back-end is 
   in `Folder.ProtectedRepositoryKey`, and a recovery key shown to the person once (see "Recovery of Transport
   folders"). Devices fetch the server key from `GET .../repository-key`. Given the recovery key, creating the
   folder takes over a repository that is already in the directory instead.
-- **End-to-end Backup repositories** are created by the first device with `async-cli init-encryption`, using
+- **End-to-end folders** (any mode) are created by the first device with `async-cli init-encryption`, using
   a passphrase plus a printed recovery key. The device then calls `POST .../repository-ready`. Other devices
-  run `unlock`. Unlocked keys are kept on each device so backups run unattended.
+  run `unlock`. Unlocked keys are kept on each device so runs go unattended.
 - **Leases** (`FolderLeaseService`, in memory, 2 minutes, renewed every 45 seconds) give one device at a time
   the right to reconcile a Mirror or TwoWay folder.
 - **Live events:** SignalR `/hubs/sync` sends `SyncEvent {seq, name, args}` on the method `event`, only
@@ -1474,7 +1523,7 @@ AddFolderPage`, opened by the dashboard's *New folder…* and *Add to a folder�
 - It asks `folder-options` first. With the flag off it shows the refusal ("… Allowed in the web UI under Devices") with *Try
   again*; a 403 arriving later (switched off while the form was open) turns into the same.
 - *New folder:* name; Two-way / Mirror / Backup (a hint each); Mirror direction ("Upload: this phone is the original",
-  "Download: this phone gets a copy"); end-to-end encryption (Backup only, cleared when switching away); storage (a combo of
+  "Download: this phone gets a copy"); end-to-end encryption (any mode); "Where photos go" (Photos folders, the path template); storage (a combo of
   the owner's back-ends: "NAS (SFTP)", "Server disk (server disk, shared)"); the directory on the storage, filled in from the
   name ("Holiday Photos" → `holiday-photos`) until edited; how often (5 min … once a day, default an hour); where it lives
   on this device. Retention, excludes and the rest keep the server's defaults and are edited in the web UI.
@@ -1483,7 +1532,7 @@ AddFolderPage`, opened by the dashboard's *New folder…* and *Add to a folder�
 - **Where it lives** comes from the platform's pickers: on a phone the All files access picker (`LocalFolderViewModel` with
   an apply that fills the form instead of calling `set-path`) or, without the permission, its explanation and the system's
   document-tree picker; on desktops the native folder picker or a typed path.
-- **Afterwards:** the page closes with the agent's message. A new end-to-end Backup folder opens the encryption setup
+- **Afterwards:** the page closes with the agent's message. A new end-to-end folder opens the encryption setup
   (`UnlockViewModel` setup mode, M4-2: passphrase twice, recovery key once); a new Transport Backup folder shows its
   recovery key on the page until *I have written it down* (not kept); joining an end-to-end folder opens *Unlock* (or the
   setup when its repository is not made yet). Refusals (overlapping roots, a changed folder, offline) stay on the form,

@@ -45,7 +45,7 @@ public sealed class SnapshotRunner(OpenFolder folder)
         var subdirectories = new Dictionary<string, List<string>>(StringComparer.Ordinal) { [""] = [] };
         await foreach (var entry in folder.Live.ListAsync("", recursive: true, ct))
         {
-            if (entry.IsDirectory || PlainStore.IsMeta(entry.Path) || entry.Name.EndsWith(".async-tmp", StringComparison.Ordinal) || Excluded(entry.Path)) continue;
+            if (entry.IsDirectory || !OpenFolder.IsSnapshotted(entry.Path) || entry.Name.EndsWith(".async-tmp", StringComparison.Ordinal) || Excluded(entry.Path)) continue;
             var parent = StoragePath.Parent(entry.Path);
             for (var dir = parent; !directories.ContainsKey(dir); dir = StoragePath.Parent(dir))
             {

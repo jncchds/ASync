@@ -243,6 +243,34 @@ public sealed class OpenLayoutTests : IDisposable
         await AssertRestoresAsync(reopened, second, new() { ["a.txt"] = "version two", ["dir/b.txt"] = "b stays", ["from-nextcloud.txt"] = "added elsewhere" });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AfterACopyThatLostModificationTimes_TheReplacedVersion_IsStillKept_ByItsFileId(bool encrypted)
+    {
+        var folder = await NewFolderAsync(encrypted);
+        await folder.Live.WriteAsync("a.txt", Bytes("version one"), T1);
+        await folder.Live.WriteAsync("b.txt", Bytes("bbbbbbb one"), T1);
+        var first = await new SnapshotRunner(folder).RunAsync();
+        // The storage was copied elsewhere and back: every file has the time of the copy. b.txt was also changed outside
+        // ASync, keeping its size: that one is not the snapshot's any more, and is not kept.
+        var copied = T2.AddDays(3);
+        foreach (var path in new[] { "a.txt", "b.txt" })
+        {
+            var stored = folder.Live is EncryptedTreeBackend tree ? await tree.ToStoredAsync(path) : path;
+            File.SetLastWriteTimeUtc(Path.Combine(_dir.Path, stored), copied.UtcDateTime);
+        }
+        await folder.Live.WriteAsync("b.txt", Bytes("bbbbbbb two"), copied);
+        var refs = await folder.FilesAsync(first);
+
+        Assert.True(await folder.PreserveAsync("a.txt", refs));
+        Assert.False(await folder.PreserveAsync("b.txt", refs));
+
+        await folder.Live.WriteAsync("a.txt", Bytes("version two"), T2);
+        await using var kept = await folder.History.OpenFileAsync(refs["a.txt"], "a.txt");
+        Assert.Equal("version one", await new StreamReader(kept).ReadToEndAsync());
+    }
+
     [Fact]
     public async Task AFileChangedOutsideASync_IsReportedLost()
     {

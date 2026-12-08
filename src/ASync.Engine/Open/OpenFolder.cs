@@ -30,6 +30,13 @@ public sealed class OpenFolder : ILiveTreeAccess
     public const string LayoutPath = ".async/layout.json";
     public const string HistoryPath = ".async/history";
 
+    /// <summary>Photos folders' sidecars: the one part of <c>.async</c> that snapshots hold (design section 7).</summary>
+    public const string MediaPath = ".async/media";
+
+    /// <summary>Whether a path of the storage is part of the folder's snapshots: the tree, and <see cref="MediaPath"/>.</summary>
+    public static bool IsSnapshotted(string path) =>
+        !PlainStore.IsMeta(path) || path.StartsWith(MediaPath + "/", StringComparison.Ordinal);
+
     /// <summary>The source of every snapshot an open-layout folder makes (one tree, whoever makes it).</summary>
     public const string SnapshotSource = "folder";
 
@@ -91,6 +98,20 @@ public sealed class OpenFolder : ILiveTreeAccess
         return new OpenFolder(storage, layout, history);
     }
 
+    /// <summary>Writes <c>layout.json</c> (a conversion changes its encryption).</summary>
+    public static Task WriteLayoutAsync(IStorageBackend storage, LayoutFile layout, CancellationToken ct = default) =>
+        storage.WriteAllBytesAsync(LayoutPath, JsonSerializer.SerializeToUtf8Bytes(layout, OpenJson.Default.LayoutFile), ct);
+
+    /// <summary>The folder over an existing history store, writing <c>layout.json</c> when it is missing (a conversion's last step).</summary>
+    public static async Task<OpenFolder> OpenOrCreateAsync(IStorageBackend storage, bool encrypted, Repo history, CancellationToken ct = default)
+    {
+        if (await ReadLayoutAsync(storage, ct) is { } existing) return new OpenFolder(storage, existing, history);
+        var layout = new LayoutFile(LayoutFile.OpenFormat, 1, Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)),
+            encrypted ? LayoutFile.Encrypted : LayoutFile.None, DateTimeOffset.UtcNow);
+        await WriteLayoutAsync(storage, layout, ct);
+        return new OpenFolder(storage, layout, history);
+    }
+
     /// <summary>Creates an unencrypted folder (its history keys in an open key file).</summary>
     public static Task<OpenFolder> CreateUnencryptedAsync(IStorageBackend storage, CancellationToken ct = default)
     {
@@ -142,15 +163,21 @@ public sealed class OpenFolder : ILiveTreeAccess
 
     /// <summary>
     /// Call before ASync replaces or deletes the live file at <paramref name="path"/>: when <paramref name="referenced"/> (the
-    /// newest snapshot's files) still points at it (same size and time, by file id), it is moved to the history store's
+    /// newest snapshot's files) still points at it (same size, and the same time or else the same file id), it is moved to the history store's
     /// <c>pending/</c> — a rename on the storage, nothing is transferred — or deleted when that content is already kept.
     /// Returns whether the live file is gone now (the caller then writes its replacement or is done deleting).
     /// </summary>
     public async Task<bool> PreserveAsync(string path, IReadOnlyDictionary<string, TreeNode> referenced, CancellationToken ct = default)
     {
-        path = PlainStore.CheckPath(path);
+        path = IsSnapshotted(path) ? StoragePath.Normalize(path) : PlainStore.CheckPath(path);
         if (!referenced.TryGetValue(path, out var node) || node.Hash is not { } hash) return false;
-        if (await Live.StatAsync(path, ct) is not { IsDirectory: false } live || !Repo.Matches(live, node)) return false;
+        if (await Live.StatAsync(path, ct) is not { IsDirectory: false } live || live.Size != node.Size) return false;
+        if (!Repo.Matches(live, node))
+        {
+            // Another time: a copy of the storage that lost modification times, or a change made outside ASync. The content decides.
+            await using var content = await Live.OpenReadAsync(path, ct: ct);
+            if (await FileId.ComputeAsync(History.Keys.IdKey, content, ct) != hash) return false;
+        }
         var stored = Live is EncryptedTreeBackend tree ? await tree.ToStoredAsync(path, ct: ct) : path;
         var pending = $"{HistoryPath}/{Repo.PendingPath(hash)}";
         if (History.FindContent(hash) is not null || await Storage.StatAsync(pending, ct) is not null) await Storage.DeleteAsync(stored, ct);

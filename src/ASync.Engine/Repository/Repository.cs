@@ -362,6 +362,13 @@ public sealed partial class Repository
         return new RepositoryLock(this, path, new LockFile(exclusive, owner, now, now));
     }
 
+    /// <summary>Removes every lock: only for a job that knows nobody else can hold one (a conversion resumed after a crash).</summary>
+    public async Task BreakLocksAsync(CancellationToken ct = default)
+    {
+        await foreach (var entry in Backend.ListAsync("locks", ct: ct))
+            if (!entry.IsDirectory) await Backend.DeleteAsync(entry.Path, ct);
+    }
+
     internal Task WriteLockAsync(string path, LockFile file, CancellationToken ct) =>
         WriteEncryptedAsync(path, file, EngineJson.Default.LockFile, "lock", ct);
 

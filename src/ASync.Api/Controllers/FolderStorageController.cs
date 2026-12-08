@@ -91,6 +91,22 @@ public class FolderStorageController(
         return await Guard(async () => await backend.StatAsync(path, ct) is { } e ? Ok(Dto(e)) : NotFound());
     }
 
+    /// <summary>
+    /// A file's SHA-256, read here rather than on the device: a device adopting a tree that is already on the storage compares
+    /// its own copy with it without downloading it.
+    /// </summary>
+    [HttpGet("hash")]
+    public async Task<IActionResult> Hash(int folderId, [FromQuery] string path, CancellationToken ct)
+    {
+        if (await BackendAsync(folderId, ct) is not { } backend) return NotFound();
+        return await Guard(async () =>
+        {
+            if (await backend.StatAsync(path, ct) is not { IsDirectory: false }) return NotFound();
+            await using var stream = await backend.OpenReadAsync(path, ct: ct);
+            return Ok(new StorageHashDto(Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct))));
+        });
+    }
+
     [HttpGet("list")]
     public async Task<IActionResult> List(int folderId, [FromQuery] string? dir, [FromQuery] bool recursive, CancellationToken ct)
     {

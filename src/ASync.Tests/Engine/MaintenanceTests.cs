@@ -54,7 +54,7 @@ public class MaintenanceTests : IDisposable
         return second;
     }
 
-    private static void CopyDirectory(string from, string to)
+    internal static void CopyDirectory(string from, string to)
     {
         foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
@@ -65,7 +65,7 @@ public class MaintenanceTests : IDisposable
     }
 
     /// <summary>Works until its <paramref name="budget"/> of changes is used up, then every change fails: a crash.</summary>
-    private sealed class CrashingBackend(IStorageBackend inner, int budget) : IStorageBackend
+    internal sealed class CrashingBackend(IStorageBackend inner, int budget) : IStorageBackend
     {
         public int Changes { get; private set; }
         public bool Crashed => Changes > budget;

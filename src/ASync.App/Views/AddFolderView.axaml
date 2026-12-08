@@ -68,10 +68,10 @@
                      Text="Off: the folder is kept as ordinary files, which other apps on the storage (Nextcloud, a file manager) can show. On: names and contents are encrypted there, and the server keeps the key." />
         </StackPanel>
 
-        <StackPanel Spacing="4" IsVisible="{Binding CanEncrypt}">
+        <StackPanel Spacing="4">
           <CheckBox Name="EndToEnd" Content="End-to-end encryption" IsChecked="{Binding EndToEnd}" />
           <TextBlock Classes="muted small" TextWrapping="Wrap"
-                     Text="Files are encrypted on your devices with a passphrase you choose next; nobody can read the backups without it, not even the server's admin." />
+                     Text="Files are encrypted on your devices with a passphrase you choose next; nobody can read them on the storage without it, not even the server's admin." />
         </StackPanel>
 
         <StackPanel Spacing="4">
@@ -89,6 +89,13 @@
           <TextBlock Classes="label" Text="Directory on the storage" />
           <TextBox Name="RootPath" Text="{Binding RootPath}" PlaceholderText="e.g. photos" Classes="mono" />
           <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Folders never share a directory, nor one inside another. It cannot change later." />
+        </StackPanel>
+
+        <StackPanel Spacing="4" IsVisible="{Binding IsPhotosKind}">
+          <TextBlock Classes="label" Text="Where photos go" />
+          <TextBox Name="PathTemplate" Text="{Binding PathTemplate}" Classes="mono" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap"
+                     Text="Parts: {yyyy} {MM} {dd} {name} {stem} {ext} {type} {album} {device}. For a Nextcloud upload folder, for example InstantUpload/Camera/{yyyy}/{MM}/{name}." />
         </StackPanel>
 
         <StackPanel Spacing="4">

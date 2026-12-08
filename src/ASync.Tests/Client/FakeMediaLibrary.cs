@@ -107,7 +107,7 @@ public sealed class FakeMediaLibrary : IMediaLibrary
         lock (Inserted) Inserted.Add((insert, bytes));
         foreach (var extra in insert.Extras ?? [])
         {
-            await using var s = extra.Open();
+            await using var s = await extra.Open();
             using var b = new MemoryStream();
             await s.CopyToAsync(b, ct);
             lock (ExtrasInserted) ExtrasInserted.Add((insert.FileName, extra.Role, extra.FileName, b.ToArray()));

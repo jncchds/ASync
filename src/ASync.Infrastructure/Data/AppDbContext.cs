@@ -88,6 +88,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(f => f.Layout).HasConversion<string>().HasMaxLength(20).HasDefaultValue(FolderLayout.Repository).HasSentinel(FolderLayout.Repository);
             e.Property(f => f.PathTemplate).HasMaxLength(200);
             e.Property(f => f.RetentionJson).HasColumnType("jsonb");
+            e.Property(f => f.ConversionJson).HasColumnType("jsonb");
             e.Property(f => f.CreatedByDeviceName).HasMaxLength(100);
             // Database defaults give existing folders the schedule; the sentinel lets 0 ("off") be stored.
             e.Property(f => f.PruneIntervalDays).HasDefaultValue(MaintenanceDefaults.PruneIntervalDays).HasSentinel(-1);

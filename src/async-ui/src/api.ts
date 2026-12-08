@@ -516,12 +516,33 @@ export interface Folder {
   recoveryKey: string | null
   /** What it takes on its storage, as last counted (null = not counted yet). */
   usage: FolderUsage | null
-  /** Set when a device created it from its app: that device's name then (null = made here). */
   /** TwoWay and Mirror (uploading devices): a run starts once no file changed for this long, at most the cap after the first change. */
   changeDelaySeconds: number
   changeMaxDelaySeconds: number
   /** Devices that follow recorded changes still read the whole folder (and list the whole storage) this often. */
   fullRescanHours: number
+  /** Photos: where each new photo goes in the folder (null = the default, `{yyyy}/{MM}/{name}`). */
+  pathTemplate: string | null
+  /** The running or last conversion (to the open layout, or to another encryption); null when there was none. */
+  conversion: FolderConversion | null
+}
+
+/**
+ * A folder's conversion job. `encryption`: what the folder has afterwards. `runBy`: `server`, or `device` for end-to-end
+ * folders (`async-cli convert` on one of its devices). While it runs, the folder's devices pause it.
+ */
+export interface FolderConversion {
+  kind: 'OpenLayout' | 'Encryption'
+  encryption: FolderEncryption
+  snapshot: string | null
+  runBy: 'server' | 'device'
+  running: boolean
+  step: string
+  done: number
+  total: number
+  error: string | null
+  started: string
+  finished: string | null
 }
 
 /**
@@ -608,6 +629,7 @@ export interface SaveFolder {
   changeDelaySeconds?: number
   changeMaxDelaySeconds?: number
   fullRescanHours?: number
+  pathTemplate?: string
   expectedRevision?: number
   /** Creating a folder encrypted with the server's key: take over the one already in the directory, with its recovery key. */
   recoveryKey?: string
@@ -632,6 +654,9 @@ interface AttachDevice {
 export const getFolders = () => api.get<Folder[]>('/folders').then(r => r.data)
 export const createFolder = (req: SaveFolder) => api.post<Folder>('/folders', req).then(r => r.data)
 export const updateFolder = (id: number, req: SaveFolder) => api.put<Folder>(`/folders/${id}`, req).then(r => r.data)
+/** Starts a conversion; a folder that gets the server's key answers with its new recovery key (shown once). */
+export const convertFolder = (id: number, req: { encryption: FolderEncryption; snapshot?: string }) =>
+  api.post<{ conversion: FolderConversion; recoveryKey: string | null }>(`/folders/${id}/convert`, req).then(r => r.data)
 /** With `purge`, `confirm` must be the folder's name: the server answers 202 with the job that removes its stored data. */
 export const deleteFolder = (id: number, purge = false, confirm?: string) =>
   api.delete<PurgeJob | ''>(`/folders/${id}`, { params: purge ? { purge: true, confirm } : {} }).then(r => r.data || null)

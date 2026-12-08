@@ -62,7 +62,7 @@ public static class RepositoryAccess
         folder.Layout == FolderLayout.Open ? OpenFolder.HistoryBackend(backend) : backend;
 
     /// <summary>
-    /// Creates an end-to-end folder's history (an open-layout folder with its encrypted tree, or a repository) protected by
+    /// Creates an end-to-end folder (the open layout: its encrypted tree and history store) protected by
     /// <paramref name="passphrase"/> and a new recovery key (returned: show it to the user once), and keeps the unlocked keys
     /// on this device.
     /// </summary>
@@ -74,8 +74,8 @@ public static class RepositoryAccess
         var keys = RepositoryKeys.Generate();
         var recovery = RecoveryKey.Generate();
         KeyFile[] keyFiles = [KeyFile.ForPassphrase(keys, passphrase), KeyFile.ForRecoveryKey(keys, recovery)];
-        if (folder.Layout == FolderLayout.Open) await OpenFolder.CreateAsync(backend, encrypted: true, keys, keyFiles, ct);
-        else await Repo.InitAsync(backend, keys, keyFiles, ct: ct);
+        // A new folder only gets the open layout; one in the repository layout already has its repository (refused above).
+        await OpenFolder.CreateAsync(backend, encrypted: true, keys, keyFiles, ct);
         store.SaveRepositoryKeys(folder.FolderId, keys.Serialize());
         await api.MarkRepositoryReadyAsync(folder.FolderId, ct);
         return recovery;

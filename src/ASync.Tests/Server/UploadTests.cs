@@ -148,6 +148,59 @@ public class UploadTests : IAsyncLifetime
         string.Join(", ", Directory.Exists(root) ? Directory.EnumerateFiles(root, "*.async-tmp", SearchOption.AllDirectories).Select(Path.GetFileName) : []);
 
     [Fact]
+    public async Task MirrorUpload_AdoptsATreeAlreadyOnTheStorage_ByTheGatewaysHash_WithoutUploadsOrDownloads()
+    {
+        // A Nextcloud tree on the storage, and the same files on the device with other times; one file differs.
+        using var local = new TempDir();
+        using var state = new TempDir();
+        var then = new DateTime(2025, 3, 1, 8, 0, 0, DateTimeKind.Utc);
+        foreach (var (path, text) in new[] { ("docs/a.txt", "alpha"), ("docs/b.txt", "bravo"), ("c.txt", "storage's") })
+        {
+            var full = Path.Combine(Root, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, text);
+            File.SetLastWriteTimeUtc(full, then);
+        }
+        local.File("docs/a.txt", "alpha"u8.ToArray(), then.AddDays(2));
+        local.File("docs/b.txt", "bravo"u8.ToArray(), then.AddDays(2));
+        local.File("c.txt", "device's!"u8.ToArray(), then.AddDays(2)); // same size, other content
+
+        var result = await new FolderSyncer(Client(), local.Path, state.Path,
+            new SyncOptions { Mode = SyncMode.Mirror, Direction = MirrorDirection.Upload, DeviceName = "laptop" }).RunAsync();
+
+        Assert.Equal(1, result.Uploaded); // c.txt only
+        Assert.Equal("device's!", File.ReadAllText(Path.Combine(Root, "c.txt")));
+        Assert.Equal(["GET hash c.txt", "GET hash docs/a.txt", "GET hash docs/b.txt"], _gateway.Calls.Where(c => c.StartsWith("GET hash")).Order());
+        Assert.DoesNotContain(_gateway.Calls, c => c.StartsWith("GET file docs/"));
+        Assert.DoesNotContain(_gateway.Calls, c => c.StartsWith("PUT file docs/"));
+        // The next run has them as synced.
+        _gateway.Calls.Clear();
+        var again = await new FolderSyncer(Client(), local.Path, state.Path,
+            new SyncOptions { Mode = SyncMode.Mirror, Direction = MirrorDirection.Upload, DeviceName = "laptop" }).RunAsync();
+        Assert.Equal(0, again.Uploaded);
+        Assert.DoesNotContain(_gateway.Calls, c => c.StartsWith("GET hash"));
+    }
+
+    [Fact]
+    public async Task TheHashCall_IsOnlyForTheFoldersDevices()
+    {
+        Directory.CreateDirectory(Root);
+        File.WriteAllText(Path.Combine(Root, "a.txt"), "alpha");
+        Task<IActionResult> Call(Guid device, string path) => new FolderStorageController(_folders, _cache, null!, _uploads, _limits, _usageService, _changeLog)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(AuthClaims.DeviceId, device.ToString())], "test")) },
+            },
+        }.Hash(_folder.Id, path, default);
+
+        Assert.IsType<NotFoundResult>(await Call(Guid.NewGuid(), "a.txt"));
+        var ok = Assert.IsType<OkObjectResult>(await Call(_device, "a.txt"));
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("alpha"u8)), ((StorageHashDto)ok.Value!).Sha256);
+        Assert.IsType<NotFoundResult>(await Call(_device, "missing.txt"));
+    }
+
+    [Fact]
     public async Task LargeUpload_GoesInParts_AndContinuesAfterAnInterruption_WithoutResendingParts()
     {
         const long size = 9 * PartSize + 12345; // 10 parts, over the 32 MB threshold
@@ -480,6 +533,8 @@ public class UploadTests : IAsyncLifetime
         /// <summary>How long the "server" takes to store a part, and the most parts it had at once.</summary>
         public TimeSpan PartDelay;
         public int MaxInFlight;
+        /// <summary>Every storage call, as "GET file docs/a.txt".</summary>
+        public readonly List<string> Calls = [];
         private int _inFlight;
 
         public async Task<HttpResponseMessage> RawAsync(HttpMethod method, string relative, HttpContent? content) =>
@@ -496,6 +551,7 @@ public class UploadTests : IAsyncLifetime
             if (!path.StartsWith(prefix, StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.NotFound);
             var route = path[prefix.Length..].Split('/');
             var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
+            lock (Calls) Calls.Add($"{request.Method.Method} {string.Join('/', route)} {query.GetValueOrDefault("path")}");
 
             if (route is ["uploads", _, "parts", var n] && request.Method == HttpMethod.Put)
             {
@@ -539,6 +595,7 @@ public class UploadTests : IAsyncLifetime
             IActionResult result = (route, request.Method.Method) switch
             {
                 (["stat"], "GET") => await controller.Stat(id, query["path"]!, ct),
+                (["hash"], "GET") => await controller.Hash(id, query["path"]!, ct),
                 (["list"], "GET") => await controller.List(id, query["dir"], query["recursive"] == "true", ct),
                 (["file"], "GET") => await controller.Read(id, query["path"]!, ct),
                 (["file"], "DELETE") => await controller.Delete(id, query["path"]!, ct),

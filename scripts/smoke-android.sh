@@ -18,7 +18,7 @@
 #   Browsing from the web UI (task 17): through the API, a clear 409 without All files access; with it, the storage's
 #   root listed, Android/ without data and obb, Android/data itself refused.
 #   Adding folders from the app (task 18): New folder (a TwoWay folder at a real path chosen in the All files access
-#   picker, "added from" the phone in the web UI, synced both ways with async-cli); Add to a folder (one made in the web
+#   picker, listed with the phone in the web UI, synced both ways with async-cli); Add to a folder (one made in the web
 #   UI, downloaded); with "May add folders" switched off in the web UI the app says where to allow it.
 #   Photos and videos (task 19, scripts/smoke-android-photos.sh): the library seeded with JPEGs and a video in two albums; the
 #   permission's explanation and the system's dialog; a Photos folder made in the web UI's API with one album chosen from the
@@ -946,8 +946,8 @@ jq -e '(.open | not) and (.message | test("was created"))' <<<"$page" >/dev/null
 wait_state '.folders | any(.name == "Phone new" and .path == "/storage/emulated/0/ASyncNew")' 30 \
   && pass "it is on the dashboard at once, syncing /storage/emulated/0/ASyncNew" || fail "new folder appears" "$(state)"
 newf=$(api GET /api/folders | jq -r '.[] | select(.name == "Phone new") | .id')
-api GET "/api/folders/$newf" | jq -e --arg d "$device" '.addedFromDevice != null and (.devices | length == 1 and .[0].deviceId == $d) and .mode == "TwoWay"' >/dev/null \
-  && pass "the web UI sees it: TwoWay, only the phone, \"added from $(api GET "/api/folders/$newf" | jq -r .addedFromDevice)\"" || fail "server folder" "$(api GET "/api/folders/$newf")"
+api GET "/api/folders/$newf" | jq -e --arg d "$device" '(.devices | length == 1 and .[0].deviceId == $d) and .mode == "TwoWay"' >/dev/null \
+  && pass "the web UI sees it: TwoWay, only the phone" || fail "server folder" "$(api GET "/api/folders/$newf")"
 r=$(sync_phone "$newf")
 server_has "$newf" new-from-phone.txt >/dev/null && pass "up: the phone's file is on the server ($(jq -r .message <<<"$r"))" || fail "new folder upload" "$r"
 mkdir -p "$work/cli-new"

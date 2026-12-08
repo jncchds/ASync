@@ -14,7 +14,7 @@
 #   device (async-cli), an edit and a delete included; the web UI's browsing listing the app's Documents and refusing
 #   the rest; a folder chosen as a security-scoped bookmark (as the document picker makes one) synced, its location on the
 #   server a bookmark: path; the local tree contract on bookmarked directories (selftest); the real document picker shown
-#   (and cancelled); a new folder added from the app ("added from" the device on the server) synced up; background work
+#   (and cancelled); a new folder added from the app (with the device attached on the server) synced up; background work
 #   (task 22): the folders' BGTask requests (the simulator refuses BGTaskScheduler requests, so the task's own code path is
 #   run with the app in the background, and a server change arrives), the reminders pending in the notification center
 #   (moved by the setting, off with Never), no APNs registration without the entitlement, the conditions from iOS and the
@@ -324,8 +324,8 @@ shot add-folder
 answer=$(ctl add-folder-submit)
 jq -e '.open | not' <<<"$answer" >/dev/null && pass "New folder… created Notes ($(jq -r .message <<<"$answer"))" || fail "add folder" "$answer"
 notes=$(api GET /api/folders | jq -r '.[] | select(.name == "Notes") | .id')
-api GET "/api/folders/$notes" | jq -e '.addedFromDevice != null' >/dev/null \
-  && pass "the server shows it added from the iPhone ($(api GET "/api/folders/$notes" | jq -r .addedFromDevice))" || fail "added from" "$(api GET "/api/folders/$notes")"
+api GET "/api/folders/$notes" | jq -e '.devices | length == 1' >/dev/null \
+  && pass "the server shows it with the iPhone ($(api GET "/api/folders/$notes" | jq -r '.devices[0].deviceName'))" || fail "added from" "$(api GET "/api/folders/$notes")"
 wait_state '.folders | any(.name == "Notes")' 30 || fail "notes appears" "$(state)"
 last=$(sync_phone "$notes")
 server_has "$notes" note.txt >/dev/null && pass "synced up: note.txt is on the server" || fail "notes sync" "$last"

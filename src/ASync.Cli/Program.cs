@@ -265,7 +265,7 @@ foreach (var (name, paused) in new[] { ("pause", true), ("resume", false) })
     }, folderOption);
 
 // ── end-to-end encryption ─────────────────────────────────────────────────────
-Define("init-encryption", "Set up an end-to-end encrypted Backup folder (once, on one device). Prints its recovery key.", async (ctx, p, ct) =>
+Define("init-encryption", "Set up an end-to-end encrypted folder (once, on one device). Prints its recovery key.", async (ctx, p, ct) =>
 {
     var folder = await ctx.FolderAsync(p.GetValue(folderOption), ct);
     var passphrase = Prompt.Secret("passphrase", "ASYNC_PASSPHRASE", p.GetValue(passphraseFileOption), confirm: true);
@@ -275,7 +275,7 @@ Define("init-encryption", "Set up an end-to-end encrypted Backup folder (once, o
     Console.WriteLine();
     Console.WriteLine($"    {recovery}");
     Console.WriteLine();
-    Console.WriteLine("Without the passphrase or this key nobody, not even the server's admin, can restore these backups.");
+    Console.WriteLine("Without the passphrase or this key nobody, not even the server's admin, can read this folder on the storage.");
     return 0;
 }, folderOption, passphraseFileOption);
 
@@ -292,6 +292,31 @@ Define("unlock", "Unlock an end-to-end encrypted folder on this device (passphra
     var secret = Prompt.Secret("passphrase or recovery key", "ASYNC_PASSPHRASE", p.GetValue(passphraseFileOption));
     await RepositoryAccess.UnlockAsync(ctx.Store, folder, new RemoteStorageBackend(ctx.Api, folder.FolderId), secret, ct);
     Console.WriteLine($"\"{folder.Name}\" is unlocked on this device; it will back up unattended.");
+    return 0;
+}, folderOption, passphraseFileOption);
+
+Define("convert", "Run an end-to-end folder's conversion started in the web UI (to the open layout, or another encryption).", async (ctx, p, ct) =>
+{
+    var folder = await ctx.FolderAsync(p.GetValue(folderOption), ct);
+    var passphrase = folder.Conversion is { Encryption: FolderEncryption.EndToEnd } && folder.Encryption != FolderEncryption.EndToEnd
+        ? Prompt.Secret("passphrase", "ASYNC_PASSPHRASE", p.GetValue(passphraseFileOption), confirm: true)
+        : null;
+    var shown = "";
+    var recovery = await DeviceConversion.RunAsync(ctx.Api, ctx.Store, folder, new RemoteStorageBackend(ctx.Api, folder.FolderId), passphrase, progress =>
+    {
+        var line = progress.Total > 0 ? $"{progress.Step}: {progress.Done:N0} of {progress.Total:N0}" : progress.Step;
+        if (line == shown) return;
+        shown = line;
+        Console.Error.Write($"\r{line}".PadRight(Math.Min(Console.IsErrorRedirected ? 0 : Console.WindowWidth - 1, 120)));
+    }, ct);
+    Console.Error.WriteLine();
+    Console.WriteLine($"\"{folder.Name}\" is converted.");
+    if (recovery is not null)
+    {
+        Console.WriteLine("Its recovery key — store it somewhere safe, it is shown only now:");
+        Console.WriteLine();
+        Console.WriteLine($"    {recovery}");
+    }
     return 0;
 }, folderOption, passphraseFileOption);
 

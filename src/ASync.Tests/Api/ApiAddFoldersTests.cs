@@ -151,8 +151,6 @@ public class ApiAddFoldersTests(ApiWorld world) : IClassFixture<ApiWorld>
         }
         using (var mirror = await CreateAsync(phoneToken, Folder("Mirror", "mirror", world.AliceBackend, SyncMode.Mirror)))
             Assert.Contains("uploads or downloads", await MessageAsync(mirror));
-        using (var e2e = await CreateAsync(phoneToken, Folder("E2E", "e2e", world.AliceBackend, SyncMode.Mirror, FolderEncryption.EndToEnd), direction: MirrorDirection.Upload))
-            Assert.Contains("Backup folders", await MessageAsync(e2e));
         using (var noPath = await CreateAsync(phoneToken, Folder("Nowhere", "nowhere", world.AliceBackend), localPath: " "))
             Assert.Contains("location on the device", await MessageAsync(noPath));
         Assert.False(Directory.Exists(Path.Combine(world.StorageRoot, "alice", "nowhere")));
@@ -164,8 +162,10 @@ public class ApiAddFoldersTests(ApiWorld world) : IClassFixture<ApiWorld>
             Assert.Equal("no-store", backup.Headers.CacheControl?.ToString());
             Assert.False(string.IsNullOrEmpty((await backup.Content.ReadFromJsonAsync<DeviceFolderCreatedDto>(ApiWorld.Json))!.RecoveryKey));
         }
-        // An end-to-end one waits for this device to set it up.
+        // An end-to-end one (Backup, Mirror or two-way) waits for this device to set it up.
         using (var e2e = await CreateAsync(phoneToken, Folder("Private", "private", world.AliceBackend, SyncMode.Backup, FolderEncryption.EndToEnd)))
+            Assert.False((await e2e.Content.ReadFromJsonAsync<DeviceFolderCreatedDto>(ApiWorld.Json))!.Folder.RepositoryReady);
+        using (var e2e = await CreateAsync(phoneToken, Folder("E2E", "e2e", world.AliceBackend, SyncMode.Mirror, FolderEncryption.EndToEnd), direction: MirrorDirection.Upload))
             Assert.False((await e2e.Content.ReadFromJsonAsync<DeviceFolderCreatedDto>(ApiWorld.Json))!.Folder.RepositoryReady);
 
         // The owner edits and removes it in the web UI as usual.

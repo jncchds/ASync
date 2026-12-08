@@ -872,8 +872,8 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         _logger.LogInformation("Created the folder \"{Name}\" ({Mode}) from this device at {Path}.", created.Folder.Name, created.Folder.Mode, created.Folder.LocalPath);
         await agent.ReloadAsync(ct);
         var folder = created.Folder;
-        var message = folder is { Mode: SyncMode.Backup, Encryption: FolderEncryption.EndToEnd }
-            ? $"\"{folder.Name}\" was created. Set up its encryption to start the backups."
+        var message = folder.Encryption == FolderEncryption.EndToEnd
+            ? $"\"{folder.Name}\" was created. Set up its encryption to start {(folder.Mode == SyncMode.Backup ? "the backups" : "syncing")}."
             : $"\"{folder.Name}\" was created and {(folder.Mode == SyncMode.Backup ? "backs up" : "syncs")} {folder.LocalPath}.";
         return new FolderAddedDto(folder.FolderId, message, created.RecoveryKey);
     }

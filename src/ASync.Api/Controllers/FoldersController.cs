@@ -77,6 +77,23 @@ public class FoldersController(IFolderRepository folders, FolderService service,
         return result.Value!;
     }
 
+    /// <summary>
+    /// Converts a folder: a backup repository to the open layout, or an open-layout folder to another encryption. The server runs
+    /// it in the background, or (end-to-end folders) a device does. A folder that gets the server's key answers with its new
+    /// recovery key, shown once.
+    /// </summary>
+    [HttpPost("{id:int}/convert")]
+    public async Task<ActionResult<ConvertFolderResultDto>> Convert(int id, [FromBody] ConvertFolderRequest req,
+        [FromServices] ConversionService conversions, [FromServices] ConversionSignal signal, CancellationToken ct)
+    {
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        var result = await conversions.StartAsync(folder, req, ct);
+        if (!result.Success) return result.ToActionResult();
+        signal.Notify();
+        if (result.Value!.RecoveryKey is not null) Response.Headers.CacheControl = "no-store";
+        return result.Value;
+    }
+
     [HttpPut("{id:int}")]
     public async Task<ActionResult<FolderDto>> Update(int id, [FromBody] SaveFolderRequest req)
     {

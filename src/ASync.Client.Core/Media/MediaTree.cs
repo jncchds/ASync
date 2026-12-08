@@ -4,17 +4,22 @@ using ASync.Engine.Local;
 namespace ASync.Client.Core.Media;
 
 /// <summary>
-/// A device's photo library as a read-only <see cref="ILocalTree"/> in the <see cref="MediaLayout"/>, so a Photos folder backs up with
-/// the same <c>BackupRunner</c> and <c>BackupJob</c> as a directory: unchanged assets (same path, size and modification time) are taken
-/// from the parent snapshot without being read, and content is deduplicated by chunk (a photo in two albums, or renamed, is stored once).
-/// The selection's assets are listed once, when the tree is first used; sidecars are written when read (<see cref="AlwaysRead"/>: they
-/// are small, and an album or favourite change does not change the asset's size or time).
+/// A device's photo library as a read-only <see cref="ILocalTree"/>, so a Photos folder backs up like a directory: unchanged assets
+/// (same path, size and modification time) are not read again. Two layouts:
+/// <list type="bullet">
+/// <item>open-layout folders: each asset where <see cref="Placement"/> put it (the folder's path template); sidecars are not in the
+/// tree, <see cref="OpenMediaSidecars"/> writes them to <c>.async/media</c>;</item>
+/// <item>repository folders: the <see cref="MediaLayout"/>, with each sidecar beside its asset, written when read
+/// (<see cref="AlwaysRead"/>: an album or favourite change does not change the asset's size or time).</item>
+/// </list>
+/// The selection's assets are listed once, when the tree is first used.
 /// </summary>
 public sealed class MediaTree : ILocalTree
 {
     private readonly IMediaLibrary _library;
     private readonly MediaSelectionDto _selection;
     private readonly string _source;
+    private readonly Lazy<Selection> _selected;
     private readonly Lazy<Listing> _listing;
     private readonly MediaReadOptions _options;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _postponed = new(StringComparer.Ordinal); // path → why
@@ -29,65 +34,85 @@ public sealed class MediaTree : ILocalTree
         _selection = selection ?? MediaSelectionDto.Everything;
         _source = source;
         Name = name;
+        _selected = new Lazy<Selection>(Select, LazyThreadSafetyMode.ExecutionAndPublication);
         _listing = new Lazy<Listing>(Build, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
+    /// <summary>
+    /// Open-layout folders: asset id → the path of its original in the live tree (<see cref="MediaPlacement"/>), set before the
+    /// tree is first listed. Assets without a path are left out. Null: the repository layout.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Placement
+    {
+        get;
+        set => field = _listing.IsValueCreated ? throw new InvalidOperationException("The tree was listed before its placement was set.") : value;
+    }
+
+    /// <summary>The selection's assets, each once.</summary>
+    public IReadOnlyList<MediaAsset> Selected => _selected.Value.Assets;
+
+    /// <summary>The album names by id.</summary>
+    public IReadOnlyDictionary<string, string> AlbumNames => _selected.Value.AlbumNames;
+
     private sealed record Item(MediaAsset Asset, MediaResource? Resource);
+
+    private sealed record Selection(List<MediaAsset> Assets, Dictionary<string, string> AlbumNames);
 
     private sealed class Listing
     {
         public readonly Dictionary<string, List<LocalEntry>> Directories = new(StringComparer.Ordinal) { [""] = [] };
         public readonly Dictionary<string, Item> Files = new(StringComparer.Ordinal);
-        public readonly Dictionary<string, string> AlbumNames = new(StringComparer.Ordinal);
-        public int Photos, Videos;
-        public long Bytes;
+    }
+
+    private Selection Select()
+    {
+        if (_library.Access is MediaAccess.None or MediaAccess.Unsupported)
+            throw new UnauthorizedAccessException(UnavailableReason ?? "The photo library cannot be read.");
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var album in _library.Albums()) names[album.Id] = album.Name;
+        var seen = new HashSet<string>(StringComparer.Ordinal); // a library may list an asset once per album
+        return new Selection([.. _library.Assets().Where(a => a.Resources.Count > 0 && MediaFilter.Includes(_selection, a) && seen.Add(a.Id))], names);
     }
 
     private Listing Build()
     {
-        if (_library.Access is MediaAccess.None or MediaAccess.Unsupported)
-            throw new UnauthorizedAccessException(UnavailableReason ?? "The photo library cannot be read.");
         var l = new Listing();
-        foreach (var album in _library.Albums()) l.AlbumNames[album.Id] = album.Name;
-        var dirs = new Dictionary<string, long>(StringComparer.Ordinal); // directory → newest modification inside
-        foreach (var asset in _library.Assets())
+        var placement = Placement;
+        foreach (var asset in Selected)
         {
-            if (asset.Resources.Count == 0 || !MediaFilter.Includes(_selection, asset)) continue;
-            var dir = MediaLayout.Directory(asset);
-            var sidecar = $"{dir}/{MediaLayout.SidecarName(asset)}";
-            if (l.Files.ContainsKey(sidecar)) continue; // the same asset twice (a library listing it per album)
+            string? original = null;
+            if (placement is not null && !placement.TryGetValue(asset.Id, out original)) continue;
             foreach (var resource in asset.Resources)
-                l.Files[$"{dir}/{MediaLayout.ResourceName(asset, resource)}"] = new Item(asset, resource);
-            l.Files[sidecar] = new Item(asset, null);
-            if (asset.Kind == MediaKind.Video) l.Videos++; else l.Photos++;
-            l.Bytes += asset.Size;
-            var year = dir[..4];
-            dirs[dir] = Math.Max(dirs.GetValueOrDefault(dir), asset.Modified);
-            dirs[year] = Math.Max(dirs.GetValueOrDefault(year), asset.Modified);
+                l.Files[original is null ? $"{MediaLayout.Directory(asset)}/{MediaLayout.ResourceName(asset, resource)}" : MediaLayout.PlacedPath(original, resource)] =
+                    new Item(asset, resource);
+            if (original is null) l.Files[$"{MediaLayout.Directory(asset)}/{MediaLayout.SidecarName(asset)}"] = new Item(asset, null);
         }
+        var dirs = new Dictionary<string, long>(StringComparer.Ordinal); // directory → newest modification inside
         foreach (var (path, item) in l.Files)
         {
-            var slash = path.LastIndexOf('/');
-            var (dir, name) = (path[..slash], path[(slash + 1)..]);
+            var dir = Parent(path);
             if (!l.Directories.TryGetValue(dir, out var entries)) l.Directories[dir] = entries = [];
-            entries.Add(new LocalEntry(name, LocalEntryKind.File, item.Resource?.Size ?? 0, item.Resource?.Modified ?? item.Asset.Modified));
+            entries.Add(new LocalEntry(path[(path.LastIndexOf('/') + 1)..], LocalEntryKind.File, item.Resource?.Size ?? 0, item.Resource?.Modified ?? item.Asset.Modified));
+            for (; dir.Length > 0; dir = Parent(dir)) dirs[dir] = Math.Max(dirs.GetValueOrDefault(dir), item.Asset.Modified);
         }
         foreach (var (dir, modified) in dirs)
         {
-            var slash = dir.LastIndexOf('/');
-            var parent = slash < 0 ? "" : dir[..slash];
+            var parent = Parent(dir);
             if (!l.Directories.TryGetValue(parent, out var entries)) l.Directories[parent] = entries = [];
-            entries.Add(new LocalEntry(dir[(slash + 1)..], LocalEntryKind.Directory, 0, modified));
-            if (!l.Directories.ContainsKey(dir)) l.Directories[dir] = [];
+            entries.Add(new LocalEntry(dir[(dir.LastIndexOf('/') + 1)..], LocalEntryKind.Directory, 0, modified));
+            l.Directories.TryAdd(dir, []);
         }
         return l;
     }
 
+    private static string Parent(string path) => path.LastIndexOf('/') is var slash and >= 0 ? path[..slash] : "";
+
     /// <summary>What the selection holds (photos, videos, their bytes): the run's report to the server.</summary>
     public MediaCountsDto Counts()
     {
-        var l = _listing.Value;
-        return new MediaCountsDto(l.Photos, l.Videos, l.Bytes, _library.Access);
+        var selected = Selected;
+        var videos = selected.Count(a => a.Kind == MediaKind.Video);
+        return new MediaCountsDto(selected.Count - videos, videos, selected.Sum(a => a.Size), _library.Access);
     }
 
     public string Location => $"photo library ({_selection.Describe()})";
@@ -105,7 +130,7 @@ public sealed class MediaTree : ILocalTree
         _ => null,
     };
 
-    public bool AlwaysRead(string path) => path.EndsWith(".json", StringComparison.Ordinal);
+    public bool AlwaysRead(string path) => Placement is null && path.EndsWith(".json", StringComparison.Ordinal);
 
     public IReadOnlyList<LocalEntry> List(string directory) =>
         _listing.Value.Directories.TryGetValue(directory, out var entries)
@@ -149,11 +174,25 @@ public sealed class MediaTree : ILocalTree
             try { return new WatchedStream(_library.OpenRead(item.Asset, resource, _options), e => Postpone(path, item.Asset, e)); }
             catch (MediaUnavailableException e) { throw Postpone(path, item.Asset, e); }
         }
-        MediaDetails details;
-        try { details = _library.Details(item.Asset); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { details = new(); }
-        return new MemoryStream(MediaSidecar.For(item.Asset, _listing.Value.AlbumNames, details, _source).ToJson(), writable: false);
+        return new MemoryStream(Sidecar(item.Asset), writable: false);
     }
+
+    /// <summary>The asset's sidecar JSON, naming its files as they are stored (<see cref="Placement"/> when set).</summary>
+    public byte[] Sidecar(MediaAsset asset)
+    {
+        MediaDetails details;
+        try { details = _library.Details(asset); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { details = new(); }
+        var original = Placement?.GetValueOrDefault(asset.Id);
+        Func<MediaResource, string>? fileName = original is null ? null : r => MediaLayout.PlacedPath(original, r)[(original.LastIndexOf('/') + 1)..];
+        return MediaSidecar.For(asset, AlbumNames, details, _source, fileName).ToJson();
+    }
+
+    /// <summary>A resource's bytes from the library (by asset, before the tree is listed).</summary>
+    public Stream OpenResource(MediaAsset asset, MediaResource resource) => _library.OpenRead(asset, resource, _options);
+
+    /// <summary>Whether one of the asset's files could not be read in this run (its sidecar waits too).</summary>
+    public bool IsAssetPostponed(string assetId) => _postponedAssets.ContainsKey(assetId);
 
     private MediaUnavailableException Postpone(string path, MediaAsset asset, MediaUnavailableException e)
     {
