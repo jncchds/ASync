@@ -43,40 +43,26 @@ internal static class Routed
             return 0;
         }
         if (status.State == AgentState.Revoked) return 1;
-        PrintFolders(status.Folders, output);
+        FolderList.Print([.. status.Folders.Select(Line)], output);
         return 0;
     }
 
-    private static string AgentLine(AgentStatusDto s) => s.State switch
+    private static string AgentLine(AgentStatusDto s) => AgentStates.Describe(s.State) + s.State switch
     {
-        AgentState.Connected => "connected (live updates on)",
-        AgentState.Connecting => "connecting…",
-        AgentState.Reconnecting => $"reconnecting{Problem(s)}",
-        AgentState.Offline => $"server unreachable{Problem(s)}; folders retry on their schedule",
-        AgentState.Revoked => $"REVOKED{Problem(s)}",
-        AgentState.NotEnrolled => "waiting for enrollment",
-        _ => "stopping",
+        AgentState.Connected => " (live updates on)",
+        AgentState.Reconnecting or AgentState.Revoked => Problem(s),
+        AgentState.Offline => $"{Problem(s)}; folders retry on their schedule",
+        _ => "",
     };
 
     private static string Problem(AgentStatusDto s) => s.Problem is { Length: > 0 } p ? $": {p}" : "";
 
-    private static void PrintFolders(List<FolderStatusDto> folders, TextWriter output)
+    private static FolderLine Line(FolderStatusDto f)
     {
-        if (folders.Count == 0)
-        {
-            output.WriteLine("No folders yet: assign some to this device in the web UI.");
-            return;
-        }
-        output.WriteLine();
-        foreach (var f in folders)
-        {
-            var mode = f.Mode == SyncMode.Mirror ? $"Mirror {f.Direction}" : f.Mode.ToString();
-            var notes = new List<string>();
-            if (f.Paused) notes.Add("paused");
-            if (f.Encryption == FolderEncryption.EndToEnd) notes.Add(f.Locked ? "E2E: locked here" : "E2E");
-            output.WriteLine($"  [{f.FolderId}] {f.Name,-24} {mode,-16} every {f.IntervalMinutes} min  {f.LocalPath}{(notes.Count > 0 ? $"  ({string.Join(", ", notes)})" : "")}");
-            output.WriteLine($"        {Activity(f)}");
-        }
+        var notes = new List<string>();
+        if (f.Paused) notes.Add("paused");
+        if (f.Encryption == FolderEncryption.EndToEnd) notes.Add(f.Locked ? "E2E: locked here" : "E2E");
+        return new FolderLine(f.FolderId, f.Name, f.Mode, f.Direction, f.IntervalMinutes, f.LocalPath, notes, Activity(f));
     }
 
     internal static string Activity(FolderStatusDto f)

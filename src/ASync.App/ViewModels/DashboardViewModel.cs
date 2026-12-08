@@ -48,7 +48,7 @@ public sealed partial class DashboardViewModel(ShellViewModel shell) : Observabl
         DeviceName = status.Device?.DeviceName ?? "";
         Account = status.Device?.Username ?? "";
         ServerUrl = status.Device?.ServerUrl ?? "";
-        State = new Pill(Format.State(status.State), status.State switch
+        State = new Pill(AgentStates.Describe(status.State), status.State switch
         {
             AgentState.Connected => PillKind.Success,
             AgentState.Connecting or AgentState.Reconnecting or AgentState.Stopping => PillKind.Warning,

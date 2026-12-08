@@ -151,7 +151,7 @@ public class CliRoutingTests : IAsyncLifetime
         Assert.Equal(0, await Routed.StatusAsync(client, output, CancellationToken.None));
         var text = output.ToString();
         Assert.Contains("laptop", text);
-        Assert.Contains("connected (live updates on) — running as a service", text);
+        Assert.Contains("Connected (live updates on) — running as a service", text);
         Assert.Contains("[7] Docs", text);
         Assert.Contains("syncing (3 of 10 files", text);
         Assert.Contains("a/b.txt", text);
@@ -165,7 +165,7 @@ public class CliRoutingTests : IAsyncLifetime
         await using var client = (await Routed.ConnectAsync(_config.Path, CancellationToken.None))!;
         var output = new StringWriter();
         Assert.Equal(1, await Routed.StatusAsync(client, output, CancellationToken.None));
-        Assert.Contains("REVOKED: This device was removed.", output.ToString());
+        Assert.Contains("Removed from the account: This device was removed.", output.ToString());
     }
 
     [Fact]
