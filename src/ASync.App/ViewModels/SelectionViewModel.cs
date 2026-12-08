@@ -130,9 +130,9 @@ public sealed partial class SelectionViewModel : ObservableObject, IOverlay
 
     public string AllowText => $"Allow access to {Noun}";
 
-    private PhotoTexts? PhotoTexts => IsPhotos ? _photos?.Texts ?? Services.PhotoTexts.Android : null;
+    private PhotoTexts? PhotoTexts => IsPhotos ? _photos?.Texts : null;
 
-    public string Explanation => PhotoTexts?.Explanation ?? (IsCalendars
+    public string Explanation => IsPhotos ? PhotoTexts?.Explanation ?? "" : (IsCalendars
         ? "To back up your calendars ASync needs to read them: every event with its repetitions, changes, reminders and guests. It never " +
           "changes or deletes anything, and sends them only to your own server's storage (encrypted there if the folder is end-to-end). " +
           "ASync asks to add events only when you restore a backup."

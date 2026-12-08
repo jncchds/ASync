@@ -509,7 +509,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
         var previous = LocalPath;
         LocalPath = path;
         // A document tree this form took and no longer uses gives its permission back.
-        if (previous.StartsWith("content://", StringComparison.Ordinal) && previous != path) _shell.Platform.Storage?.ReleaseTree(previous);
+        if (previous != path) _shell.Platform.Storage?.ReleaseTree(previous);
         return Task.FromResult(true);
     });
 

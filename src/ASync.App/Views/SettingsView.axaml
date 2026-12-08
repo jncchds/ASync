@@ -67,7 +67,7 @@
         <TextBlock Name="StorageText" Text="{Binding Storage.StatusText, FallbackValue=''}" TextWrapping="Wrap" />
         <Button Name="ChangeAllFilesAccess" Content="{Binding Storage.ChangeText, FallbackValue=''}" Command="{Binding Storage.ChangeCommand, FallbackValue={x:Null}}"
                 HorizontalAlignment="Left" />
-        <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{x:Static vm:StorageViewModel.UnreachableNote}" />
+        <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{Binding Storage.UnreachableNote, FallbackValue=''}" />
         <TextBlock Classes="muted small" TextWrapping="Wrap"
                    Text="Turned off later, folders at real paths stop with a message (nothing is deleted anywhere) until it is on again or they are chosen with the system picker." />
       </StackPanel>

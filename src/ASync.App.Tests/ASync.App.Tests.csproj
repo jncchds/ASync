@@ -22,8 +22,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The phone's browse scope is pure C# over IStorageAccess: tested here, built into the Android head. -->
-    <Compile Include="..\ASync.App.Android\PhoneBrowseScope.cs" Link="Linked\PhoneBrowseScope.cs" />
+    <!-- The Android head's plain C# (storage rules, browse scope, words): tested here, built into src/ASync.App.Android. -->
+    <Compile Include="..\ASync.App.Android\Shared\*.cs" LinkBase="Linked\Android" />
     <!-- The iOS head's plain C# (folder locations, bookmark trees, the sealed store, the browse scope, pairing links): tested
          here, built into src/ASync.App.iOS (which only builds on a Mac). -->
     <Compile Include="..\ASync.App.iOS\Shared\*.cs" LinkBase="Linked\iOS" />

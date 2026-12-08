@@ -100,7 +100,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
         PhotoAccessText = !IsPhotos ? null : PhotoAccess switch
         {
             MediaAccess.None => "ASync may not read the photos yet: open Photos… to allow it.",
-            MediaAccess.Partial => (shell.Platform.Photos?.Texts ?? PhotoTexts.Android).CardPartial,
+            MediaAccess.Partial => shell.Platform.Photos?.Texts.CardPartial,
             MediaAccess.Unsupported => $"This {shell.Platform.DeviceNoun} has no photo library: Photos folders are backed up by phones.",
             _ => null,
         };

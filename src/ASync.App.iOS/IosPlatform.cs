@@ -141,8 +141,6 @@ public sealed class IosPlatform(IosTreeFactory trees) : IPlatformServices
         else Post();
     }
 
-    public void ApplyTheme(ThemeChoice theme) => App.ApplyTheme(theme);
-
     /// <summary>
     /// The rules are checked before every automatic run (NWPathMonitor, the battery, Low Power Mode); only the simulator cannot
     /// tell the battery. iOS decides when background runs happen at all.
@@ -167,8 +165,4 @@ public sealed class IosPlatform(IosTreeFactory trees) : IPlatformServices
 
     /// <summary>Background App Refresh, the notification permission, Apple's push and the reminder (task 22).</summary>
     public IBackgroundServices? Background => IosBackground.Services;
-
-    public bool SupportsStartAtLogin => false;
-    public bool IsStartAtLoginEnabled() => false;
-    public void SetStartAtLogin(bool enabled) { }
 }

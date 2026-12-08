@@ -49,7 +49,7 @@ public sealed class PhoneBrowseScope(IStorageAccess storage) : IBrowseScope
     public string? Parent(string path)
     {
         var volumes = storage.Volumes();
-        if (PhoneStorage.VolumeOf(path, volumes) is not { } v || PhoneStorage.Normalize(path) == v.Path) return null;
+        if (StorageVolumes.VolumeOf(path, volumes) is not { } v || StorageVolumes.Normalize(path) == v.Path) return null;
         return BrowsePaths.Parent(path, windows: false);
     }
 
@@ -57,9 +57,9 @@ public sealed class PhoneBrowseScope(IStorageAccess storage) : IBrowseScope
     public List<BrowseCrumb> Crumbs(string path)
     {
         var volumes = storage.Volumes();
-        if (PhoneStorage.VolumeOf(path, volumes) is not { } v) return BrowsePaths.Crumbs(path, windows: false);
+        if (StorageVolumes.VolumeOf(path, volumes) is not { } v) return BrowsePaths.Crumbs(path, windows: false);
         var crumbs = new List<BrowseCrumb> { new(v.Label, v.Path) };
-        var relative = PhoneStorage.RelativeToVolume(path, volumes) ?? "";
+        var relative = StorageVolumes.RelativeToVolume(path, volumes) ?? "";
         var current = v.Path;
         foreach (var part in relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {

@@ -33,7 +33,7 @@ public interface IPhotoAccess : IReadAccess
     bool OffersPartial { get; }
 
     /// <summary>What the Photos screen says on this platform.</summary>
-    PhotoTexts Texts => PhotoTexts.Android;
+    PhotoTexts Texts { get; }
 
     /// <summary>Whether the system can show its picker of the photos ASync may see (iOS's limited library picker).</summary>
     bool CanChooseMore => false;
@@ -57,15 +57,4 @@ public interface IPhotoAccess : IReadAccess
 /// <param name="CloudLabel">The switch for downloads of cloud-only originals (null: no such switch).</param>
 /// <param name="CloudHint">What it means.</param>
 public sealed record PhotoTexts(string Explanation, string PartialText, string AllowAllLabel, string? NoLocation, string CardPartial,
-    string? CloudLabel = null, string? CloudHint = null)
-{
-    public static readonly PhotoTexts Android = new(
-        Explanation: "To back up your photos and videos ASync needs to read them. It reads each original as it is, never changes or deletes " +
-                     "anything, and sends it only to your own server's storage (encrypted there if the folder is end-to-end). " +
-                     "Allow the location in photos too, or Android removes it from what ASync reads.",
-        PartialText: "With \"Select photos\" Android lets ASync see only the photos you pick, and only those are backed up; new photos are not " +
-                     "seen until you pick them too. Choose \"Allow all\" in the settings to back up everything.",
-        AllowAllLabel: "Allow all photos…",
-        NoLocation: "Android removes the location from photos unless ASync may read it: allow \"media location\" to keep it in the backup.",
-        CardPartial: "ASync may read only the photos chosen for it (\"Select photos\"): only those are backed up.");
-}
+    string? CloudLabel = null, string? CloudHint = null);

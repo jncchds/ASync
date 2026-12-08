@@ -96,7 +96,7 @@ public sealed class IgnoreTests
     public void ADocumentTree_OrAnUnreadableFolder_LeavesThePatterns()
     {
         var tree = new IgnoreViewModel("t", "content://com.android.externalstorage.documents/tree/primary%3ADocs", [], ["*.tmp"],
-            _ => Task.FromResult(true), () => { }, Read);
+            _ => Task.FromResult(true), () => { }, Read, unlisted: Android.PhoneStorage.TreeNote);
         Assert.Empty(tree.Nodes);
         Assert.Contains("real path", tree.TreeNote);
         Assert.Equal(["*.tmp"], tree.Excludes);

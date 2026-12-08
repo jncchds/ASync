@@ -240,7 +240,7 @@ internal static class Automation
             {
                 var theme = arg switch { "light" => Services.ThemeChoice.Light, "dark" => Services.ThemeChoice.Dark, _ => Services.ThemeChoice.System };
                 shell.SaveSettings(shell.Settings with { Theme = theme });
-                platform.ApplyTheme(theme);
+                shell.Platform.ApplyTheme(theme);
                 return "ok";
             }
             case "show":

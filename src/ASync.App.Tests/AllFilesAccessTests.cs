@@ -1,3 +1,4 @@
+using ASync.App.Android;
 using ASync.App.Services;
 using ASync.App.ViewModels;
 using ASync.App.Views;
@@ -110,13 +111,13 @@ public sealed class AllFilesAccessTests : IDisposable
     [Fact]
     public void Paths_AreNormalized_AndNamedForPeople()
     {
-        Assert.Equal("/storage/emulated/0/DCIM", PhoneStorage.Normalize("/storage//emulated/0/DCIM/"));
-        Assert.Equal("/", PhoneStorage.Normalize("/"));
-        Assert.Equal("Internal storage", PhoneStorage.Breadcrumb("/storage/emulated/0/", Phone));
-        Assert.Equal("Internal storage › DCIM › Camera", PhoneStorage.Breadcrumb("/storage/emulated/0/DCIM/Camera", Phone));
-        Assert.Equal("SD card › Music", PhoneStorage.Breadcrumb("/storage/1234-ABCD/Music", Phone));
-        Assert.Equal("", PhoneStorage.RelativeToVolume("/storage/1234-ABCD", Phone));
-        Assert.Null(PhoneStorage.RelativeToVolume("/data/local/tmp", Phone));
+        Assert.Equal("/storage/emulated/0/DCIM", StorageVolumes.Normalize("/storage//emulated/0/DCIM/"));
+        Assert.Equal("/", StorageVolumes.Normalize("/"));
+        Assert.Equal("Internal storage", StorageVolumes.Breadcrumb("/storage/emulated/0/", Phone));
+        Assert.Equal("Internal storage › DCIM › Camera", StorageVolumes.Breadcrumb("/storage/emulated/0/DCIM/Camera", Phone));
+        Assert.Equal("SD card › Music", StorageVolumes.Breadcrumb("/storage/1234-ABCD/Music", Phone));
+        Assert.Equal("", StorageVolumes.RelativeToVolume("/storage/1234-ABCD", Phone));
+        Assert.Null(StorageVolumes.RelativeToVolume("/data/local/tmp", Phone));
     }
 
     // ── The explanation and the picker ────────────────────────────────────────
@@ -153,7 +154,7 @@ public sealed class AllFilesAccessTests : IDisposable
         storage.HasAllFilesAccess = true;
         storage.RaiseChanged();
         Assert.True(dialog.IsPicking);
-        Assert.Equal(PhoneStorage.Normalize(_internal), dialog.CurrentPath);
+        Assert.Equal(StorageVolumes.Normalize(_internal), dialog.CurrentPath);
         Assert.Equal("Internal storage", dialog.Breadcrumb);
         Assert.False(dialog.CanGoUp);
         // Hidden directories and Android/data, Android/obb are not offered; Android itself is (Android/media).
@@ -165,7 +166,7 @@ public sealed class AllFilesAccessTests : IDisposable
 
         // The root of the storage can be chosen.
         await dialog.UseThisFolderCommand.ExecuteAsync(null);
-        Assert.Contains($"set-path 1 {PhoneStorage.Normalize(_internal)}", f.Agent.Calls);
+        Assert.Contains($"set-path 1 {StorageVolumes.Normalize(_internal)}", f.Agent.Calls);
         Assert.Null(f.Shell.Open<LocalFolderViewModel>());
     }
 
@@ -186,7 +187,7 @@ public sealed class AllFilesAccessTests : IDisposable
 
         dialog.Navigate(Path.Combine(_internal, "Android", "data"));
         Assert.Contains("Android/data", dialog.Error);
-        Assert.Equal(PhoneStorage.Normalize(_sd), dialog.CurrentPath); // stays where it was
+        Assert.Equal(StorageVolumes.Normalize(_sd), dialog.CurrentPath); // stays where it was
 
         dialog.SelectVolumeCommand.Execute(dialog.Volumes[0]);
         dialog.OpenCommand.Execute("Download");
@@ -201,7 +202,7 @@ public sealed class AllFilesAccessTests : IDisposable
 
         dialog.UpCommand.Execute(null);
         await dialog.UseThisFolderCommand.ExecuteAsync(null);
-        Assert.Contains($"set-path 1 {PhoneStorage.Normalize(Path.Combine(_internal, "Download"))}", f.Agent.Calls);
+        Assert.Contains($"set-path 1 {StorageVolumes.Normalize(Path.Combine(_internal, "Download"))}", f.Agent.Calls);
     }
 
     [Fact]
@@ -251,7 +252,7 @@ public sealed class AllFilesAccessTests : IDisposable
         storage.HasAllFilesAccess = true;
         f.Shell.Storage!.Refresh();
         Assert.True(folder.CanSwitchToRealPath);
-        var real = PhoneStorage.Normalize(Path.Combine(_internal, "DCIM"));
+        var real = StorageVolumes.Normalize(Path.Combine(_internal, "DCIM"));
         Assert.Equal($"Use the real path {real}", folder.SwitchText);
 
         await folder.SwitchToRealPathCommand.ExecuteAsync(null);

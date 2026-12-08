@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using ASync.Agent.Control;
+using ASync.App.Android;
 using ASync.App.Services;
 using ASync.App.ViewModels;
 using ASync.Contracts;
@@ -242,7 +243,7 @@ internal sealed class FakePhotos : IPhotoAccess
     public void OpenSettings() => Calls.Add("settings");
 
     /// <summary>iOS's words, its limited-library picker and the iCloud switch when set (task 23).</summary>
-    public PhotoTexts Texts { get; set; } = PhotoTexts.Android;
+    public PhotoTexts Texts { get; set; } = AndroidTexts.Photos;
     public bool CanChooseMore { get; set; }
     public void ChooseMore() => Calls.Add("choose-more");
     public bool OffersCloudDownloads { get; set; }
@@ -377,7 +378,15 @@ internal sealed class FakeStorage(params StorageVolumeInfo[] volumes) : IStorage
     public void RequestAllFilesAccess() => Calls.Add("request");
     public IReadOnlyList<StorageVolumeInfo> Volumes() => volumes;
     public string? RealPathOf(string location) => PhoneStorage.RealPathOf(location, volumes, Raw);
-    public void ReleaseTree(string location) => Calls.Add("release " + location);
+    public void ReleaseTree(string location)
+    {
+        if (location.StartsWith("content://", StringComparison.Ordinal)) Calls.Add("release " + location);
+    }
+
+    public string? Check(string path, IReadOnlyList<StorageVolumeInfo> volumes) => PhoneStorage.Check(path, volumes);
+    public bool IsUnreachable(string path, IReadOnlyList<StorageVolumeInfo> volumes) => PhoneStorage.IsUnreachable(path, volumes);
+    public string UnreachableNote => PhoneStorage.UnreachableNote;
+    public string? UnlistedNote(string location) => location.StartsWith("content://", StringComparison.Ordinal) ? PhoneStorage.TreeNote : null;
     public void RaiseChanged() => Changed?.Invoke();
 }
 
@@ -392,7 +401,7 @@ internal sealed class FakeBackground : IBackgroundServices
     public int ReminderDays { get; set; } = 3;
     public event Action? Changed;
     /// <summary>iOS's words and its system push instead of Android's (task 22).</summary>
-    public BackgroundTexts Texts { get; set; } = BackgroundTexts.Android;
+    public BackgroundTexts Texts { get; set; } = AndroidTexts.Background;
     public string? RestrictionText { get; set; }
     public bool UsesDistributors { get; set; } = true;
     public string? PushStatusText { get; set; }

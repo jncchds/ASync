@@ -26,6 +26,8 @@ namespace ASync.App.Android;
 /// </summary>
 public sealed class AndroidPhotoAccess : IPhotoAccess
 {
+    public PhotoTexts Texts => AndroidTexts.Photos;
+
     public static readonly AndroidPhotoAccess Instance = new();
     public const int RequestCode = 3;
 

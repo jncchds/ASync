@@ -59,7 +59,7 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
 
     public const string FallbackNote = "Without it, the system's folder picker still works for folders below those places.";
 
-    public static string UnreachableNote => PhoneStorage.UnreachableNote;
+    public string UnreachableNote => _storage.UnreachableNote;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPicking))]
@@ -84,9 +84,9 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
 
     [ObservableProperty] public partial StorageVolumeInfo? CurrentVolume { get; private set; }
 
-    public string Breadcrumb => PhoneStorage.Breadcrumb(CurrentPath, [.. Volumes]);
+    public string Breadcrumb => StorageVolumes.Breadcrumb(CurrentPath, [.. Volumes]);
 
-    public bool CanGoUp => CurrentVolume is { } v && PhoneStorage.Normalize(CurrentPath) != v.Path;
+    public bool CanGoUp => CurrentVolume is { } v && StorageVolumes.Normalize(CurrentPath) != v.Path;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
@@ -132,10 +132,10 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
         foreach (var v in _storage.Volumes()) Volumes.Add(v);
         var volumes = Volumes.ToList();
         var start = _startAt is { Length: > 0 } s ? s.StartsWith('/') ? s : _storage.RealPathOf(s) : null;
-        while (start is not null && (PhoneStorage.VolumeOf(start, volumes) is null || PhoneStorage.IsUnreachable(start, volumes) || !Directory.Exists(start)))
+        while (start is not null && (StorageVolumes.VolumeOf(start, volumes) is null || _storage.IsUnreachable(start, volumes) || !Directory.Exists(start)))
         {
             var parent = Path.GetDirectoryName(start);
-            start = parent is { Length: > 1 } && PhoneStorage.VolumeOf(parent, volumes) is not null ? parent : null;
+            start = parent is { Length: > 1 } && StorageVolumes.VolumeOf(parent, volumes) is not null ? parent : null;
         }
         if (start is not null) Navigate(start);
         else if (volumes.Count > 0) Navigate(volumes[0].Path);
@@ -145,9 +145,9 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
     /// <summary>Shows a directory: its subdirectories, without hidden ones and without Android/data and Android/obb.</summary>
     public void Navigate(string path)
     {
-        path = PhoneStorage.Normalize(path);
+        path = StorageVolumes.Normalize(path);
         var volumes = Volumes.ToList();
-        if (PhoneStorage.Check(path, volumes) is { } invalid)
+        if (_storage.Check(path, volumes) is { } invalid)
         {
             Error = invalid;
             return;
@@ -159,17 +159,17 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
                 .Select(Path.GetFileName)
                 .OfType<string>()
                 .Where(n => n.Length > 0 && !n.StartsWith('.'))
-                .Where(n => !PhoneStorage.IsUnreachable($"{path.TrimEnd('/')}/{n}", volumes))
+                .Where(n => !_storage.IsUnreachable($"{path.TrimEnd('/')}/{n}", volumes))
                 .Order(StringComparer.OrdinalIgnoreCase)];
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException)
         {
-            Error = _storage.HasAllFilesAccess ? $"Cannot open {PhoneStorage.Breadcrumb(path, volumes)}: {e.Message}" : "All files access was turned off.";
+            Error = _storage.HasAllFilesAccess ? $"Cannot open {StorageVolumes.Breadcrumb(path, volumes)}: {e.Message}" : "All files access was turned off.";
             return;
         }
         Error = null;
         CurrentPath = path;
-        CurrentVolume = PhoneStorage.VolumeOf(path, volumes);
+        CurrentVolume = StorageVolumes.VolumeOf(path, volumes);
         Entries.Clear();
         foreach (var n in names) Entries.Add(n);
         IsEmpty = names.Count == 0;
@@ -218,7 +218,7 @@ public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
     [RelayCommand(CanExecute = nameof(CanUse))]
     private async Task UseThisFolder()
     {
-        if (PhoneStorage.Check(CurrentPath, [.. Volumes]) is { } invalid)
+        if (_storage.Check(CurrentPath, [.. Volumes]) is { } invalid)
         {
             Error = invalid;
             return;

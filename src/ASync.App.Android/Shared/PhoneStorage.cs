@@ -1,4 +1,6 @@
-namespace ASync.App.Services;
+using ASync.App.Services;
+
+namespace ASync.App.Android;
 
 /// <summary>A storage volume as Android's StorageManager reports it (plain values, so the mapping is testable off the phone).</summary>
 /// <param name="Uuid">The volume's id (<c>1234-ABCD</c> for an SD card or USB drive); null for the primary (internal) storage.</param>
@@ -6,9 +8,6 @@ namespace ASync.App.Services;
 /// <param name="Directory">Where it is mounted (<c>/storage/emulated/0</c>, <c>/storage/1234-ABCD</c>), if known.</param>
 /// <param name="State">Environment's state: <c>mounted</c>, <c>mounted_ro</c>, <c>unmounted</c>, <c>removed</c>…</param>
 public sealed record RawVolume(string? Uuid, string? Description, string? Directory, bool Primary, bool Removable, string? State);
-
-/// <summary>A place the in-app folder picker offers: a volume's root, with the name people know it by.</summary>
-public sealed record StorageVolumeInfo(string Label, string Path, bool Primary, bool Removable);
 
 /// <summary>
 /// Real paths on Android's shared storage, as the in-app folder picker and the agent see them with "All files access":
@@ -24,6 +23,10 @@ public static class PhoneStorage
 
     public const string UnreachableNote =
         "Android/data and Android/obb are not offered: since Android 13 they belong to their apps alone, and no other app can read them.";
+
+    /// <summary>Why the ignore tree cannot list a document tree's files.</summary>
+    public const string TreeNote = "This folder was chosen with Android's picker, so its files cannot be listed here. Type patterns below, " +
+                                   "or give the folder its real path (All files access) to tick what to ignore.";
 
     /// <summary>
     /// The volumes to offer, mounted read-write only, internal storage first. Labels: "Internal storage" for the primary
@@ -52,7 +55,7 @@ public static class PhoneStorage
     }
 
     private static string? DirectoryOf(RawVolume v) =>
-        v.Directory is { Length: > 0 } d ? Normalize(d)
+        v.Directory is { Length: > 0 } d ? StorageVolumes.Normalize(d)
         : !v.Primary && v.Uuid is { Length: > 0 } uuid ? $"/storage/{uuid}"
         : null;
 
@@ -63,36 +66,9 @@ public static class PhoneStorage
         return v.Removable ? "SD card" : "USB drive";
     }
 
-    /// <summary>A path without a trailing slash (but "/" stays), with repeated slashes collapsed.</summary>
-    public static string Normalize(string path)
-    {
-        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return "/" + string.Join('/', parts);
-    }
-
-    /// <summary>Whether <paramref name="path"/> is <paramref name="root"/> or inside it.</summary>
-    public static bool IsUnder(string path, string root)
-    {
-        path = Normalize(path);
-        root = Normalize(root);
-        return root == "/" || path == root || path.StartsWith(root + "/", StringComparison.Ordinal);
-    }
-
-    /// <summary>The volume a path is on (the longest matching root), or null.</summary>
-    public static StorageVolumeInfo? VolumeOf(string path, IReadOnlyList<StorageVolumeInfo> volumes) =>
-        volumes.Where(v => IsUnder(path, v.Path)).OrderByDescending(v => v.Path.Length).FirstOrDefault();
-
-    /// <summary>A path relative to its volume's root ("" for the root itself), or null when it is on none.</summary>
-    public static string? RelativeToVolume(string path, IReadOnlyList<StorageVolumeInfo> volumes)
-    {
-        if (VolumeOf(path, volumes) is not { } v) return null;
-        var p = Normalize(path);
-        return p.Length == v.Path.Length ? "" : p[(v.Path.Length + 1)..];
-    }
-
     /// <summary>Whether a path is Android/data or Android/obb of its volume, or inside one.</summary>
     public static bool IsUnreachable(string path, IReadOnlyList<StorageVolumeInfo> volumes) =>
-        RelativeToVolume(path, volumes) is { } relative
+        StorageVolumes.RelativeToVolume(path, volumes) is { } relative
         && Unreachable.Any(u => relative.Equals(u, StringComparison.OrdinalIgnoreCase) || relative.StartsWith(u + "/", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
@@ -101,7 +77,7 @@ public static class PhoneStorage
     /// </summary>
     public static IReadOnlyList<string> HiddenUnder(string path, IReadOnlyList<StorageVolumeInfo> volumes)
     {
-        if (RelativeToVolume(path, volumes) is not { } relative) return [];
+        if (StorageVolumes.RelativeToVolume(path, volumes) is not { } relative) return [];
         if (relative.Length == 0) return Unreachable;
         if (relative.Equals("Android", StringComparison.OrdinalIgnoreCase)) return ["data", "obb"];
         return [];
@@ -114,7 +90,7 @@ public static class PhoneStorage
     public static string? Check(string path, IReadOnlyList<StorageVolumeInfo> volumes)
     {
         if (!path.StartsWith('/')) return "The path must be absolute (it starts with /storage/…).";
-        if (VolumeOf(path, volumes) is null)
+        if (StorageVolumes.VolumeOf(path, volumes) is null)
             return $"{path} is not on this phone's storage. Choose a folder in internal storage, an SD card or a USB drive.";
         if (IsUnreachable(path, volumes)) return UnreachableNote;
         return null;
@@ -154,37 +130,4 @@ public static class PhoneStorage
         if (root is null) return null;
         return path.Length == 0 ? root : $"{root}/{path}";
     }
-
-    /// <summary>How the picker names a place: "Internal storage › DCIM › Camera".</summary>
-    public static string Breadcrumb(string path, IReadOnlyList<StorageVolumeInfo> volumes)
-    {
-        if (VolumeOf(path, volumes) is not { } v) return path;
-        var relative = RelativeToVolume(path, volumes)!;
-        return relative.Length == 0 ? v.Label : v.Label + " › " + string.Join(" › ", relative.Split('/'));
-    }
-}
-
-/// <summary>
-/// Real paths on the phone's shared storage ("All files access", Android's MANAGE_EXTERNAL_STORAGE): whether the app
-/// holds it, the system page that grants it, the volumes. Null on desktops (<see cref="IPlatformServices.Storage"/>),
-/// where folders are plain paths anyway. <see cref="Changed"/> fires when the app comes back to the front (the person
-/// may have changed the permission in the system settings) and may fire on any thread.
-/// </summary>
-public interface IStorageAccess
-{
-    bool HasAllFilesAccess { get; }
-
-    /// <summary>The system's All files access page for ASync (Android 11+), or the permission question (Android 8–10).</summary>
-    void RequestAllFilesAccess();
-
-    /// <summary>The mounted volumes, internal storage first (<see cref="PhoneStorage.Map"/>).</summary>
-    IReadOnlyList<StorageVolumeInfo> Volumes();
-
-    /// <summary>A document tree's real path (<see cref="PhoneStorage.RealPathOf"/>), null when it has none.</summary>
-    string? RealPathOf(string location);
-
-    /// <summary>Gives a document tree's persisted permission back (after its folder moved to the real path).</summary>
-    void ReleaseTree(string location);
-
-    event Action? Changed;
 }

@@ -223,7 +223,7 @@ internal static class Automation
 
     private static JsonObject Theme(DesktopPlatform platform, string arg)
     {
-        platform.ApplyTheme(Enum.Parse<ThemeChoice>(arg, ignoreCase: true));
+        ((IPlatformServices)platform).ApplyTheme(Enum.Parse<ThemeChoice>(arg, ignoreCase: true));
         return Ok();
     }
 

@@ -31,8 +31,9 @@ public sealed partial class IgnoreViewModel : ObservableObject, IOverlay
     /// <param name="deviceExcludes">What this device ignores now.</param>
     /// <param name="apply">Keeps the new patterns; false when that failed (the dialog stays).</param>
     /// <param name="read">Lists a directory (tests); by default the file system.</param>
+    /// <param name="unlisted">Why the folder's files cannot be listed here (<see cref="IStorageAccess.UnlistedNote"/>), or null.</param>
     public IgnoreViewModel(string title, string root, IEnumerable<string> folderExcludes, IEnumerable<string> deviceExcludes,
-        Func<string[], Task<bool>> apply, Action close, Func<string, IReadOnlyList<LocalEntry>>? read = null)
+        Func<string[], Task<bool>> apply, Action close, Func<string, IReadOnlyList<LocalEntry>>? read = null, string? unlisted = null)
     {
         Title = title;
         Root = root;
@@ -42,9 +43,7 @@ public sealed partial class IgnoreViewModel : ObservableObject, IOverlay
         _read = read ?? ReadDirectory;
         foreach (var p in ExcludeRules.Clean(deviceExcludes)) Patterns.Add(new IgnorePattern(this, p));
         Rebuild();
-        if (root.StartsWith("content://", StringComparison.Ordinal))
-            TreeNote = "This folder was chosen with Android's picker, so its files cannot be listed here. Type patterns below, " +
-                       "or give the folder its real path (All files access) to tick what to ignore.";
+        if (unlisted is not null) TreeNote = unlisted;
         else
         {
             var top = new IgnoreNode(this, "", "", root, isDirectory: true);

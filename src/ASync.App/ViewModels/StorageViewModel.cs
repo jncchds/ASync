@@ -33,7 +33,7 @@ public sealed partial class StorageViewModel : ObservableObject
 
     public string ChangeText => HasAllFilesAccess ? "Change in system settings" : "Allow all files access";
 
-    public static string UnreachableNote => PhoneStorage.UnreachableNote;
+    public string UnreachableNote => _storage.UnreachableNote;
 
     public void Refresh()
     {

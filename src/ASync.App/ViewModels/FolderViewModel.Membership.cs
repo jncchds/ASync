@@ -19,7 +19,7 @@ public sealed partial class FolderViewModel
     {
         var previous = _folder.LocalPath;
         if (!await RunAsync((s, ct) => s.SetPathAsync(Id, path, ct)!)) return false;
-        if (previous.StartsWith("content://", StringComparison.Ordinal) && previous != path) shell.Platform.Storage?.ReleaseTree(previous);
+        if (previous != path) shell.Platform.Storage?.ReleaseTree(previous);
         return true;
     }
 
@@ -39,7 +39,7 @@ public sealed partial class FolderViewModel
     public void RefreshStorage()
     {
         string? offer = null;
-        if (shell.Platform.Storage is { HasAllFilesAccess: true } storage && _folder.LocalPath.StartsWith("content://", StringComparison.Ordinal))
+        if (shell.Platform.Storage is { HasAllFilesAccess: true } storage)
         {
             try
             {
@@ -72,7 +72,7 @@ public sealed partial class FolderViewModel
         dialog = new IgnoreViewModel($"What \"{Name}\" ignores on this {shell.Platform.DeviceNoun}", _folder.LocalPath,
             _folder.FolderExcludes ?? [], _folder.DeviceExcludes ?? [],
             excludes => RunAsync((s, ct) => s.SetExcludesAsync(Id, excludes, ct)!),
-            () => shell.Close(dialog!));
+            () => shell.Close(dialog!), unlisted: shell.Platform.Storage?.UnlistedNote(_folder.LocalPath));
         shell.Push(dialog);
     }
 
@@ -100,7 +100,7 @@ public sealed partial class FolderViewModel
         var previous = _folder.LocalPath;
         if (!await RunAsync((s, ct) => s.LeaveFolderAsync(Id, ct)!)) return;
         ConfirmingLeave = false;
-        // A document tree's permission is not needed any more (the in-app picker's paths have none).
-        if (previous.StartsWith("content://", StringComparison.Ordinal)) shell.Platform.Storage?.ReleaseTree(previous);
+        // A document tree's permission is not needed any more.
+        shell.Platform.Storage?.ReleaseTree(previous);
     }
 }
