@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: feedback
   originSessionId: 350c2166-7902-4d4f-8014-c3f81fe62499
-  modified: 2026-12-08T19:22:33.926Z
+  modified: 2026-12-08T20:18:24.141Z
 ---
 
 Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, session id 350c2166-7902-4d4f-8014-c3f81fe62499). It runs from worktree `.claude/worktrees/cleanup` on the integration branch `cleanup`, which is pushed to origin. Task branches `task/cNN-*` merge into `cleanup`; `cleanup` goes into local `main` (never push main). Records live in `docs/orchestration/cleanup/` (plan, briefs/common.md, briefs/task-cNN.md, reports/).
@@ -43,3 +43,4 @@ Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, ses
 - 2026-12-08: C5 started — worker "ASync C5 app structure" (id 7a987439), branch task/c05-app-structure.
 - 2026-12-08: C5 merged into cleanup (merge after 6ae0f11), including the agent fix f6d7c4d (desktop live events, broken since M4-1; must reach main). Worktree and branches removed, worker stopped. The C6 brief adds the smoke-desktop bug: a chmod 000 two-way folder syncs as "up to date".
 - 2026-12-08: C6 started — worker "ASync C6 app UI" (id 3b749fec), branch task/c06-app-ui; mockups first.
+- 2026-12-08: C6 merged into cleanup (mockups approved by the user; unreadable-root fix 3ecf25c; I fixed an obsolete Bitmap.Save warning a6a20b7). Worktree and branches removed, worker stopped. C7 brief written: full runtime checks, device conversion, one iOS CI run, flaky BackgroundTests, CreatedByDeviceName, none→encrypted history store, docs, final-report.md.
