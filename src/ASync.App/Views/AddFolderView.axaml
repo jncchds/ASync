@@ -62,6 +62,12 @@
           </WrapPanel>
         </StackPanel>
 
+        <StackPanel Spacing="4" IsVisible="{Binding !EndToEnd}">
+          <CheckBox Name="Encrypted" Content="Encrypt on the storage" IsChecked="{Binding Encrypted}" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap"
+                     Text="Off: the folder is kept as ordinary files, which other apps on the storage (Nextcloud, a file manager) can show. On: names and contents are encrypted there, and the server keeps the key." />
+        </StackPanel>
+
         <StackPanel Spacing="4" IsVisible="{Binding CanEncrypt}">
           <CheckBox Name="EndToEnd" Content="End-to-end encryption" IsChecked="{Binding EndToEnd}" />
           <TextBlock Classes="muted small" TextWrapping="Wrap"

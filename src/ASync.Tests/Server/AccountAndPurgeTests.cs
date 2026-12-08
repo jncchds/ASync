@@ -245,7 +245,7 @@ public class PurgeTests : IAsyncLifetime
 
     private async Task<Folder> CreateAsync(string name, string root, SyncMode mode = SyncMode.Mirror, StorageBackend? backend = null, int user = Alice)
     {
-        var result = await _folderService.CreateAsync(user, new SaveFolderRequest(name, mode, FolderEncryption.Transport, FolderKind.Files,
+        var result = await _folderService.CreateAsync(user, new SaveFolderRequest(name, mode, mode == SyncMode.Backup ? FolderEncryption.Transport : FolderEncryption.None, FolderKind.Files,
             (backend ?? _backend).Id, root), default);
         Assert.True(result.Success, result.Error);
         return result.Value!.Folder;
@@ -272,12 +272,14 @@ public class PurgeTests : IAsyncLifetime
         _store.File("docs/sub/b.txt", new byte[20]);
         _store.File("docs/.async/versions/a.txt~1", new byte[5]);
         _store.File("docs-old/c.txt", new byte[1]);
+        var files = Directory.EnumerateFiles(At("docs"), "*", SearchOption.AllDirectories).Select(f => new FileInfo(f).Length).ToList();
+        Assert.True(files.Count > 3); // and the folder's .async/layout.json and history store
 
         var job = await DeleteAndPurgeAsync(docs);
 
         Assert.Equal(PurgeStatus.Done, job.Status);
-        Assert.Equal(3, job.FilesDeleted);
-        Assert.Equal(35, job.BytesDeleted);
+        Assert.Equal(files.Count, job.FilesDeleted);
+        Assert.Equal(files.Sum(), job.BytesDeleted);
         Assert.NotNull(job.FinishedAt);
         Assert.False(Directory.Exists(At("docs")));
         Assert.True(File.Exists(At("docs-old/c.txt")));
@@ -319,24 +321,24 @@ public class PurgeTests : IAsyncLifetime
     public async Task A_purge_waits_for_a_live_repository_lock_and_gives_up_eventually()
     {
         var backup = await CreateAsync("backup", "backup", SyncMode.Backup);
-        _store.File("backup/locks/0123", [1], _clock.GetUtcNow().UtcDateTime.AddMinutes(-1));
+        _store.File("backup/.async/history/locks/0123", [1], _clock.GetUtcNow().UtcDateTime.AddMinutes(-1));
 
         var job = await DeleteAndPurgeAsync(backup);
         Assert.Equal(PurgeStatus.Waiting, job.Status);
-        Assert.True(File.Exists(At("backup/config")));
+        Assert.True(File.Exists(At("backup/.async/history/config")));
 
         _clock.Advance(PurgeService.MaxWait + TimeSpan.FromMinutes(1));
-        File.SetLastWriteTimeUtc(At("backup/locks/0123"), _clock.GetUtcNow().UtcDateTime);
+        File.SetLastWriteTimeUtc(At("backup/.async/history/locks/0123"), _clock.GetUtcNow().UtcDateTime);
         await _purges.RunAsync(job, (_, _) => Task.CompletedTask, default);
         Assert.Equal(PurgeStatus.Failed, job.Status);
-        Assert.True(File.Exists(At("backup/config")));
+        Assert.True(File.Exists(At("backup/.async/history/config")));
     }
 
     [Fact]
     public async Task A_stale_repository_lock_does_not_stop_a_purge()
     {
         var backup = await CreateAsync("backup", "backup", SyncMode.Backup);
-        _store.File("backup/locks/0123", [1], _clock.GetUtcNow().UtcDateTime.AddHours(-2));
+        _store.File("backup/.async/history/locks/0123", [1], _clock.GetUtcNow().UtcDateTime.AddHours(-2));
 
         var job = await DeleteAndPurgeAsync(backup);
 

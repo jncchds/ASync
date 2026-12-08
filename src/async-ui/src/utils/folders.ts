@@ -1,5 +1,5 @@
 import type {
-  CollectionCounts, CollectionSelection, DevicePlatform, FolderKind, MediaSelection, Retention, SyncMode,
+  CollectionCounts, CollectionSelection, DevicePlatform, FolderEncryption, FolderKind, MediaSelection, Retention, SyncMode,
 } from '../api'
 import { plural } from './format'
 
@@ -19,6 +19,26 @@ export const FOLDER_TYPES: { mode: SyncMode; kind: FolderKind; label: string; bl
 /** "Backup", "Two-way sync", "Backup · Photos & videos". */
 export const folderTypeLabel = (mode: SyncMode, kind: FolderKind) =>
   kind === 'Files' ? MODE_LABELS[mode] : `${MODE_LABELS[mode]} · ${KIND_LABELS[kind]}`
+
+/** How a folder is encrypted, for its pill and dialog subtitles ('' when it is not). */
+export const encryptionLabel = (encryption: FolderEncryption) =>
+  encryption === 'EndToEnd' ? '🔒 End-to-end' : encryption === 'Transport' ? '🔒 Encrypted' : ''
+
+/** The encryption choices of a new folder: end-to-end only for Backup folders. */
+export const ENCRYPTION_CHOICES: { value: FolderEncryption, label: string, hint: string, backupOnly?: boolean }[] = [
+  {
+    value: 'None', label: 'None: ordinary files on the storage',
+    hint: 'Other apps on the storage (Nextcloud, a file manager) see the folder as it is, and files they add are kept. Backups keep snapshots in .async/.',
+  },
+  {
+    value: 'Transport', label: "Encrypted with the server's key",
+    hint: 'Names and contents are encrypted on the storage; this server can still show and restore files. You get a recovery key, shown once: keep it safe.',
+  },
+  {
+    value: 'EndToEnd', label: 'End-to-end: only your devices can read it', backupOnly: true,
+    hint: 'Set it up afterwards on one of its devices. Keep the passphrase and recovery key safe: without them nobody can restore these backups.',
+  },
+]
 
 /** The snapshots a Backup folder keeps: three presets, or Custom (the seven numbers). */
 export const RETENTION_PRESETS: { id: string; label: string; retention: Retention }[] = [

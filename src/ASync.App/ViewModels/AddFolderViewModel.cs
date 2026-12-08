@@ -468,6 +468,9 @@ public sealed partial class AddFolderViewModel : ObservableObject
 
     [ObservableProperty] public partial bool EndToEnd { get; set; }
 
+    /// <summary>Names and contents encrypted on the storage with a key the server holds (off: ordinary files there).</summary>
+    [ObservableProperty] public partial bool Encrypted { get; set; }
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial StorageChoice? SelectedStorage { get; set; }
@@ -565,7 +568,8 @@ public sealed partial class AddFolderViewModel : ObservableObject
     private async Task CreateAsync(IAgentSession session)
     {
         var name = Name.Trim();
-        var encryption = Mode == SyncMode.Backup && EndToEnd ? FolderEncryption.EndToEnd : FolderEncryption.Transport;
+        var encryption = Mode == SyncMode.Backup && EndToEnd ? FolderEncryption.EndToEnd
+            : Encrypted ? FolderEncryption.Transport : FolderEncryption.None;
         var photos = IsPhotosKind;
         var pim = CollectionKind;
         var noPath = photos || pim is not null;

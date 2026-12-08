@@ -4,7 +4,7 @@ namespace ASync.Core.Models;
 
 /// <summary>
 /// A synced folder. Its data lives at <see cref="RootPath"/> on <see cref="StorageBackend"/> (in the owner's area
-/// when the back-end is shared): the plain layout for Mirror/TwoWay, the repository layout for Backup.
+/// when the back-end is shared), in the open layout (<see cref="Layout"/>; Backup folders made before it: the repository layout).
 /// </summary>
 public class Folder : IUserOwned
 {
@@ -14,6 +14,10 @@ public class Folder : IUserOwned
     public SyncMode Mode { get; set; }
     public FolderEncryption Encryption { get; set; }
     public FolderKind Kind { get; set; }
+    /// <summary>How the folder is kept on its storage: the open layout for every new folder (<c>docs/design/open-layout.md</c>).</summary>
+    public FolderLayout Layout { get; set; } = FolderLayout.Open;
+    /// <summary>Photos folders of the open layout: where each photo goes in the tree (<c>{yyyy}/{MM}/{name}</c> when null).</summary>
+    public string? PathTemplate { get; set; }
     public int StorageBackendId { get; set; }
     public string RootPath { get; set; } = "";
     public int IntervalMinutes { get; set; }

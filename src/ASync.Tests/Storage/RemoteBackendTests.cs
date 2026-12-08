@@ -147,3 +147,17 @@ public sealed class RepositoryOnRemoteBackendTests
         Assert.True(check.Ok, string.Join("; ", check.Errors));
     }
 }
+
+/// <summary>An encrypted open-layout tree on each remote back-end passes the same conformance suite.</summary>
+public abstract class EncryptedRemoteBackendTests(Func<BackendConformanceTests> plain) : BackendConformanceTests
+{
+    protected override async Task<IStorageBackend?> CreateAsync() =>
+        await plain().CreateForRepositoryAsync() is { } inner
+            ? new ASync.Engine.Open.EncryptedTreeBackend(inner, new ASync.Engine.Open.OpenKeys(ASync.Engine.Crypto.RepositoryKeys.Generate()))
+            : null;
+}
+
+public sealed class EncryptedS3BackendTests() : EncryptedRemoteBackendTests(() => new S3BackendTests());
+public sealed class EncryptedWebDavBackendTests() : EncryptedRemoteBackendTests(() => new WebDavBackendTests());
+public sealed class EncryptedSftpBackendTests() : EncryptedRemoteBackendTests(() => new SftpBackendTests());
+public sealed class EncryptedSmbBackendTests() : EncryptedRemoteBackendTests(() => new SmbBackendTests());

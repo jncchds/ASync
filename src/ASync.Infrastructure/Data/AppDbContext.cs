@@ -84,6 +84,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(f => f.Mode).HasConversion<string>().HasMaxLength(20);
             e.Property(f => f.Encryption).HasConversion<string>().HasMaxLength(20);
             e.Property(f => f.Kind).HasConversion<string>().HasMaxLength(20);
+            // Rows from before the open layout: Backup folders are repositories (Mirror/TwoWay ones are moved to Open by the migration).
+            e.Property(f => f.Layout).HasConversion<string>().HasMaxLength(20).HasDefaultValue(FolderLayout.Repository).HasSentinel(FolderLayout.Repository);
+            e.Property(f => f.PathTemplate).HasMaxLength(200);
             e.Property(f => f.RetentionJson).HasColumnType("jsonb");
             e.Property(f => f.CreatedByDeviceName).HasMaxLength(100);
             // Database defaults give existing folders the schedule; the sentinel lets 0 ("off") be stored.

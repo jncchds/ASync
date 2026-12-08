@@ -21,7 +21,7 @@ namespace ASync.Engine.Repository;
 /// </code>
 /// Not thread-safe for writers: one backup or prune per instance at a time. Reads may run concurrently.
 /// </summary>
-public sealed class Repository
+public sealed partial class Repository
 {
     /// <summary>Packs are flushed once they reach this size.</summary>
     public const int TargetPackSize = 16 * 1024 * 1024;
@@ -103,7 +103,7 @@ public sealed class Repository
     {
         var config = await ReadConfigAsync(backend, ct);
         foreach (var (_, keyFile) in await ListKeyFilesAsync(backend, ct))
-            if (open(keyFile) is { } keys)
+            if ((keyFile.Kind == KeyKind.Open ? keyFile.TryOpen(KeyFile.OpenWrappingKey) : open(keyFile)) is { } keys)
                 return new Repository(backend, config, keys);
         throw new WrongKeyException();
     }
@@ -154,6 +154,7 @@ public sealed class Repository
             _index.Clear();
             foreach (var (id, location) in loaded) _index[id] = location;
         }
+        await LoadContentsAsync(ct);
     }
 
     internal async Task<List<(string Id, IndexFile File)>> ReadIndexFilesAsync(CancellationToken ct = default)

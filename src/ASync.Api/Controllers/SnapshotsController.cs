@@ -28,7 +28,7 @@ public class SnapshotsController(IFolderRepository folders, IDeviceRepository de
     [HttpGet]
     public Task<IActionResult> List(int id, CancellationToken ct) => WithFolderAsync(id, User.UserId(), async folder =>
     {
-        var list = await snapshots.ReadAsync(folder, () => repositories.ServerKey(folder), null, b => b.Repository.ListSnapshotsAsync(ct), ct);
+        var list = await snapshots.ReadAsync(folder, b => repositories.OpenHistoryAsync(folder, b, ct), null, b => b.Repository.ListSnapshotsAsync(ct), ct);
         var names = (await devices.GetForUserAsync(folder.UserId)).ToDictionary(d => d.Id, d => d.Name);
         return Ok(list.OrderByDescending(s => s.Time).Select(s =>
         {
@@ -41,7 +41,7 @@ public class SnapshotsController(IFolderRepository folders, IDeviceRepository de
     /// <summary>One directory of a snapshot (<paramref name="path"/> "" = its root).</summary>
     [HttpGet("{snapshotId}/tree")]
     public Task<IActionResult> Tree(int id, string snapshotId, [FromQuery] string? path, CancellationToken ct) =>
-        WithFolderAsync(id, User.UserId(), async folder => Ok(await snapshots.ReadAsync(folder, () => repositories.ServerKey(folder), snapshotId,
+        WithFolderAsync(id, User.UserId(), async folder => Ok(await snapshots.ReadAsync(folder, b => repositories.OpenHistoryAsync(folder, b, ct), snapshotId,
             async b => await b.ListDirectoryAsync(await b.LoadSnapshotAsync(snapshotId, ct), path ?? "", ct), ct)), ct);
 
     /// <summary>
@@ -72,7 +72,7 @@ public class SnapshotsController(IFolderRepository folders, IDeviceRepository de
         var (path, zip, merge) = (grant.Path, grant.Zip, grant.Merge);
         if (merge && folder.Kind is not (FolderKind.Contacts or FolderKind.Calendars))
             return BadRequest(new { message = "Only a Contacts or Calendars folder's account or calendar downloads as one file." });
-        var (browser, snapshot, node) = await snapshots.ReadAsync(folder, () => repositories.ServerKey(folder), grant.SnapshotId, async b =>
+        var (browser, snapshot, node) = await snapshots.ReadAsync(folder, b => repositories.OpenHistoryAsync(folder, b, ct), grant.SnapshotId, async b =>
         {
             var s = await b.LoadSnapshotAsync(grant.SnapshotId, ct);
             return (b, s, await b.FindAsync(s, path, ct));
@@ -92,13 +92,13 @@ public class SnapshotsController(IFolderRepository folders, IDeviceRepository de
             // An account's or calendar's directory is "<name>~<id>": the file is named after the name.
             var merged = $"{(name.LastIndexOf('~') is var tilde and > 0 ? name[..tilde] : name)}{(calendars ? ".ics" : ".vcf")}";
             return await SendAsync(folder, merged, calendars ? "text/calendar; charset=utf-8" : "text/vcard; charset=utf-8", null,
-                body => CollectionMerge.WriteAsync(browser, node, calendars, body, ct));
+                body => CollectionMerge.WriteAsync(browser, node, path, calendars, body, ct));
         }
-        if (!zip) return await SendAsync(folder, name, "application/octet-stream", node.Size, body => browser.CopyFileAsync(node, body, ct));
+        if (!zip) return await SendAsync(folder, name, "application/octet-stream", node.Size, body => browser.CopyFileAsync(node, path, body, ct));
 
         var lastRefresh = DateTime.UtcNow;
         return await SendAsync(folder, $"{name}-{snapshot.Time.UtcDateTime:yyyyMMdd-HHmm}.zip", "application/zip", null,
-            body => browser.WriteZipAsync(node, body, async () =>
+            body => browser.WriteZipAsync(node, path, body, async () =>
             {
                 if (DateTime.UtcNow - lastRefresh < TimeSpan.FromMinutes(5)) return;
                 lastRefresh = DateTime.UtcNow;

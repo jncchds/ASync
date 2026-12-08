@@ -288,10 +288,34 @@ public sealed class DocumentCatalog
         ? DocumentCapabilities.CreateChildren | DocumentCapabilities.Delete | DocumentCapabilities.Rename | DocumentCapabilities.Copy | DocumentCapabilities.Move
         : DocumentCapabilities.Copy;
 
+    /// <summary>
+    /// A Mirror/TwoWay folder's files as they are: the storage itself, or for an encrypted open-layout folder its tree through
+    /// the decrypting layer (opened once per folder and revision).
+    /// </summary>
+    private async Task<IStorageBackend> TreeAsync(DeviceFolderDto folder, CancellationToken ct)
+    {
+        var backend = _host.Backend(folder);
+        if (folder.Layout != FolderLayout.Open || folder.Encryption == FolderEncryption.None) return backend;
+        if (_trees.TryGetValue(folder.FolderId, out var known) && known.Revision == folder.Revision) return known.Tree;
+        if (folder.Encryption == FolderEncryption.EndToEnd && !folder.RepositoryReady)
+            throw new UnauthorizedAccessException($"\"{folder.Name}\" is not set up yet: set up its encryption in the ASync app.");
+        Repo history;
+        try { history = await _host.OpenRepositoryAsync(folder, backend, ct); }
+        catch (SyncRefusedException) when (folder.Encryption == FolderEncryption.EndToEnd)
+        {
+            throw new UnauthorizedAccessException($"\"{folder.Name}\" is end-to-end encrypted: unlock it in the ASync app to see its files.");
+        }
+        var tree = history.LiveTree?.Live ?? throw new InvalidDataException($"\"{folder.Name}\" is not an ASync folder on its storage.");
+        _trees[folder.FolderId] = (folder.Revision, tree);
+        return tree;
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (long Revision, IStorageBackend Tree)> _trees = new();
+
     private async Task<DocumentListing> ListPlainAsync(DocumentId directory, CancellationToken ct)
     {
         var folder = await FolderAsync(directory.FolderId, SyncMode.TwoWay, ct);
-        var backend = _host.Backend(folder);
+        var backend = (await TreeAsync(folder, ct));
         var entries = new List<DocumentEntry>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         var found = false;
@@ -383,7 +407,7 @@ public sealed class DocumentCatalog
                     return new DocumentEntry(id, folder.Name, true, null, null, Writable(folder) ? DocumentCapabilities.CreateChildren : DocumentCapabilities.None,
                         FolderSummary(folder));
                 if (IsPending(folder.FolderId, id.Path)) return new DocumentEntry(id, id.Name, true, null, null, DirectoryCapabilities(folder));
-                var e = await _host.Backend(folder).StatAsync(id.Path, ct) ?? throw new FileNotFoundException($"\"{id.Name}\" is no longer in {folder.Name}.");
+                var e = await (await TreeAsync(folder, ct)).StatAsync(id.Path, ct) ?? throw new FileNotFoundException($"\"{id.Name}\" is no longer in {folder.Name}.");
                 return new DocumentEntry(id, id.Name, e.IsDirectory, e.IsDirectory ? null : e.Size, e.LastModified,
                     e.IsDirectory ? DirectoryCapabilities(folder) : FileCapabilities(folder));
             }
@@ -412,7 +436,7 @@ public sealed class DocumentCatalog
             case DocumentKind.Plain when id.Path.Length > 0:
             {
                 var folder = await FolderAsync(id.FolderId, SyncMode.TwoWay, ct);
-                var e = await _host.Backend(folder).StatAsync(id.Path, ct);
+                var e = await (await TreeAsync(folder, ct)).StatAsync(id.Path, ct);
                 if (e is null) throw new FileNotFoundException($"\"{id.Name}\" is no longer in {folder.Name}.");
                 if (e.IsDirectory) throw new FileNotFoundException($"\"{id.Name}\" is a directory.");
                 return new FileInfo(id, id.Name, e.Size, DocumentCache.Key(id.ToString(), e.Size, e.LastModified));
@@ -444,11 +468,11 @@ public sealed class DocumentCatalog
         if (id.Kind == DocumentKind.Plain)
         {
             var folder = await FolderAsync(id.FolderId, SyncMode.TwoWay, ct);
-            return new PlainRangeReader(_host.Backend(folder), id.Path, file.Size);
+            return new PlainRangeReader((await TreeAsync(folder, ct)), id.Path, file.Size);
         }
         var (_, entry, snapshot) = await SnapshotAsync(id, ct);
         var node = await FindNodeAsync(entry.Repository, snapshot, id.Path, ct);
-        return new SnapshotRangeReader(entry.Repository, node, async token => await ReloadIndexAsync(entry, token));
+        return new SnapshotRangeReader(entry.Repository, node, async token => await ReloadIndexAsync(entry, token), id.Path);
     }
 
     /// <summary>Writes the whole file to <paramref name="output"/>.</summary>
@@ -457,14 +481,14 @@ public sealed class DocumentCatalog
         if (id.Kind == DocumentKind.Plain && id.Path.Length > 0)
         {
             var folder = await FolderAsync(id.FolderId, SyncMode.TwoWay, ct);
-            await using var input = await _host.Backend(folder).OpenReadAsync(id.Path, ct: ct);
+            await using var input = await (await TreeAsync(folder, ct)).OpenReadAsync(id.Path, ct: ct);
             await input.CopyToAsync(output, ct);
             return;
         }
         if (id.Kind != DocumentKind.Snapshot || id.Path.Length == 0) throw new FileNotFoundException("This is a directory, not a file.");
         var (_, entry, snapshot) = await SnapshotAsync(id, ct);
         var node = await FindNodeAsync(entry.Repository, snapshot, id.Path, ct);
-        await using var reader = new SnapshotRangeReader(entry.Repository, node, async token => await ReloadIndexAsync(entry, token));
+        await using var reader = new SnapshotRangeReader(entry.Repository, node, async token => await ReloadIndexAsync(entry, token), id.Path);
         var buffer = new byte[1024 * 1024];
         for (long offset = 0; offset < reader.Length;)
         {
@@ -497,7 +521,7 @@ public sealed class DocumentCatalog
             Invalidate(parent);
             return id;
         }
-        await new PlainStore(_host.Backend(folder)).PutAsync(id.Path, new MemoryStream([]), _clock.GetUtcNow(), keepVersion: false, ct);
+        await new PlainStore((await TreeAsync(folder, ct))).PutAsync(id.Path, new MemoryStream([]), _clock.GetUtcNow(), keepVersion: false, ct);
         await ChangedAsync(folder, [parent], ct);
         return id;
     }
@@ -510,7 +534,7 @@ public sealed class DocumentCatalog
     {
         var folder = await WritableFolderAsync(id, ct);
         if (id.Path.Length == 0) throw new ArgumentException("A folder cannot be written as a file.");
-        var store = new PlainStore(_host.Backend(folder));
+        var store = new PlainStore((await TreeAsync(folder, ct)));
         var existing = await store.Backend.StatAsync(id.Path, ct);
         if (existing is { IsDirectory: true }) throw new IOException($"\"{id.Name}\" is a directory.");
         using (var transfer = Transfers.Begin(id.Name, content.CanSeek ? content.Length - content.Position : -1, upload: true))
@@ -537,7 +561,7 @@ public sealed class DocumentCatalog
     {
         var folder = await WritableFolderAsync(id, ct);
         if (id.Path.Length == 0) throw new UnauthorizedAccessException("Folders are deleted in the web UI.");
-        var store = new PlainStore(_host.Backend(folder));
+        var store = new PlainStore((await TreeAsync(folder, ct)));
         var entry = await store.Backend.StatAsync(id.Path, ct);
         if (entry is { IsDirectory: false }) await store.DeleteAsync(id.Path, ct);
         else
@@ -586,7 +610,7 @@ public sealed class DocumentCatalog
             return target;
         }
         var entry = await StatAsync(source, ct);
-        if (await _host.Backend(to).StatAsync(target.Path, ct) is not null || IsPending(to.FolderId, target.Path))
+        if (await (await TreeAsync(to, ct)).StatAsync(target.Path, ct) is not null || IsPending(to.FolderId, target.Path))
             throw new IOException($"\"{target.Name}\" already exists there.");
         await CopyTreeAsync(source, entry.IsDirectory, to, target.Path, ct);
         await ChangedAsync(to, [targetParent], ct);
@@ -598,7 +622,7 @@ public sealed class DocumentCatalog
     {
         if (PlainStore.IsMeta(to.Path)) throw new ArgumentException($"\"{to.Name}\" is reserved for ASync's own data.");
         if (from.Contains(to)) throw new ArgumentException("A directory cannot be moved into itself.");
-        var store = new PlainStore(_host.Backend(folder));
+        var store = new PlainStore((await TreeAsync(folder, ct)));
         if (await store.Backend.StatAsync(to.Path, ct) is not null || IsPending(folder.FolderId, to.Path))
             throw new IOException($"\"{to.Name}\" already exists there.");
         var entry = await store.Backend.StatAsync(from.Path, ct);
@@ -623,7 +647,7 @@ public sealed class DocumentCatalog
 
     private async Task CopyTreeAsync(DocumentId source, bool directory, DeviceFolderDto target, string targetPath, CancellationToken ct)
     {
-        var store = new PlainStore(_host.Backend(target));
+        var store = new PlainStore((await TreeAsync(target, ct)));
         if (!directory)
         {
             await CopyFileAsync(source, store, targetPath, ct);
@@ -760,7 +784,7 @@ public sealed class DocumentCatalog
                 var files = new List<StorageEntry>();
                 try
                 {
-                    await foreach (var e in new PlainStore(_host.Backend(folder)).ListFilesAsync(ct)) files.Add(e);
+                    await foreach (var e in new PlainStore((await TreeAsync(folder, ct))).ListFilesAsync(ct)) files.Add(e);
                 }
                 catch (Exception e) when (e is IOException or ApiException or HttpRequestException) { continue; } // that folder is left out
                 cached = new CachedFiles(files, _clock.GetUtcNow());

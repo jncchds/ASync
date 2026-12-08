@@ -87,7 +87,7 @@ public sealed class ApiWorld : IAsyncLifetime
         AliceBackend = (await PostAsync<StorageBackendDto>("api/storage-backends",
             new SaveStorageBackendRequest("Alice's disk", new LocalStorageSettings(Path.Combine(_storage.Path, "alice"))), AliceToken)).Id;
         AliceFolder = (await PostAsync<FolderDto>("api/folders",
-            new SaveFolderRequest("Docs", SyncMode.TwoWay, FolderEncryption.Transport, FolderKind.Files, AliceBackend, "docs"), AliceToken)).Id;
+            new SaveFolderRequest("Docs", SyncMode.TwoWay, FolderEncryption.None, FolderKind.Files, AliceBackend, "docs"), AliceToken)).Id;
 
         (AliceDevice, AliceDeviceToken) = await EnrollAsync(AliceToken, "alice-laptop");
         (BobDevice, BobDeviceToken) = await EnrollAsync(BobToken, "bob-laptop");

@@ -6,6 +6,7 @@ using ASync.Contracts;
 using ASync.Core.Models;
 using ASync.Engine.Plain;
 using ASync.Engine.Storage;
+using Microsoft.AspNetCore.DataProtection;
 
 namespace ASync.Api.Services;
 
@@ -257,7 +258,7 @@ public sealed record PlainDownloadTicket(int UserId, int FolderId, PlainSource S
 /// and afterwards tell the folder's devices with <c>folder.changed</c> so they pull the result.
 /// </summary>
 public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseService leases, ISyncNotifier notifier,
-    TimeProvider clock, Push.PushQueue? push = null, IServiceScopeFactory? scopes = null)
+    TimeProvider clock, Push.PushQueue? push = null, IServiceScopeFactory? scopes = null, IDataProtectionProvider? dataProtection = null)
 {
     public static BrowseRefusal? CannotBrowse(Folder folder) =>
         folder.Mode == SyncMode.Backup
@@ -266,8 +267,17 @@ public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseSer
             ? new BrowseRefusal(StatusCodes.Status409Conflict, $"\"{folder.Name}\" is end-to-end encrypted, so the server cannot read its files.")
             : null;
 
-    public async Task<PlainBrowser> OpenAsync(Folder folder, CancellationToken ct = default) =>
-        new(new PlainStore(await backends.GetAsync(folder, ct)));
+    /// <summary>The folder's files: as they are on the storage, or through the decrypting layer of an encrypted open-layout tree.</summary>
+    public async Task<PlainBrowser> OpenAsync(Folder folder, CancellationToken ct = default)
+    {
+        var backend = await backends.GetAsync(folder, ct);
+        if (folder.Layout == FolderLayout.Open && folder.Encryption == FolderEncryption.Transport)
+        {
+            if (dataProtection is null) throw new InvalidOperationException("Encrypted folders need the server's Data Protection keys.");
+            backend = (await BackupRepositoryService.OpenFolderAsync(folder, backend, dataProtection, ct)).Live;
+        }
+        return new(new PlainStore(backend));
+    }
 
     /// <summary>
     /// Restores under the folder's lease, then notifies the folder's devices. Throws <see cref="FolderBusyException"/>

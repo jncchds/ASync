@@ -67,7 +67,7 @@ public class SnapshotServiceTests : IAsyncLifetime
 
     private Task<Snapshot> BackupAsync() => new BackupRunner(_writer).RunAsync(_source.Path, new BackupOptions { Source = "laptop" });
 
-    private Task<SnapshotBrowser> OpenAsync(string? snapshotId = null) => _service.OpenAsync(_folder, () => _serverKey, snapshotId);
+    private Task<SnapshotBrowser> OpenAsync(string? snapshotId = null) => _service.OpenAsync(_folder, b => Repository.OpenAsync(b, _serverKey), snapshotId);
 
     [Fact]
     public async Task ListsDirectories_DirectoriesFirst_WithPathsFromTheRoot()
@@ -113,7 +113,7 @@ public class SnapshotServiceTests : IAsyncLifetime
         var node = await browser.FindAsync(snapshot, "photos/big.jpg");
         Assert.True(browser.CanRead(node));
         using var output = new MemoryStream();
-        await browser.CopyFileAsync(node, output);
+        await browser.CopyFileAsync(node, "photos/big.jpg", output);
         Assert.Equal(big, output.ToArray());
     }
 
@@ -127,7 +127,7 @@ public class SnapshotServiceTests : IAsyncLifetime
         var browser = await OpenAsync(snapshot.Id);
 
         using var output = new MemoryStream();
-        await browser.WriteZipAsync(await browser.FindAsync(snapshot, "docs"), new NonSeekable(output));
+        await browser.WriteZipAsync(await browser.FindAsync(snapshot, "docs"), "docs", new NonSeekable(output));
         output.Position = 0;
         using var zip = new ZipArchive(output, ZipArchiveMode.Read);
         Assert.Equal(["a.txt", "empty/", "sub/b.bin"], zip.Entries.Select(e => e.FullName).Order());

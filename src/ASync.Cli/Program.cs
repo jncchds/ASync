@@ -329,6 +329,8 @@ async Task<(Repository Repo, string? DeviceSource, IAsyncDisposable? Storage)> O
     var storage = Offline.OpenStorage(repoPath!, p.GetValue(storageOption));
     try
     {
+        // An unencrypted open-layout folder opens without a key.
+        if (await Offline.OpenUnencryptedAsync(storage, ct) is { } plain) return (plain, null, storage);
         var secret = Prompt.Secret("recovery key", "ASYNC_RECOVERY_KEY", p.GetValue(keyFileOption));
         return (await Offline.OpenAsync(storage, secret, ct), null, storage);
     }

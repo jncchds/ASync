@@ -58,22 +58,26 @@ public sealed class SnapshotBrowser(Repo repository)
         _ => SnapshotNodeType.File,
     };
 
-    /// <summary>Writes a file's content, chunk by chunk (each chunk is verified against its id as it is read).</summary>
-    public async Task CopyFileAsync(TreeNode file, Stream output, CancellationToken ct = default)
+    /// <summary>
+    /// Writes the content of the file at <paramref name="path"/> in the snapshot: chunk by chunk (each verified against its id), or
+    /// (open layout) from the history store's pending file or the live file, verified against the file id.
+    /// </summary>
+    public async Task CopyFileAsync(TreeNode file, string path, Stream output, CancellationToken ct = default)
     {
         if (file.Type != NodeType.File) throw new ArgumentException($"\"{file.Name}\" is not a file.");
-        foreach (var id in file.Content ?? [])
-            await output.WriteAsync(await Repository.ReadBlobAsync(id, ct), ct);
+        await using var input = await Repository.OpenFileAsync(file, StoragePath.Normalize(path), ct);
+        await input.CopyToAsync(output, ct);
     }
 
     /// <summary>True when every chunk of the file is in the loaded index (so a download will not fail half-way for that reason).</summary>
-    public bool CanRead(TreeNode file) => (file.Content ?? []).All(id => Repository.Locate(id) is not null);
+    public bool CanRead(TreeNode file) =>
+        (file.Content ?? Repository.FindContent(file.Hash ?? "")?.Blobs ?? []).All(id => Repository.Locate(id) is not null);
 
     /// <summary>
     /// Writes a directory as a ZIP: its files, and its empty directories as entries. Symlinks are left out (a ZIP
     /// cannot hold them portably). <paramref name="onFile"/> runs after each file (to refresh a lock).
     /// </summary>
-    public async Task WriteZipAsync(TreeNode directory, Stream output, Func<Task>? onFile = null, CancellationToken ct = default)
+    public async Task WriteZipAsync(TreeNode directory, string path, Stream output, Func<Task>? onFile = null, CancellationToken ct = default)
     {
         if (directory.Type != NodeType.Directory || directory.Subtree is not BlobId root)
             throw new ArgumentException($"\"{directory.Name}\" is not a directory.");
@@ -100,7 +104,7 @@ public sealed class SnapshotBrowser(Repo repository)
                         var entry = zip.CreateEntry(name, CompressionLevel.Fastest);
                         entry.LastWriteTime = ZipStreaming.Clamp(DateTimeOffset.FromUnixTimeMilliseconds(node.Modified));
                         await using (var stream = await entry.OpenAsync(ct))
-                            await CopyFileAsync(node, stream, ct);
+                            await CopyFileAsync(node, StoragePath.Combine(path, name), stream, ct);
                         await body.DrainAsync(ct);
                         if (onFile is not null) await onFile();
                         break;
@@ -122,14 +126,14 @@ public sealed class SnapshotBrowser(Repo repository)
 /// </summary>
 public static class CollectionMerge
 {
-    public static async Task WriteAsync(SnapshotBrowser browser, TreeNode directory, bool calendars, Stream output, CancellationToken ct)
+    public static async Task WriteAsync(SnapshotBrowser browser, TreeNode directory, string path, bool calendars, Stream output, CancellationToken ct)
     {
         if (directory.Type != NodeType.Directory || directory.Subtree is not BlobId sub) throw new ArgumentException($"\"{directory.Name}\" is not a directory.");
         var nodes = (await browser.Repository.LoadTreeAsync(sub, ct)).Nodes.Where(n => n.Type == NodeType.File).OrderBy(n => n.Name, StringComparer.Ordinal).ToList();
         async Task<string> TextAsync(TreeNode node)
         {
             using var buffer = new MemoryStream();
-            await browser.CopyFileAsync(node, buffer, ct);
+            await browser.CopyFileAsync(node, StoragePath.Combine(path, node.Name), buffer, ct);
             return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
         }
         async Task WriteText(string s) => await output.WriteAsync(System.Text.Encoding.UTF8.GetBytes(s), ct);
@@ -231,18 +235,18 @@ public sealed class SnapshotService(FolderBackendCache backends, TimeProvider cl
         : folder.Encryption == FolderEncryption.EndToEnd
             ? new BrowseRefusal(StatusCodes.Status409Conflict,
                 $"\"{folder.Name}\" is end-to-end encrypted, so the server cannot read its backups. Browse and restore them on one of your devices: `async-cli snapshots --folder {folder.Id}` and `async-cli restore --folder {folder.Id} --target <dir>`.")
-        : folder.ProtectedRepositoryKey is null
+        : !BackupRepositoryService.ServerReadable(folder)
             ? new BrowseRefusal(StatusCodes.Status409Conflict, "This folder's backup repository is not set up yet.")
             : null;
 
     /// <summary>The folder's repository with an index that covers <paramref name="snapshotId"/> (null: just opened or current).</summary>
-    public async Task<SnapshotBrowser> OpenAsync(Folder folder, Func<byte[]> serverKey, string? snapshotId = null, CancellationToken ct = default)
+    public async Task<SnapshotBrowser> OpenAsync(Folder folder, Func<IStorageBackend, Task<Repo>> open, string? snapshotId = null, CancellationToken ct = default)
     {
         Sweep();
         var backend = await backends.GetAsync(folder, ct);
         if (!_entries.TryGetValue(folder.Id, out var entry) || !ReferenceEquals(entry.Backend, backend))
         {
-            var repo = await Repo.OpenAsync(backend, serverKey(), ct);
+            var repo = await open(backend);
             entry = new Entry(backend, new SnapshotBrowser(repo));
             await ReloadAsync(entry, ct);
             _entries[folder.Id] = entry;
@@ -256,9 +260,10 @@ public sealed class SnapshotService(FolderBackendCache backends, TimeProvider cl
     }
 
     /// <summary>Runs a read; if data went missing (a prune since the index was loaded), reloads the index and tries once more.</summary>
-    public async Task<T> ReadAsync<T>(Folder folder, Func<byte[]> serverKey, string? snapshotId, Func<SnapshotBrowser, Task<T>> read, CancellationToken ct = default)
+    public async Task<T> ReadAsync<T>(Folder folder, Func<IStorageBackend, Task<Repo>> open, string? snapshotId, Func<SnapshotBrowser, Task<T>> read,
+        CancellationToken ct = default)
     {
-        var browser = await OpenAsync(folder, serverKey, snapshotId, ct);
+        var browser = await OpenAsync(folder, open, snapshotId, ct);
         try { return await read(browser); }
         catch (Exception e) when (e is BlobNotFoundException or StorageNotFoundException && _entries.TryGetValue(folder.Id, out var entry))
         {

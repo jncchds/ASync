@@ -1,7 +1,17 @@
 # Release notes
 
-## v0.1.10 — 2026-12-07
+## v0.1.10 — 2026-12-08
 
+- feat: **folders are ordinary files on the storage (open layout).** A new folder is kept on its storage as the folder
+  itself, so Nextcloud, an SMB share or a bucket shows it as it is, with ASync's history beside it in `.async/`. Backup
+  folders keep deduplicated whole-folder snapshots there (a replaced file's earlier version is moved into the history, not
+  uploaded twice), a file another app adds to the stored folder is in the next snapshot, and existing files on the storage
+  are taken over without uploading them again. New choice of encryption for every folder: **None** (the default),
+  **encrypted with the server's key** (names and contents unreadable on the storage, recovery key as before; now also for
+  Mirror and two-way folders) or **end-to-end** (backups). Existing Mirror and two-way folders become unencrypted
+  open-layout folders (nothing changes on the storage); existing Backup folders, and photo, contact and calendar backups
+  for now, keep their repository format. `restore --repo` reads open-layout folders, an unencrypted one without a key.
+  Design: `docs/design/open-layout.md`.
 - fix(web): **a removed device in a folder** (removing a computer or phone and adding it again makes a new device) no
   longer offers an *Edit* that fails with "Choose one of your devices.". It is marked *Removed device*, and **Move to…**
   gives its folder path, ignore list and settings to another device (the one with the same name first), then takes the

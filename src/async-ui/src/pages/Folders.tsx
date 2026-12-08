@@ -21,7 +21,7 @@ import { useResource } from '../hooks/useResource'
 import { useSyncEvents } from '../hooks/useSyncEvents'
 import { ALERT_KIND_LABELS, alertTone, openByDevice } from '../utils/alerts'
 import {
-  ALL_COLLECTIONS, collectionCountText, countText, describeCollections, describeMedia, EVERYTHING, folderTypeLabel,
+  ALL_COLLECTIONS, collectionCountText, countText, describeCollections, describeMedia, encryptionLabel, EVERYTHING, folderTypeLabel,
 } from '../utils/folders'
 import { formatBytes, formatDate, formatMinutes, plural, relativeTime } from '../utils/format'
 
@@ -174,15 +174,15 @@ export default function Folders() {
       ) : (
         <div className="card-list">
           {folders.map(f => {
-            // Snapshots of standard-encryption backups, or the files of a Mirror/Two-way folder: the server can show them.
-            const browsable = f.encryption === 'Transport' && (f.mode !== 'Backup' || f.repositoryReady)
+            // Snapshots of backups, or the files of a Mirror/Two-way folder, unless end-to-end: the server can show them.
+            const browsable = f.encryption !== 'EndToEnd' && (f.mode !== 'Backup' || f.repositoryReady)
             return (
               <div key={f.id} className="card folder">
                 <div className="item-head">
                   <div className="item-main">
                     <div className="item-title">
                       <strong>{f.name}</strong>
-                      <StatusPill tone="accent">{folderTypeLabel(f.mode, f.kind)}{f.encryption === 'EndToEnd' && ' · 🔒 End-to-end'}</StatusPill>
+                      <StatusPill tone="accent">{folderTypeLabel(f.mode, f.kind)}{encryptionLabel(f.encryption) && ` · ${encryptionLabel(f.encryption)}`}</StatusPill>
                       <HealthPill f={f} />
                     </div>
                     <div className="item-meta">
@@ -199,7 +199,7 @@ export default function Folders() {
                     )}
                     <button className="secondary small" onClick={() => setEditing(f.id)}>Edit</button>
                     <MoreMenu items={[
-                      f.mode === 'Backup' && browsable && { label: 'Recovery key…', onClick: () => setRecoveryFor({ folderId: f.id }) },
+                      f.encryption === 'Transport' && browsable && { label: 'Recovery key…', onClick: () => setRecoveryFor({ folderId: f.id }) },
                       { label: 'Delete folder…', danger: true, onClick: () => setDeleting(f.id) },
                     ]} />
                   </div>
