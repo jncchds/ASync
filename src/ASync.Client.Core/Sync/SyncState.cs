@@ -7,7 +7,8 @@ namespace ASync.Client.Core.Sync;
 /// What a file looked like on both sides right after the last sync that touched it. Remote values are whatever
 /// the storage reports (its own clock and sizes), used only as change tokens.
 /// </summary>
-public sealed record BaseEntry(long LocalSize, long LocalModified, long RemoteSize, long RemoteModified);
+/// <param name="Hash">Backup mode, files the local tree generates (<c>AlwaysRead</c>): the SHA-256 of what was uploaded.</param>
+public sealed record BaseEntry(long LocalSize, long LocalModified, long RemoteSize, long RemoteModified, string? Hash = null);
 
 /// <summary>
 /// A device's memory of one Mirror/TwoWay folder (<c>sync-state.json</c> in the folder's state directory). Without
@@ -79,7 +80,7 @@ public sealed class SyncState
         if (Files.Remove(path)) Dirty = true;
     }
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     public static SyncState Load(string path)
     {

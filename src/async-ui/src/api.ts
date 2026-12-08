@@ -516,12 +516,13 @@ export interface Folder {
   recoveryKey: string | null
   /** What it takes on its storage, as last counted (null = not counted yet). */
   usage: FolderUsage | null
-  /** Set when a device created it from its app: that device's name then (null = made here). */
   /** TwoWay and Mirror (uploading devices): a run starts once no file changed for this long, at most the cap after the first change. */
   changeDelaySeconds: number
   changeMaxDelaySeconds: number
   /** Devices that follow recorded changes still read the whole folder (and list the whole storage) this often. */
   fullRescanHours: number
+  /** Photos: where each new photo goes in the folder (null = the default, `{yyyy}/{MM}/{name}`). */
+  pathTemplate: string | null
 }
 
 /**
@@ -608,6 +609,7 @@ export interface SaveFolder {
   changeDelaySeconds?: number
   changeMaxDelaySeconds?: number
   fullRescanHours?: number
+  pathTemplate?: string
   expectedRevision?: number
   /** Creating a folder encrypted with the server's key: take over the one already in the directory, with its recovery key. */
   recoveryKey?: string

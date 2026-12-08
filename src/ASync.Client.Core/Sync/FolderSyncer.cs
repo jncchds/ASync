@@ -277,6 +277,9 @@ public sealed class FolderSyncer
             _state.Files.TryGetValue(path, out var b);
             if (b is not null && _excludes.Matches(path)) { plan.Add((path, Action.Forget)); continue; }
             var action = Decide(l, r, b);
+            // Generated files (contacts without a version, sidecars) can change without a new size or time: their content decides.
+            if (action == Action.None && _options.Mode == SyncMode.Backup && l is not null && _tree.AlwaysRead(path) && GeneratedHash(path) != b?.Hash)
+                action = Action.Upload;
             if (action is not (Action.None or Action.Forget) && l is not null && Unsettled(path, l) is { } settlesAt)
             {
                 result.Unsettled++;
@@ -513,7 +516,7 @@ public sealed class FolderSyncer
                 if ((_options.Mode == SyncMode.Backup && l!.Modified == r!.Modified) || await SameContentAsync(path, ct))
                 {
                     // Same file on both sides (e.g. the first sync of a folder that already existed in both places).
-                    _state.Set(path, new BaseEntry(l!.Size, l.Modified, r!.Size, r.Modified));
+                    _state.Set(path, new BaseEntry(l!.Size, l.Modified, r!.Size, r.Modified, GeneratedHash(path)));
                     return;
                 }
                 if (_options.Mode == SyncMode.Backup) await UploadAsync(path, l!, result, ct);
@@ -534,12 +537,13 @@ public sealed class FolderSyncer
 
     private async Task UploadAsync(string path, LocalFile l, SyncResult result, CancellationToken ct)
     {
+        var hash = GeneratedHash(path); // a generated file's new content may have the old size and time: not the old upload's key
         await using (var stream = OpenLocal(path))
             await _remote.PutAsync(path, stream, DateTimeOffset.FromUnixTimeMilliseconds(l.Modified), ct: ct,
-                uploadKey: TransferKey(path, l.Size, l.Modified));
+                uploadKey: TransferKey(hash is null ? path : $"{path}\n{hash}", l.Size, l.Modified));
         var stat = await _remote.Backend.StatAsync(path, ct) ?? throw new IOException("The uploaded file is not on the storage.");
         // The local values from the scan: if the file changed during the upload, the next run sees it as changed.
-        _state.Set(path, new BaseEntry(l.Size, l.Modified, stat.Size, stat.LastModified?.ToUnixTimeMilliseconds() ?? 0));
+        _state.Set(path, new BaseEntry(l.Size, l.Modified, stat.Size, stat.LastModified?.ToUnixTimeMilliseconds() ?? 0, hash));
         result.Uploaded++;
         result.Bytes += l.Size;
     }
@@ -929,6 +933,18 @@ public sealed class FolderSyncer
     private long? SizeOf(string path) => _tree.Stat(path) is { IsFile: true } e ? e.Size : null;
 
     private Stream OpenLocal(string path) => _tree.OpenRead(StoragePath.Normalize(path));
+
+    /// <summary>Backup mode, a file the local tree generates (<see cref="ILocalTree.AlwaysRead"/>): the SHA-256 of its content; else null.</summary>
+    private string? GeneratedHash(string path)
+    {
+        if (_options.Mode != SyncMode.Backup || !_tree.AlwaysRead(path)) return null;
+        try
+        {
+            using var stream = OpenLocal(path);
+            return Convert.ToHexStringLower(SHA256.HashData(stream));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } // the upload reports it
+    }
 
     /// <summary>
     /// The folder now reaches the same files another way (Android: the real path of a document tree). Its sync state stays:

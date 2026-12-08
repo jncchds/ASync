@@ -91,6 +91,13 @@
           <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Folders never share a directory, nor one inside another. It cannot change later." />
         </StackPanel>
 
+        <StackPanel Spacing="4" IsVisible="{Binding IsPhotosKind}">
+          <TextBlock Classes="label" Text="Where photos go" />
+          <TextBox Name="PathTemplate" Text="{Binding PathTemplate}" Classes="mono" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap"
+                     Text="Parts: {yyyy} {MM} {dd} {name} {stem} {ext} {type} {album} {device}. For a Nextcloud upload folder, for example InstantUpload/Camera/{yyyy}/{MM}/{name}." />
+        </StackPanel>
+
         <StackPanel Spacing="4">
           <TextBlock Classes="label" Text="Runs" />
           <ComboBox Name="Interval" ItemsSource="{x:Static vm:AddFolderViewModel.Intervals}" SelectedItem="{Binding SelectedInterval}" MinWidth="180">

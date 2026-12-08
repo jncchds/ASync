@@ -83,7 +83,6 @@ public class FolderService(
             return ServiceResult<CreatedFolder>.Fail(req.Encryption == FolderEncryption.EndToEnd
                 ? "An end-to-end folder needs no recovery key here: create it, and its devices unlock the existing repository with `async-cli unlock`."
                 : "An unencrypted folder needs no recovery key: what is in the directory is adopted as it is.");
-        if (req.Kind == FolderKind.Photos && PathTemplates.Problem(req.PathTemplate) is { } badTemplate) return ServiceResult<CreatedFolder>.Fail(badTemplate);
 
         // Folders of this user on this back-end (on a shared back-end, other users have their own areas).
         foreach (var other in await folders.GetOnBackendAsync(backend.Id))
@@ -103,9 +102,7 @@ public class FolderService(
             Mode = req.Mode,
             Encryption = req.Encryption,
             Kind = req.Kind,
-            // Photos, contacts and calendars keep the repository layout until their trees have the open one (path templates).
-            Layout = req.Kind == FolderKind.Files ? FolderLayout.Open : FolderLayout.Repository,
-            PathTemplate = req.Kind == FolderKind.Photos && !string.IsNullOrWhiteSpace(req.PathTemplate) ? req.PathTemplate.Trim() : null,
+            Layout = FolderLayout.Open,
             StorageBackendId = backend.Id,
             StorageBackend = backend,
             RootPath = root,
@@ -208,6 +205,7 @@ public class FolderService(
             return "The longest wait after changes must be at least the wait itself, and at most 1 day.";
         if (req.FullRescanHours is < 1 or > ChangeDelayDefaults.FullRescanLimitHours)
             return "A full rescan must come every 1 hour to 30 days.";
+        if (req.Kind == FolderKind.Photos && PathTemplates.Problem(req.PathTemplate) is { } badTemplate) return badTemplate;
         return null;
     }
 
@@ -224,6 +222,8 @@ public class FolderService(
         folder.ChangeDelaySeconds = req.ChangeDelaySeconds;
         folder.ChangeMaxDelaySeconds = req.ChangeMaxDelaySeconds;
         folder.FullRescanHours = req.FullRescanHours;
+        // Photos: where new photos go (those already stored keep their place).
+        folder.PathTemplate = folder.Kind == FolderKind.Photos && !string.IsNullOrWhiteSpace(req.PathTemplate) ? req.PathTemplate.Trim() : null;
     }
 
     private static bool Overlaps(string a, string b) =>

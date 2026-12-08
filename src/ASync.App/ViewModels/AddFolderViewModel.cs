@@ -475,6 +475,9 @@ public sealed partial class AddFolderViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial StorageChoice? SelectedStorage { get; set; }
 
+    /// <summary>Photos: where each photo goes in the folder on the storage (the server checks it).</summary>
+    [ObservableProperty] public partial string PathTemplate { get; set; } = PathTemplates.Default;
+
     [ObservableProperty] public partial IntervalChoice SelectedInterval { get; set; }
 
     // ── Joining ───────────────────────────────────────────────────────────────
@@ -577,7 +580,8 @@ public sealed partial class AddFolderViewModel : ObservableObject
             new SaveFolderRequest(name, noPath ? SyncMode.Backup : Mode, encryption, photos ? FolderKind.Photos : pim ?? FolderKind.Files, SelectedStorage!.Id,
                 RootPath.Trim(), SelectedInterval.Minutes,
                 ChangeDelaySeconds: ShowChangeDelay ? SelectedChangeDelay.Seconds : ChangeDelayDefaults.QuietSeconds,
-                ChangeMaxDelaySeconds: ShowChangeDelay ? SelectedChangeDelay.CapSeconds : ChangeDelayDefaults.MaxSeconds),
+                ChangeMaxDelaySeconds: ShowChangeDelay ? SelectedChangeDelay.CapSeconds : ChangeDelayDefaults.MaxSeconds,
+                PathTemplate: photos && PathTemplate.Trim() != PathTemplates.Default ? PathTemplate.Trim() : null),
             noPath ? "" : LocalPath.Trim(), !noPath && Mode == SyncMode.Mirror ? Direction : null, photos ? Media : null, pim is not null ? Collections : null,
             noPath || DeviceExcludes.Length == 0 ? null : DeviceExcludes);
         var added = await session.CreateFolderAsync(request, CancellationToken.None);

@@ -50,7 +50,7 @@ public sealed record MediaInsert(MediaKind Kind, string FileName, string Mime, l
     IReadOnlyList<MediaInsertResource>? Extras = null);
 
 /// <summary>A further resource of a restored asset, opened when the library writes it (one chunk of the snapshot in memory at a time).</summary>
-public sealed record MediaInsertResource(string Role, string FileName, string Mime, long Size, Func<Stream> Open);
+public sealed record MediaInsertResource(string Role, string FileName, string Mime, long Size, Func<Task<Stream>> Open);
 
 /// <summary>How a run may read the library now.</summary>
 /// <param name="AllowNetwork">Whether originals kept only in the cloud (iOS: iCloud Photos with "Optimize iPhone Storage") may be

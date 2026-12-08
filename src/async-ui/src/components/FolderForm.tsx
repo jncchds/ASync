@@ -20,6 +20,9 @@ const CHANGE_DELAYS: { seconds: number; label: string }[] = [
   { seconds: 1800, label: '30 minutes' },
 ]
 
+/** Where a phone puts each photo in a Photos folder (the server's PathTemplates.Default). */
+const DEFAULT_PATH_TEMPLATE = '{yyyy}/{MM}/{name}'
+
 /** How often a device reads the whole folder although it follows recorded changes (hours). */
 const FULL_RESCANS: { hours: number; label: string }[] = [
   { hours: 6, label: 'Every 6 hours' },
@@ -77,6 +80,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
   const [changeDelay, setChangeDelay] = useState(existing?.changeDelaySeconds ?? 5)
   const [changeCap, setChangeCap] = useState(existing?.changeMaxDelaySeconds ?? changeCapFor(existing?.changeDelaySeconds ?? 5))
   const [fullRescan, setFullRescan] = useState(existing?.fullRescanHours ?? 12)
+  const [pathTemplate, setPathTemplate] = useState(existing?.pathTemplate ?? DEFAULT_PATH_TEMPLATE)
   const [takeOver, setTakeOver] = useState(false)
   const [takeOverKey, setTakeOverKey] = useState('')
   const action = useAction()
@@ -105,6 +109,7 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
       retention, versionsKeepDays: versionsDays, trashKeepDays: trashDays,
       pruneIntervalDays: pruneDays, checkIntervalDays: checkDays, checkReadDataPercent: checkPercent,
       changeDelaySeconds: changeDelay, changeMaxDelaySeconds: changeCap, fullRescanHours: fullRescan,
+      pathTemplate: kind === 'Photos' && pathTemplate.trim() !== DEFAULT_PATH_TEMPLATE ? pathTemplate.trim() : undefined,
       expectedRevision: startRevision,
       recoveryKey: !existing && canTakeOver && takeOver ? takeOverKey.trim() : undefined,
     }
@@ -178,6 +183,17 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
       <details className="advanced">
         <summary>Advanced</summary>
         <div className="form-row">
+          {kind === 'Photos' && (
+            <label className="full">
+              Where photos go
+              <input value={pathTemplate} onChange={e => setPathTemplate(e.target.value)} spellCheck={false}
+                placeholder={DEFAULT_PATH_TEMPLATE} />
+              <span className="hint">
+                Parts: {'{yyyy} {MM} {dd} {name} {stem} {ext} {type} {album} {device}'}. For a Nextcloud upload folder, for
+                example <code>InstantUpload/Camera/{'{yyyy}'}/{'{MM}'}/{'{name}'}</code>. Photos already stored keep their place.
+              </span>
+            </label>
+          )}
           {mode !== 'Backup' && (
             <label>
               Wait after changes

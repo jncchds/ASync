@@ -30,6 +30,13 @@ public sealed class OpenFolder : ILiveTreeAccess
     public const string LayoutPath = ".async/layout.json";
     public const string HistoryPath = ".async/history";
 
+    /// <summary>Photos folders' sidecars: the one part of <c>.async</c> that snapshots hold (design section 7).</summary>
+    public const string MediaPath = ".async/media";
+
+    /// <summary>Whether a path of the storage is part of the folder's snapshots: the tree, and <see cref="MediaPath"/>.</summary>
+    public static bool IsSnapshotted(string path) =>
+        !PlainStore.IsMeta(path) || path.StartsWith(MediaPath + "/", StringComparison.Ordinal);
+
     /// <summary>The source of every snapshot an open-layout folder makes (one tree, whoever makes it).</summary>
     public const string SnapshotSource = "folder";
 
@@ -148,7 +155,7 @@ public sealed class OpenFolder : ILiveTreeAccess
     /// </summary>
     public async Task<bool> PreserveAsync(string path, IReadOnlyDictionary<string, TreeNode> referenced, CancellationToken ct = default)
     {
-        path = PlainStore.CheckPath(path);
+        path = IsSnapshotted(path) ? StoragePath.Normalize(path) : PlainStore.CheckPath(path);
         if (!referenced.TryGetValue(path, out var node) || node.Hash is not { } hash) return false;
         if (await Live.StatAsync(path, ct) is not { IsDirectory: false } live || !Repo.Matches(live, node)) return false;
         var stored = Live is EncryptedTreeBackend tree ? await tree.ToStoredAsync(path, ct: ct) : path;

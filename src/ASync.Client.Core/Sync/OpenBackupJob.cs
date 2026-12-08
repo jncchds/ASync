@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using ASync.Client.Core.Media;
 using ASync.Contracts;
 using ASync.Engine.Backup;
 using ASync.Engine.Local;
@@ -30,6 +32,10 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
         BackupJob.RefuseEmptySource(local, parent is not null);
         var referenced = await open.FilesAsync(parent, ct);
 
+        var photos = local as MediaTree;
+        var media = photos is null ? null : OpenMedia.Load(stateDirectory);
+        if (photos is not null) await media!.PlaceAsync(photos, open.Live, folder.PathTemplate, deviceName, SamePhotoAsync, ct);
+
         var sync = await new FolderSyncer(open.Live, local, stateDirectory, new SyncOptions
         {
             Mode = SyncMode.Backup,
@@ -38,6 +44,7 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
             LocalChanges = Changes,
             Preserve = (path, token) => open.PreserveAsync(path, referenced, token),
         }) { Progress = progress }.RunAsync(ct);
+        if (photos is not null) await media!.WriteSidecarsAsync(photos, open, referenced, ct);
 
         progress?.Step("Making the snapshot");
         var options = new SnapshotOptions
@@ -56,6 +63,16 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
         progress?.Step("Applying the retention policy");
         var forgotten = await new RepositoryMaintenance(open.History).ForgetAsync(BackupJob.Policy(folder), ct);
         return new Result(sync, new BackupJobResult(snapshot, forgotten.Count, Unchanged: false) { Scan = sync.Scan });
+    }
+
+    /// <summary>Whether the live file at <paramref name="path"/> is this photo (a tree adopted with the folder).</summary>
+    private async Task<bool> SamePhotoAsync(string path, MediaAsset asset, MediaResource resource, CancellationToken ct)
+    {
+        byte[] mine;
+        await using (var stream = ((MediaTree)local).OpenResource(asset, resource)) mine = await SHA256.HashDataAsync(stream, ct);
+        await using var there = await open.Live.OpenReadAsync(path, ct: ct);
+        var theirs = await SHA256.HashDataAsync(there, ct);
+        return mine.AsSpan().SequenceEqual(theirs);
     }
 
     /// <summary>This device's copy of a live file when it is the same (size and time): hashing it costs no download.</summary>
