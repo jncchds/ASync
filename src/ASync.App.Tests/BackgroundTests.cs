@@ -29,8 +29,9 @@ public class BackgroundTests
         Assert.StartsWith("Waiting for Wi-Fi", folder.NextRunText);
 
         f.Agent.PushFolder(WithConditions(RunConditionsDto.None));
-        await ShellFixture.Until(() => folder.ConditionsText is null);
-        Assert.DoesNotContain("Wi-Fi", folder.NextRunText);
+        // The event is applied on the agent's thread: wait for NextRunText, which Update writes last (after ConditionsText).
+        await ShellFixture.Until(() => !folder.NextRunText.Contains("Wi-Fi"));
+        Assert.Null(folder.ConditionsText);
         Assert.Null(FolderViewModel.Describe(new RunConditionsDto()));
         Assert.Equal("Runs by itself only when the battery is not low", FolderViewModel.Describe(new RunConditionsDto(BatteryNotLow: true)));
     }
