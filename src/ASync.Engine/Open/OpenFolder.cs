@@ -163,7 +163,7 @@ public sealed class OpenFolder : ILiveTreeAccess
 
     /// <summary>
     /// Call before ASync replaces or deletes the live file at <paramref name="path"/>: when <paramref name="referenced"/> (the
-    /// newest snapshot's files) still points at it (same size and time, by file id), it is moved to the history store's
+    /// newest snapshot's files) still points at it (same size, and the same time or else the same file id), it is moved to the history store's
     /// <c>pending/</c> — a rename on the storage, nothing is transferred — or deleted when that content is already kept.
     /// Returns whether the live file is gone now (the caller then writes its replacement or is done deleting).
     /// </summary>
@@ -171,7 +171,13 @@ public sealed class OpenFolder : ILiveTreeAccess
     {
         path = IsSnapshotted(path) ? StoragePath.Normalize(path) : PlainStore.CheckPath(path);
         if (!referenced.TryGetValue(path, out var node) || node.Hash is not { } hash) return false;
-        if (await Live.StatAsync(path, ct) is not { IsDirectory: false } live || !Repo.Matches(live, node)) return false;
+        if (await Live.StatAsync(path, ct) is not { IsDirectory: false } live || live.Size != node.Size) return false;
+        if (!Repo.Matches(live, node))
+        {
+            // Another time: a copy of the storage that lost modification times, or a change made outside ASync. The content decides.
+            await using var content = await Live.OpenReadAsync(path, ct: ct);
+            if (await FileId.ComputeAsync(History.Keys.IdKey, content, ct) != hash) return false;
+        }
         var stored = Live is EncryptedTreeBackend tree ? await tree.ToStoredAsync(path, ct: ct) : path;
         var pending = $"{HistoryPath}/{Repo.PendingPath(hash)}";
         if (History.FindContent(hash) is not null || await Storage.StatAsync(pending, ct) is not null) await Storage.DeleteAsync(stored, ct);
