@@ -542,6 +542,12 @@ async Task<int> RunAsync()
 
     // Only the storage's contents and the key: a copy of the directory, and an agent that was never enrolled.
     var copy = Path.Combine(work, "recover-storage");
+    // The server prunes and checks a new folder at once: copy after that, not in the middle of it (its lock would come along).
+    await WaitForAsync(async () =>
+    {
+        var f = (await Send(HttpMethod.Get, $"/api/folders/{recoverFolder}", token: token)).Body;
+        return f?["lastPrune"] is not null && f?["lastCheck"] is not null;
+    }, 60, 1);
     // docker cp reads the directory as a tar: a lock file the server rewrites meanwhile (its maintenance) can cut it short.
     var copied = await Docker(["cp", $"{serverContainer}:{storageRoot}/recover", copy]);
     for (var attempt = 1; attempt < 4 && copied.Exit != 0; attempt++)
