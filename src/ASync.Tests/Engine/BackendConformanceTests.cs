@@ -122,6 +122,11 @@ public abstract class BackendConformanceTests : IAsyncLifetime
         var names = new List<string>();
         await foreach (var e in Backend.ListAsync("ünïcode dir")) names.Add(e.Name);
         Assert.Equal(["fïle with spaces & symbols (1).txt"], names);
+        await Backend.WriteAsync("plain dir/a 100% b.txt", Bytes("y"));
+        var all = new List<string>();
+        await foreach (var e in Backend.ListAsync("", recursive: true)) all.Add(e.Path);
+        Assert.Contains(path, all);
+        Assert.Contains("plain dir/a 100% b.txt", all);
     }
 
     [SkippableFact]

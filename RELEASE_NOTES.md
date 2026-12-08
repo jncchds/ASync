@@ -20,7 +20,9 @@
   *Advanced → Where photos go* says, and a photo already there is not uploaded again. End-to-end encryption is now
   offered for Mirror and two-way folders. Taking over a folder already on the storage (a Nextcloud folder) uploads
   nothing a device already has: the server compares contents for it. A version replaced after the storage was copied
-  elsewhere (modification times lost) is still kept. README: "Moving from Nextcloud".
+  elsewhere (modification times lost) is still kept. WebDAV storage (Nextcloud) now lists names with spaces or other
+  escaped characters correctly on Linux servers; they were seen as new files and uploaded again. README: "Moving from
+  Nextcloud".
 - fix(web): **a removed device in a folder** (removing a computer or phone and adding it again makes a new device) no
   longer offers an *Edit* that fails with "Choose one of your devices.". It is marked *Removed device*, and **Move to…**
   gives its folder path, ignore list and settings to another device (the one with the same name first), then takes the
