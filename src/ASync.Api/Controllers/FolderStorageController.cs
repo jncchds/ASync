@@ -188,6 +188,17 @@ public class FolderStorageController(
         });
     }
 
+    [HttpDelete("directory")]
+    public async Task<IActionResult> DeleteDirectoryIfEmpty(int folderId, [FromQuery] string path, CancellationToken ct)
+    {
+        if (await BackendAsync(folderId, ct) is not { } backend) return NotFound();
+        return await Guard(async () =>
+        {
+            await backend.DeleteDirectoryIfEmptyAsync(path, ct);
+            return NoContent();
+        });
+    }
+
     [HttpPost("move")]
     public async Task<IActionResult> Move(int folderId, [FromBody] StorageMoveRequest req, CancellationToken ct)
     {
