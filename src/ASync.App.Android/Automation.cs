@@ -180,7 +180,8 @@ public sealed class Automation : BroadcastReceiver
                     case "root": page.RootPath = value; break;
                     case "mode": page.Choose(ASync.Contracts.FolderKind.Files, Enum.Parse<ASync.Contracts.SyncMode>(value)); break;
                     case "direction": page.Direction = Enum.Parse<ASync.Contracts.MirrorDirection>(value); break;
-                    case "e2e": page.EndToEnd = bool.Parse(value); break;
+                    case "e2e": page.Encryption = bool.Parse(value) ? ASync.Contracts.FolderEncryption.EndToEnd : ASync.Contracts.FolderEncryption.None; break;
+                    case "encryption": page.Encryption = Enum.Parse<ASync.Contracts.FolderEncryption>(value); break;
                     case "storage": page.SelectedStorage = page.Storages.First(s => s.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;
                     case "interval": page.SelectedInterval = AddFolderViewModel.Intervals.First(i => i.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;
                     case "folder": page.SelectedFolder = page.JoinableFolders.First(f => f.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;

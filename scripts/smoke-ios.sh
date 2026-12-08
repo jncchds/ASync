@@ -361,7 +361,7 @@ wait_state ".folders[] | select(.name == \"Notes\") | .conditions == \"True|True
 processing_needs_power() { bg | jq -e '.requests[] | select(.id == "ua.pp.chds.async.processing") | .power'; }
 wait_for 20 processing_needs_power \
   && pass "a charging-only folder: the processing task requires external power" || fail "processing power" "$(bg | jq -c .requests)"
-ctl "show EditConditions" >/dev/null || true
+ctl "show Conditions" >/dev/null || true
 shot folder-conditions
 ctl "editconditions $notes" >/dev/null
 sleep 1

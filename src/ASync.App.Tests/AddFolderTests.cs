@@ -85,7 +85,7 @@ public sealed class AddFolderTests : IDisposable
 
         await page.SubmitCommand.ExecuteAsync(null);
 
-        Assert.False(page.Encrypted); // ordinary files on the storage unless asked
+        Assert.Equal(FolderEncryption.None, page.Encryption); // ordinary files on the storage unless asked
         Assert.Contains("create-folder Camera Mirror None 8 camera 15 /home/me/Camera Download", f.Agent.Calls);
         Assert.Null(f.Shell.Open<AddFolderViewModel>());
         Assert.Equal("\"Camera\" was created.", f.Shell.Message);
@@ -125,7 +125,7 @@ public sealed class AddFolderTests : IDisposable
         page.Name = "Vault";
         page.LocalPath = "/home/me/vault";
         page.Choose(FolderKind.Files, SyncMode.TwoWay);
-        page.EndToEnd = true;
+        page.SelectedEncryption = AddFolderViewModel.EncryptionChoices[2]; // End-to-end
 
         await page.SubmitCommand.ExecuteAsync(null);
 
@@ -231,7 +231,7 @@ public sealed class AddFolderTests : IDisposable
     {
         await using var f = await StartAsync();
         var page = await OpenAsync(f, join: true);
-        Assert.Equal("Add this computer to a folder", page.Title);
+        Assert.Equal("Add folder", page.Title);
         Assert.Equal(["Music", "Photos", "Vault"], page.JoinableFolders.Select(j => j.Name));
         Assert.Equal("Mirror · 🔒 Encrypted · NAS: music · no devices yet", page.JoinableFolders[0].Description);
         Assert.Equal("Backup · 🔒 End-to-end · NAS: vault · laptop", page.JoinableFolders[2].Description);
@@ -271,7 +271,7 @@ public sealed class AddFolderTests : IDisposable
         Assert.True(page.HasNothingToJoin);
         page.IsCreating = true;
         Assert.True(page.ShowNewForm);
-        Assert.Equal("New folder", page.Title);
+        Assert.Equal("Add folder", page.Title);
     }
 
     // ── On a phone: the All files access picker ───────────────────────────────
@@ -374,7 +374,7 @@ public sealed class AddFolderTests : IDisposable
         Named<TextBox>(window, "FolderName").Text = "Photos";
         Assert.Equal("Photos", page.Name);
         Assert.Equal("photos", Named<TextBox>(window, "RootPath").Text);
-        window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.Content as string == "Mirror").IsChecked = true;
+        window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.DataContext is FolderTypeChoice { Label: "Mirror" }).IsChecked = true;
         Assert.Equal(SyncMode.Mirror, page.Mode);
         Assert.True(Named<RadioButton>(window, "DirectionUpload").IsEffectivelyVisible);
         Named<TextBox>(window, "LocalPath").Text = "/home/me/Photos";

@@ -127,7 +127,7 @@
               </StackPanel>
 
               <TextBlock Classes="small" Classes.error="{Binding !LastResultOk}" Classes.muted="{Binding LastResultOk}" Name="StatusLine" Text="{Binding StatusLine}" />
-              <TextBlock Classes="muted small" Text="{Binding ConditionsText}"
+              <TextBlock Classes="muted small" Name="Conditions" Text="{Binding ConditionsText}"
                          IsVisible="{Binding ConditionsText, Converter={x:Static ObjectConverters.IsNotNull}}" />
               <TextBlock Classes="muted small mono" Name="IgnoreText" Text="{Binding IgnoreText}"
                          IsVisible="{Binding IgnoreText, Converter={x:Static ObjectConverters.IsNotNull}}" />

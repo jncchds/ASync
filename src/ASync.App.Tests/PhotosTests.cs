@@ -164,7 +164,7 @@ public sealed class PhotosTests
         Assert.True(page.ForPhotos);
         Assert.NotEqual(FolderKind.Files, page.Kind);
         Assert.False(page.ShowDirection);
-        Assert.Contains("photos and videos", page.ModeHint);
+        Assert.Equal("This phone's photo library", page.Types.Single(t => t.Label == "Photos & videos").Blurb);
         Assert.Equal("All photos and videos", page.MediaText);
         Assert.True(page.SubmitCommand.CanExecute(null)); // no local folder needed
 

@@ -30,10 +30,14 @@ public sealed record ChangeDelayChoice(int Seconds, string Label)
     public int CapSeconds => ChangeDelayDefaults.CapFor(Seconds);
 }
 
-/// <summary>One of "How it syncs": a mode for files, or one of a phone's kinds (always Backup).</summary>
-public sealed class FolderTypeChoice(AddFolderViewModel form, FolderKind kind, SyncMode mode, string label) : ObservableObject
+/// <summary>One of the type picker's choices (the web form's): a mode for files, or one of a phone's kinds (always Backup).</summary>
+/// <summary>One of the encryption drop-down's choices.</summary>
+public sealed record EncryptionChoice(FolderEncryption Value, string Label, string Hint);
+
+public sealed class FolderTypeChoice(AddFolderViewModel form, FolderKind kind, SyncMode mode, string label, string blurb) : ObservableObject
 {
     public string Label { get; } = label;
+    public string Blurb { get; } = blurb;
 
     public bool IsChecked
     {
@@ -85,11 +89,12 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
         Presets = ResolvePresets(shell.Platform);
         Types =
         [
-            new(this, FolderKind.Files, SyncMode.TwoWay, "Two-way"), new(this, FolderKind.Files, SyncMode.Mirror, "Mirror"),
-            new(this, FolderKind.Files, SyncMode.Backup, "Backup"),
-            .. OffersPhotos ? [new FolderTypeChoice(this, FolderKind.Photos, SyncMode.Backup, "Photos & videos")] : Array.Empty<FolderTypeChoice>(),
-            .. shell.Platform.Contacts is not null ? [new FolderTypeChoice(this, FolderKind.Contacts, SyncMode.Backup, "Contacts")] : Array.Empty<FolderTypeChoice>(),
-            .. shell.Platform.Calendars is not null ? [new FolderTypeChoice(this, FolderKind.Calendars, SyncMode.Backup, "Calendars")] : Array.Empty<FolderTypeChoice>(),
+            new(this, FolderKind.Files, SyncMode.Backup, "Backup", "Snapshots you can go back to"),
+            new(this, FolderKind.Files, SyncMode.TwoWay, "Two-way sync", "Changes flow both ways"),
+            new(this, FolderKind.Files, SyncMode.Mirror, "Mirror", "One-way copy"),
+            .. OffersPhotos ? [new FolderTypeChoice(this, FolderKind.Photos, SyncMode.Backup, "Photos & videos", $"This {DeviceNoun}'s photo library")] : Array.Empty<FolderTypeChoice>(),
+            .. shell.Platform.Contacts is not null ? [new FolderTypeChoice(this, FolderKind.Contacts, SyncMode.Backup, "Contacts", $"This {DeviceNoun}'s contacts")] : Array.Empty<FolderTypeChoice>(),
+            .. shell.Platform.Calendars is not null ? [new FolderTypeChoice(this, FolderKind.Calendars, SyncMode.Backup, "Calendars", $"This {DeviceNoun}'s calendars")] : Array.Empty<FolderTypeChoice>(),
         ];
         IsJoining = join;
     }
@@ -97,9 +102,9 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
     /// <summary>What the form shows follows from these; raised together whenever one of them changes.</summary>
     private static readonly string[] FormProperties =
     [
-        nameof(IsCreating), nameof(Title), nameof(ShowNewForm), nameof(ShowJoinForm), nameof(IsRefused), nameof(ShowLocal), nameof(SubmitText),
+        nameof(IsCreating), nameof(ShowNewForm), nameof(ShowJoinForm), nameof(IsRefused), nameof(ShowLocal),
         nameof(HasRecoveryKey), nameof(FormKind), nameof(ForFiles), nameof(ForPhotos), nameof(ForCollections), nameof(ShowPresets), nameof(LocalTitle),
-        nameof(ModeHint), nameof(ShowDirection), nameof(ShowChangeDelay), nameof(ChangeDelayHint), nameof(CollectionsText), nameof(ChooseCollectionsText),
+        nameof(ShowDirection), nameof(ShowChangeDelay), nameof(ShowPathTemplate), nameof(ChangeDelayHint), nameof(CollectionsText), nameof(ChooseCollectionsText),
     ];
 
     private void FormChanged()
@@ -228,7 +233,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
         FormChanged();
     }
 
-    public string Title => IsJoining ? $"Add this {DeviceNoun} to a folder" : "New folder";
+    public string Title => "Add folder";
 
     // ── Loading what the device may do ────────────────────────────────────────
 
@@ -248,8 +253,6 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
 
     /// <summary>The local folder card and the buttons: with either form.</summary>
     public bool ShowLocal => ShowNewForm || ShowJoinForm;
-
-    public string JoinTabText => $"Add this {DeviceNoun} to a folder";
 
     public string UploadText => $"Upload: this {DeviceNoun} is the original";
     public string DownloadText => $"Download: this {DeviceNoun} gets a copy";
@@ -355,7 +358,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
 
     partial void OnModeChanged(SyncMode value) => FormChanged();
 
-    /// <summary>"How it syncs": Two-way, Mirror, Backup, and what the phone has of Photos, Contacts and Calendars.</summary>
+    /// <summary>The type picker: Backup, Two-way sync, Mirror, and what the phone has of Photos, Contacts and Calendars.</summary>
     public IReadOnlyList<FolderTypeChoice> Types { get; }
 
     /// <summary>Picks the kind and mode. A phone's kinds are Backup folders and name themselves while the name is not the user's.</summary>
@@ -429,19 +432,6 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
         await dialog.LoadAsync();
     }
 
-    public string ModeHint => Kind switch
-    {
-        FolderKind.Photos => $"Snapshots of this {DeviceNoun}'s photos and videos (all of them, or chosen albums), originals as they are; several phones can share the folder.",
-        FolderKind.Contacts => $"Snapshots of this {DeviceNoun}'s contacts (all accounts, or chosen ones), one .vcf file each with its photo; a restore imports them.",
-        FolderKind.Calendars => $"Snapshots of this {DeviceNoun}'s calendars (all, or chosen ones), one .ics file per event; a restore imports them.",
-        _ => Mode switch
-        {
-            SyncMode.Backup => $"Snapshots of this {DeviceNoun}'s folder, kept by the folder's retention; nothing comes back unless you restore.",
-            SyncMode.Mirror => "One side is a copy of the other: choose which.",
-            _ => "Changes on any device are copied to the others; edits on both sides keep both versions.",
-        },
-    };
-
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsUpload), nameof(IsDownload))]
     public partial MirrorDirection Direction { get; set; } = MirrorDirection.Upload;
@@ -452,22 +442,25 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
     /// <summary>Mirror folders need a direction (a new one, or the folder to join).</summary>
     public bool ShowDirection => IsJoining ? SelectedFolder?.Folder.Mode == SyncMode.Mirror : Kind == FolderKind.Files && Mode == SyncMode.Mirror;
 
+    /// <summary>The encryption drop-down: the web form's three choices.</summary>
+    public static IReadOnlyList<EncryptionChoice> EncryptionChoices { get; } =
+    [
+        new(FolderEncryption.None, "None: ordinary files on the storage",
+            "Other apps on the storage (Nextcloud, a file manager) see the folder as it is, and files they add are kept. Backups keep snapshots in .async/."),
+        new(FolderEncryption.Transport, "Encrypted with the server's key",
+            "Names and contents are encrypted on the storage; this server can still show and restore files. You get a recovery key, shown once: keep it safe."),
+        new(FolderEncryption.EndToEnd, "End-to-end: only your devices can read it",
+            "Files are encrypted on your devices with a passphrase you choose next; nobody can read them on the storage without it, not even this server. Keep the passphrase and recovery key safe."),
+    ];
+
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Encrypted), nameof(EndToEnd))]
+    [NotifyPropertyChangedFor(nameof(SelectedEncryption))]
     public partial FolderEncryption Encryption { get; set; } = FolderEncryption.None;
 
-    /// <summary>The form's first box: names and contents encrypted on the storage with a key the server holds (off: ordinary files there).</summary>
-    public bool Encrypted
+    public EncryptionChoice SelectedEncryption
     {
-        get => Encryption != FolderEncryption.None;
-        set => Encryption = value ? FolderEncryption.Transport : FolderEncryption.None;
-    }
-
-    /// <summary>The second box: encrypted on the devices with a passphrase (the first box is hidden then).</summary>
-    public bool EndToEnd
-    {
-        get => Encryption == FolderEncryption.EndToEnd;
-        set => Encryption = value ? FolderEncryption.EndToEnd : FolderEncryption.None;
+        get => EncryptionChoices.First(c => c.Value == Encryption);
+        set { if (value is not null) Encryption = value.Value; }
     }
 
     [ObservableProperty]
@@ -476,6 +469,9 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
 
     /// <summary>Photos: where each photo goes in the folder on the storage (the server checks it).</summary>
     [ObservableProperty] public partial string PathTemplate { get; set; } = PathTemplates.Default;
+
+    /// <summary>Where a new Photos folder puts the files: under Advanced.</summary>
+    public bool ShowPathTemplate => ShowNewForm && ForPhotos;
 
     [ObservableProperty] public partial IntervalChoice SelectedInterval { get; set; }
 
@@ -498,13 +494,13 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
 
     private string FolderLabel => IsJoining ? SelectedFolder?.Name ?? "the folder" : Name.Trim() is { Length: > 0 } n ? n : "the new folder";
 
-    public string LocalTitle => ForPhotos || ForCollections ? $"What {Quote(FolderLabel)} backs up on this {DeviceNoun}" : $"Where {Quote(FolderLabel)} lives on this {DeviceNoun}";
+    public string LocalTitle => ForFiles ? $"Folder on this {DeviceNoun}" : $"What it backs up on this {DeviceNoun}";
 
     private static string Quote(string name) => name.StartsWith("the ", StringComparison.Ordinal) ? name : $"\"{name}\"";
 
     /// <summary>Where it lives here (<see cref="LocalFolderViewModel.ChooseAsync"/>).</summary>
     [RelayCommand]
-    private Task ChooseLocal() => LocalFolderViewModel.ChooseAsync(_shell, LocalTitle, HasLocalPath ? LocalPath : null, path =>
+    private Task ChooseLocal() => LocalFolderViewModel.ChooseAsync(_shell, $"Where {Quote(FolderLabel)} lives on this {DeviceNoun}", HasLocalPath ? LocalPath : null, path =>
     {
         var previous = LocalPath;
         LocalPath = path;
@@ -518,7 +514,6 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
     private bool CanSubmit() => !IsBusy && Loaded && !IsRefused && (HasLocalPath || ForPhotos || ForCollections) && RecoveryKey is null
                                 && (IsJoining ? SelectedFolder is not null : Name.Trim().Length > 0 && RootPath.Trim().Length > 0 && SelectedStorage is not null);
 
-    public string SubmitText => IsJoining ? "Add this " + DeviceNoun : "Create folder";
 
     [RelayCommand(CanExecute = nameof(CanSubmit))]
     private async Task Submit()
