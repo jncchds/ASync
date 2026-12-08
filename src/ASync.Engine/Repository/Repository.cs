@@ -315,7 +315,7 @@ public sealed partial class Repository
     /// folder (open-layout snapshots, which every device's runs share), else the newest. A converted folder keeps its older
     /// snapshots under their devices' sources, so "this device's newest" alone would skip every run since the conversion.
     /// </summary>
-    public static Snapshot? DefaultSnapshot(IReadOnlyList<Snapshot> snapshots, string source) =>
+    public static Snapshot? DefaultSnapshot(IReadOnlyList<Snapshot> snapshots, string? source) =>
         snapshots.LastOrDefault(s => s.Source == source || s.Source == Open.OpenFolder.SnapshotSource) ?? snapshots.LastOrDefault();
 
     public Task SaveSnapshotAsync(Snapshot snapshot, CancellationToken ct = default) =>
