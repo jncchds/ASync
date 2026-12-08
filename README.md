@@ -214,14 +214,16 @@ starting point.
 
 You don't need a computer to start syncing a new folder from your phone. The Android and desktop apps have:
 
-- **New folder…** above the folder cards: a name; *Two-way*, *Mirror* (and which side is the original) or *Backup*;
-  end-to-end encryption; which of your storage to put it on; the directory there (filled in from the name);
-  how often it runs; how long it waits after local changes (two-way and mirror, see *Wait after changes* above); and where it
-  lives on the device, chosen with the folder picker (on a phone with
+- **Add folder… → New folder**, the web UI's form in the same order and words: the type (*Backup*, *Two-way sync*,
+  *Mirror* and which side is the original, and on a phone *Photos & videos*, *Contacts*, *Calendars*); a name; which of
+  your storage to put it on; the directory there (filled in from the name); how often it runs (*Sync every*); the
+  encryption (*None*, *Encrypted with the server's key* or *End-to-end*); and where it lives on the device, chosen with
+  the folder picker (on a phone with
   [All files access](#folders-anywhere-on-the-phone) anywhere on the phone, otherwise with Android's picker). A new
   end-to-end folder asks for its passphrase right away and shows its recovery key once; a standard backup shows its
-  recovery key once.
-- **Add to a folder…**: pick one of your folders this device is not part of yet (it shows its mode, storage and
+  recovery key once. *Advanced* holds how long it waits after local changes (two-way and mirror, see *Wait after
+  changes* above), a preset, what to ignore and where photos go.
+- **Add folder… → Existing folder**: pick one of your folders this device is not part of yet (it shows its mode, storage and
   devices), then where it lives here. An end-to-end folder then asks for its passphrase to unlock it.
 
 The folder follows the same rules as in the web UI (no folder inside another on the same storage, only storage you may
@@ -229,11 +231,11 @@ use) and appears there at once, marked *added from <device>*. Both forms also of
 [presets and what to ignore on this device](#presets-and-what-each-device-ignores). Retention, the folder's excludes for every
 device, the other settings, and deleting it are done in the web UI as usual.
 
-**Stopping a folder on one device** works from either side. In the app, each folder card has *Stop syncing here…*: after
+**Stopping a folder on one device** works from either side. In the app, each folder card's ⋯ menu has *Stop syncing here…*: after
 you confirm, this device leaves the folder. Nothing is deleted: the files stay on the device and on the server, and the
 folder carries on for your other devices. In the web UI, *Folders* → the device's *⋯ → Remove from folder…* does the same. If
 the folder was already deleted or detached on the server, the app just drops it without an error. *Stop syncing here…* works
-even when the device may not add folders. To sync the folder on that device again, use *Add to a folder…*.
+even when the device may not add folders. To sync the folder on that device again, use *Add folder… → Existing folder*.
 
 <p>
   <img src="docs/screenshots/light-17-devices-adds-folders.png" alt="The device's Details dialog with the May add folders switch" width="64%">
@@ -274,7 +276,7 @@ device's system; for a device whose system ASync does not know (the CLI agent, w
   cards or USB drives you pick which one. These need [All files access](#folders-anywhere-on-the-phone).
 
 **Choosing what to ignore** works the same way on every device. *Choose what to ignore…* (in the web UI's device form, and in
-the apps' *New folder* / *Add to a folder*) and *Ignored here…* (on each folder card in the apps) show the folder as a tree.
+the apps' *Add folder*) and *Ignored here…* (on each folder card in the apps) show the folder as a tree.
 Everything ticked syncs. Untick a file or folder to leave it out on that device, together with everything inside it. You can
 also type patterns: `*.tmp` matches that name anywhere, `/Videos/raw` matches from the folder's top, and `**` spans folders.
 Entries that another pattern already leaves out are shown unticked, with the pattern responsible.
@@ -306,7 +308,7 @@ patterns. The *Folders* page shows *Ignores N* next to a device that has pattern
 A **Photos** folder backs up a phone's photo library instead of a directory: every photo and video, or only the albums
 you choose.
 
-1. *Folders → Add folder → Photos & videos* (or *New folder… → Photos & videos* in the phone's app). It is a backup
+1. *Folders → Add folder → Photos & videos* (or *Add folder… → Photos & videos* in the phone's app). It is a backup
    folder like the others: snapshots, how many to keep, standard or end-to-end encryption, a recovery key. On the
    storage the photos are ordinary files, by default in `2026/05/IMG_1234.jpg`; *Advanced → Where photos go* changes
    that (`{yyyy}`, `{MM}`, `{dd}`, `{album}`, `{name}`, …) for photos stored from then on. A name that is taken gets
@@ -369,7 +371,7 @@ with it off, the web UI shows the last album list the phone reported and you can
 
 **Contacts** and **Calendars** folders back up a phone's address book and calendars, chosen the same way as photo albums.
 
-1. *Folders → Add folder → Contacts* or *Calendars* (or *New folder…* in the phone's app). They are backup folders like the
+1. *Folders → Add folder → Contacts* or *Calendars* (or *Add folder…* in the phone's app). They are backup folders like the
    others: snapshots, how many to keep, standard or end-to-end encryption, a recovery key.
 2. Add your phone and choose **what it backs up**: *All contacts* or *Chosen accounts* (your Google account, the phone itself, the
    SIM, an app's account), *All calendars* or *Chosen calendars*, and for calendars *Events since* (the last two years unless you
@@ -647,22 +649,24 @@ same one as `async-cli service install`), so it carries on with the window close
   LaunchAgent on macOS, a logon task on Windows; a stopped one is started by itself). Then enter the server's address
   and either the code from *Devices → Add device* (pasting the `async://pair…` link of its QR code fills in both), or
   choose *Approve in the browser*: the app shows a code and opens the server's approval page.
-- **Folders:** create one with *New folder…*, add the computer to one of yours with *Add to a folder…* (see
+- **Folders:** create one, or add the computer to one of yours, with *Add folder…* (see
   [Adding folders from the apps](#adding-folders-from-the-apps)), or attach folders to the device in the web UI: they
-  appear in the app at once, with their mode, whether
-  they are end-to-end encrypted, the local folder, what they are doing (with files and bytes while syncing), the last
-  result, the next run, and whether the server considers the device overdue or failing for them. *Sync now*, *Pause*,
-  *Open folder* and *Change folder…* (a folder picker) per folder; *Sync all now* and *Pause all* for everything.
+  appear in the app at once, in the web UI's words: the type and encryption (*Two-way sync · 🔒 End-to-end*), one
+  status pill, the local folder, what they are doing (with files and bytes while syncing), the last run, its result
+  and the next run, and whether the server considers the device overdue or failing for them. Each card keeps its main
+  buttons (*Sync now* or *Back up now*, *Open folder*, or what it needs first: *Unlock…*, *Choose folder…*); the rest is
+  in its **⋯** menu: *Pause*/*Resume*, *Change folder…*, *Ignored here…*, *Restore…*, *Conditions…* and *Stop syncing
+  here…*. *Sync all now* and *Pause all* for everything.
 - **End-to-end folders** set up on another device show *Unlock…*: enter the passphrase or the recovery key. It goes to
   the agent only, which keeps the unlocked key so backups run unattended; it is never shown or logged.
 - **Tray:** the icon shows up to date, syncing or a problem (the tooltip says which); its menu has *Sync now*, *Pause
   all*, *Open ASync*, *Open the web UI* and *Quit ASync*. Closing the window keeps the app in the tray; *Quit* ends the
   app, not the agent. On Linux the tray needs a panel that shows StatusNotifier icons (KDE, most panels; GNOME with the
   AppIndicator extension); without one, closing the window ends the app.
-- **Activity log** (☰ at the top): what the agent is doing, newest first and following live, like the server-side log
+- **Activity log** (the log icon at the top): what the agent is doing, newest first and following live, like the server-side log
   pages of its sibling apps: each run's steps with how long they took (*Scanning the local folder…*, *Listing the
   storage (3,000 files) took 41 s*), results, folders skipped and why, and problems, with the error's details on
-  demand. Filter by level (*Everything*, *Info +*, *Warnings +*, *Errors*), by folder, or by text; *Pause* stops
+  demand. Filter by level (one drop-down: *Debug*, *Info*, *Warning*, *Error*, each with the levels above it), by folder, or by text; *Pause* stops
   following; *Older lines* pages back. The agent keeps its last 5,000 lines in memory since it started; the full history
   is in its log file or the system's log (see [As a background service](#as-a-background-service-linux-windows-macos)).
   The Android and iOS apps have the same page (their agent runs in the app, so it holds the lines since the app started).
@@ -675,18 +679,18 @@ same one as `async-cli service install`), so it carries on with the window close
 
 - **Notifications** when a folder starts failing, when it works again, and when a sync kept both versions of a file
   (a conflict). They can be turned off in *Settings*.
-- **Settings:** start at login (into the tray), light/dark/system theme, the web UI, the app's and the agent's
-  versions, and *Sign out of this device* (it stops syncing and forgets the identity here; your files stay; remove the
-  device in the web UI too).
+- **Settings:** start at login (into the tray), notifications, updates, light/dark/system theme, the app's and the
+  agent's versions, and *Sign out of this device* (it asks first, then stops syncing and forgets the identity here;
+  your files stay; remove the device in the web UI too). The web UI opens from the top bar and the tray.
 
-- **Updates:** the app looks for a new version after it starts and once a day (*Settings → Updates*: turn it off, or
+- **Updates:** the app looks for a new version after it starts and once a day (*Settings → This app*: turn it off, or
   *Check now*). A new version shows at the top of the window and in the tray menu; nothing is installed until you press
   *Install and restart*. The app then downloads it, waits for a running sync to finish (or not, if you say so), stops
   the agent, installs the update and starts again, and the agent restarts on the new version too.
 
 <p>
   <img src="docs/screenshots/desktop-update-available-light.png" alt="A new version is available: Install and restart, or Later" width="46%">
-  <img src="docs/screenshots/desktop-update-settings-dark.png" alt="Settings: the Updates card, dark" width="40%">
+  <img src="docs/screenshots/desktop-update-settings-dark.png" alt="Settings: updates under This app, dark" width="40%">
 </p>
 
 It uses the same config directory as `async-cli` (`~/.config/async`, `ASYNC_CONFIG_DIR` or `--config`), so an agent set
@@ -756,7 +760,7 @@ no web UI buttons there.
   phone shows a short code to enter in the web UI there (*Devices → Approve*). The phone's key is made in
   the Android Keystore (in its secure hardware where it has some) and never leaves it; what the app stores about the
   device is encrypted with another Keystore key.
-- **Folders:** create one on the phone with *New folder…*, or add the phone to one of yours with *Add to a folder…* (see
+- **Folders:** create one on the phone, or add the phone to one of yours, with *Add folder…* (see
   [Adding folders from the apps](#adding-folders-from-the-apps)). Or attach a folder to the phone in the web UI on your
   computer (any local path will do: the phone asks), then *Choose folder…* on the phone picks where it lives: anywhere on the phone with *All files access* (see
   [Folders anywhere on the phone](#folders-anywhere-on-the-phone)), or with Android's own folder picker (internal
@@ -920,12 +924,12 @@ To build it: `dotnet workload install android`, an Android SDK (`ANDROID_HOME`) 
 - **Folders:** the app's own folder, *On My iPhone › ASync* in the Files app (put files there from any app), or any folder you
   pick with *Choose folder…* (the system's picker: On My iPhone, iCloud Drive, other apps' storage); ASync keeps the
   permission to it across restarts. If a picked folder is deleted, moved off the device or ASync is reinstalled, the folder
-  says *Choose the folder again* and nothing is synced or deleted. *New folder…* and *Add to a folder…* work as on Android,
+  says *Choose the folder again* and nothing is synced or deleted. *Add folder…* works as on Android,
   and so do Two-way, Mirror and Backup folders, *Sync now*, pause, end-to-end setup and unlocking. From the web UI on a
   computer, *Browse…* lists the app's own folder (picked folders are chosen on the iPhone).
-- **Photos and videos** (*New folder… → Photos & videos*): see [Backing up photos and videos](#backing-up-photos-and-videos), with
+- **Photos and videos** (*Add folder… → Photos & videos*): see [Backing up photos and videos](#backing-up-photos-and-videos), with
   Live Photos, edits, RAW and iCloud originals.
-- **Contacts and calendars** (*New folder… → Contacts / Calendars*): see [Backing up contacts and calendars](#backing-up-contacts-and-calendars),
+- **Contacts and calendars** (*Add folder… → Contacts / Calendars*): see [Backing up contacts and calendars](#backing-up-contacts-and-calendars),
   with what iOS keeps from apps (notes, writing guests).
 - **In the Files app:** your folders and backups as the location **ASync — <your server>**, files fetched when opened (iOS 16
   and later, a signed build): see [ASync in the iOS Files app](#async-in-the-ios-files-app).

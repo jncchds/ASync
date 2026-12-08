@@ -58,6 +58,15 @@
   the app group. Fixed: on Android the New folder form gives a document tree's permission back also when a folder from
   the in-app picker replaces it. Fixed: the desktop app follows the agent live again (enrolling, folders attached
   in the web UI, sync progress); the agent sent its events only to in-process listeners, not over the control channel.
+- feat: **the apps look and speak like the web UI.** Folder cards use the web's words and pills (*Two-way sync ·
+  🔒 End-to-end*, *Paused*, *⚠ Verify failed*…), keep their main buttons and put the rest (*Pause*, *Change folder…*,
+  *Ignored here…*, *Restore…*, *Conditions…*, *Stop syncing here…*) in a **⋯** menu. Questions such as *Stop syncing
+  here* and *Sign out* open as dialogs in one style. One *Add folder…* button opens a form in the web form's order and
+  words, with an encryption drop-down and *Advanced*. Settings is shorter: updates sit under *This app* on desktops, and
+  the web UI opens from the top bar and the tray. The log's level filter is one drop-down (*Debug*, *Info*, *Warning*,
+  *Error*). Icons come from one set and are the same size.
+- fix: a folder whose local folder became unreadable (for example its permissions removed) now fails and notifies,
+  instead of syncing as up to date when nothing inside it had changed.
 
 ## v0.1.9 — 2026-12-07
 

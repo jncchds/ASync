@@ -10,33 +10,6 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://ASync.App/Theme/Tokens.axaml" />
       </ResourceDictionary.MergedDictionaries>
-      <!-- Fluent's own keys, so stock controls use the ASync palette (inputs, check boxes, toggles, radio buttons). -->
-      <ResourceDictionary.ThemeDictionaries>
-        <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="TextControlBackground" Color="#fdf9fd" />
-          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#fdf9fd" />
-          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#fdf9fd" />
-          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#e9d8ed" />
-          <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#d8bfde" />
-          <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#a21caf" />
-          <SolidColorBrush x:Key="TextControlForeground" Color="#2a1530" />
-          <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#2a1530" />
-          <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#2a1530" />
-          <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#9a869f" />
-        </ResourceDictionary>
-        <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="TextControlBackground" Color="#160e1b" />
-          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#160e1b" />
-          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#160e1b" />
-          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#392841" />
-          <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#55405f" />
-          <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#c026d3" />
-          <SolidColorBrush x:Key="TextControlForeground" Color="#f2e8f4" />
-          <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#f2e8f4" />
-          <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#f2e8f4" />
-          <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#8a7691" />
-        </ResourceDictionary>
-      </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
   </Application.Resources>
 
@@ -59,6 +32,7 @@
     <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
     <DataTemplate DataType="vm:LogViewModel"><views:LogView /></DataTemplate>
     <DataTemplate DataType="vm:UnlockViewModel"><views:UnlockView /></DataTemplate>
+    <DataTemplate DataType="vm:PanelDialog"><views:PanelDialogView /></DataTemplate>
     <DataTemplate DataType="vm:LocalFolderViewModel"><views:LocalFolderView /></DataTemplate>
     <DataTemplate DataType="vm:IgnoreViewModel"><views:IgnoreView /></DataTemplate>
     <DataTemplate DataType="vm:AddFolderViewModel"><views:AddFolderView /></DataTemplate>

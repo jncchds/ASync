@@ -95,11 +95,41 @@ public class ViewTests
         Assert.Contains("Docs", texts);
         Assert.Contains("Up to date", texts);
         Assert.Contains("No local folder", texts);
-        Assert.Contains("🔒 End-to-end", texts);
+        Assert.Contains("Two-way sync · 🔒 End-to-end", texts);
         var buttons = All<Button>(window).Where(b => b.IsEffectivelyVisible).Select(b => b.Content as string).ToList();
         Assert.Contains("Choose folder…", buttons); // Photos has no path
         Assert.Contains("Unlock…", buttons);        // Vault is locked
         Assert.Equal(2, buttons.Count(b => b == "Open folder"));
+    }
+
+    [AvaloniaFact]
+    public async Task TheMoreMenu_ShowsTheRestOfTheActions_AndItsEntriesRunThem()
+    {
+        var (window, f) = await ShowAsync(Statuses.Connected(
+            Statuses.Folder() with { LastResult = new FolderRunDto(1, "Docs", true, "1 up", false, DateTimeOffset.UtcNow) }));
+        await using var _ = f;
+        await Pump(() => All<Button>(window).Any(b => b.Name == "More" && b.IsEffectivelyVisible));
+        // The main actions stay on the card; Pause, Change folder… and the rest are in ⋯.
+        var buttons = All<Button>(window).Where(b => b.IsEffectivelyVisible).Select(b => b.Content as string).ToList();
+        Assert.Contains("Sync now", buttons);
+        Assert.Contains("Open folder", buttons);
+        Assert.DoesNotContain("Pause", buttons);
+        Assert.DoesNotContain("Change folder…", buttons);
+
+        var more = Named<Button>(window, "More");
+        more.Flyout!.ShowAt(more);
+        // The flyout's popup is its own top level: reach its presenter through the (protected) Popup.
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var popup = typeof(Avalonia.Controls.Primitives.PopupFlyoutBase).GetProperties(any)
+            .First(p => p.PropertyType == typeof(Avalonia.Controls.Primitives.Popup)).GetValue(more.Flyout) as Avalonia.Controls.Primitives.Popup;
+        Assert.NotNull(popup);
+        IEnumerable<MenuItem> Items() => popup.Child?.GetVisualDescendants().OfType<MenuItem>() ?? [];
+        await Pump(() => Items().Any());
+        var items = Items().ToList();
+        Assert.Equal(["Pause", "Change folder…", "Ignored here…", "Conditions…", "Stop syncing here…"], items.Select(i => i.Header as string));
+        items[0].Command!.Execute(null);
+        await Pump(() => f.Agent.Calls.Contains("pause 1"));
+        more.Flyout.Hide();
     }
 
     [AvaloniaFact]
@@ -144,13 +174,20 @@ public class ViewTests
     {
         var (window, f) = await ShowAsync(Statuses.Connected());
         await using var _ = f;
-        static string Bg(Window w) => w.TryFindResource("Bg", w.ActualThemeVariant, out var b) && b is Avalonia.Media.ISolidColorBrush brush ? brush.Color.ToString() : "none";
+        static string Brush(Window w, string key) => w.TryFindResource(key, w.ActualThemeVariant, out var b) && b is Avalonia.Media.ISolidColorBrush brush ? brush.Color.ToString() : "none";
+        static string Bg(Window w) => Brush(w, "Bg");
 
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         Assert.Equal("#ff130c17", Bg(window));
+        // Fluent's keys follow the tokens in each theme.
+        Assert.Equal("#ff160e1b", Brush(window, "TextControlBackground"));
+        Assert.Equal("#ffc026d3", Brush(window, "TextControlBorderBrushFocused"));
+        Assert.True(window.TryFindResource("Shadow", window.ActualThemeVariant, out var shadow) && shadow is Avalonia.Media.BoxShadows);
         using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
         Application.Current.RequestedThemeVariant = ThemeVariant.Light;
         Assert.Equal("#fffaf5fb", Bg(window));
+        Assert.Equal("#fffdf9fd", Brush(window, "TextControlBackground"));
+        Assert.Equal("#ffa21caf", Brush(window, "TextControlBorderBrushFocused"));
         Application.Current.RequestedThemeVariant = ThemeVariant.Default;
     }
 

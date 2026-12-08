@@ -267,7 +267,10 @@ public sealed partial class IgnoreNode : ObservableObject
     internal bool Loaded { get; set; }
     internal string? LoadError { get; set; }
 
-    public string Icon => IsPlaceholder ? "" : IsLink ? "↪" : IsDirectory ? "📁" : "📄";
+    /// <summary>Which icon the row shows (none for a placeholder).</summary>
+    public bool ShowsLinkIcon => !IsPlaceholder && IsLink;
+    public bool ShowsFolderIcon => !IsPlaceholder && !IsLink && IsDirectory;
+    public bool ShowsFileIcon => !IsPlaceholder && !IsLink && !IsDirectory;
 
     public ObservableCollection<IgnoreNode> Children { get; } = [];
 

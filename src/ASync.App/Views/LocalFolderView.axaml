@@ -24,13 +24,13 @@
   </UserControl.Styles>
   <Panel>
     <!-- Without All files access: one short screen on why, the system page, or the system picker instead. -->
-    <Border Classes="card" Name="Explanation" IsVisible="{Binding IsExplaining}" VerticalAlignment="Center" BoxShadow="0 8 32 0 #40000000">
+    <Border Classes="dialog" Name="Explanation" IsVisible="{Binding IsExplaining}" VerticalAlignment="Center">
       <StackPanel Spacing="12">
-        <TextBlock Classes="h2" Text="Allow all files access?" TextWrapping="Wrap" />
-        <TextBlock Text="{x:Static vm:LocalFolderViewModel.Explanation}" TextWrapping="Wrap" />
-        <TextBlock Classes="muted small" Text="{x:Static vm:LocalFolderViewModel.FallbackNote}" TextWrapping="Wrap" />
+        <TextBlock Classes="h2" Text="Allow all files access?" />
+        <TextBlock Text="{x:Static vm:LocalFolderViewModel.Explanation}" />
+        <TextBlock Classes="muted small" Text="{x:Static vm:LocalFolderViewModel.FallbackNote}" />
         <Border Classes="notice" IsVisible="{Binding StillOff}">
-          <TextBlock Classes="small" Name="StillOff" TextWrapping="Wrap"
+          <TextBlock Classes="small" Name="StillOff"
                      Text="All files access is still off. Turn on &quot;Allow access to manage all files&quot; for ASync, or use the system picker." />
         </Border>
         <StackPanel Spacing="8">
@@ -44,9 +44,9 @@
     </Border>
 
     <!-- With it: the folders on the phone's volumes. -->
-    <Border Classes="card" Name="Picker" IsVisible="{Binding IsPicking}" BoxShadow="0 8 32 0 #40000000" Padding="14">
+    <Border Classes="dialog" Name="Picker" IsVisible="{Binding IsPicking}" Padding="14">
       <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
-        <TextBlock Grid.Row="0" Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" Margin="0,0,0,10" />
+        <TextBlock Grid.Row="0" Classes="h2" Text="{Binding Title}" Margin="0,0,0,10" />
 
         <ItemsControl Grid.Row="1" ItemsSource="{Binding Volumes}" Margin="0,0,0,8">
           <ItemsControl.ItemsPanel>
@@ -63,8 +63,8 @@
         <Grid Grid.Row="2" ColumnDefinitions="Auto,*" Margin="0,0,0,6">
           <Button Classes="small secondary" Name="Up" Content="↑ Up" Command="{Binding UpCommand}" Margin="0,0,8,0" />
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
-            <TextBlock Name="Breadcrumb" Text="{Binding Breadcrumb}" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Classes="muted small mono" Name="CurrentPath" Text="{Binding CurrentPath}" TextWrapping="Wrap" />
+            <TextBlock Name="Breadcrumb" Text="{Binding Breadcrumb}" FontWeight="SemiBold" />
+            <TextBlock Classes="muted small mono" Name="CurrentPath" Text="{Binding CurrentPath}" />
           </StackPanel>
         </Grid>
 
@@ -78,7 +78,7 @@
                             Background="Transparent" CornerRadius="0"
                             Command="{Binding $parent[ItemsControl].((vm:LocalFolderViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}">
                       <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="📁" />
+                        <PathIcon Data="{StaticResource FolderGlyph}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                     </Button>
@@ -95,11 +95,11 @@
           <Button Grid.Column="1" Classes="small secondary" Content="Create" Command="{Binding CreateFolderCommand}" Margin="6,0,0,0" />
         </Grid>
 
-        <Border Grid.Row="5" Classes="notice danger" IsVisible="{Binding HasError}" Margin="0,8,0,0">
-          <TextBlock Name="PickerError" Text="{Binding Error}" TextWrapping="Wrap" />
+        <Border Grid.Row="5" Classes="notice error" IsVisible="{Binding HasError}" Margin="0,8,0,0">
+          <TextBlock Name="PickerError" Text="{Binding Error}" />
         </Border>
 
-        <TextBlock Grid.Row="6" Classes="muted small" Text="{Binding UnreachableNote}" TextWrapping="Wrap" Margin="0,8,0,0" />
+        <TextBlock Grid.Row="6" Classes="muted small" Text="{Binding UnreachableNote}" Margin="0,8,0,0" />
 
         <WrapPanel Grid.Row="7" ItemSpacing="8" LineSpacing="8" Margin="0,10,0,0">
           <Button Name="UseThisFolder" Content="Use this folder" Command="{Binding UseThisFolderCommand}" />

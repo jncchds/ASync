@@ -493,11 +493,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         return page.ReloadCommand.ExecuteAsync(null);
     }
 
+    /// <summary>Add folder: a new one, or one of the account's (the form's two tabs).</summary>
     [RelayCommand]
-    private Task NewFolder() => OpenAddFolderAsync(join: false);
-
-    [RelayCommand]
-    private Task JoinFolder() => OpenAddFolderAsync(join: true);
+    private Task AddFolder() => OpenAddFolderAsync(join: false);
 
     /// <summary>
     /// The system's back gesture (Android's back button, Escape): closes the top overlay (a dialog is cancelled, its

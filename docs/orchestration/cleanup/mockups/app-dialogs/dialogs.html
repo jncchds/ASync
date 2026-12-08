@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: app dialogs</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../app-shared/app.css">
+</head>
+<body>
+<div class="mock-note">One dialog style (Border.dialog: card, Shadow token, over the backdrop), title as h2, buttons at the bottom right: Cancel,
+  then the primary. The confirmations and editors that open inside a folder card today (Stop syncing here, Conditions, Restore) and
+  Sign out become dialogs like these.</div>
+<div class="app stage" style="min-height:430px">
+  <div class="content"><div class="card" style="height:300px"></div></div>
+  <div class="backdrop" style="top:43px">
+    <div class="dialog">
+      <span class="h2">Unlock Vault</span>
+      <div class="muted">Vault is end-to-end encrypted. Unlock it on this computer with its passphrase or recovery key.</div>
+      <div class="radios"><label><input type="radio" name="s" checked> Passphrase</label><label><input type="radio" name="s"> Recovery key</label></div>
+      <div class="field"><span class="label">Passphrase</span><input value="••••••••••••"></div>
+      <div class="notice error">Wrong passphrase.</div>
+      <div class="footer"><button class="secondary">Cancel</button><button>Unlock</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="app stage" style="min-height:330px">
+  <div class="content"><div class="card" style="height:220px"></div></div>
+  <div class="backdrop" style="top:43px">
+    <div class="dialog">
+      <span class="h2">Stop syncing Documents here?</span>
+      <div>This computer leaves the folder. Its files stay in /home/alice/Documents; the folder and its other devices are not changed.</div>
+      <div class="footer"><button class="secondary">Cancel</button><button class="danger">Stop syncing</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="app stage" style="min-height:380px">
+  <div class="content"><div class="card" style="height:260px"></div></div>
+  <div class="backdrop" style="top:43px">
+    <div class="dialog">
+      <span class="h2">Conditions for Photos</span>
+      <span class="h3">Run by itself only</span>
+      <label class="check"><input type="checkbox" checked> On Wi-Fi (not on mobile data or a metered hotspot)</label>
+      <label class="check"><input type="checkbox" checked> While charging</label>
+      <label class="check"><input type="checkbox"> When the battery is not low</label>
+      <div class="muted small">Scheduled runs, changes and wake-ups wait for these. Back up now runs at once.</div>
+      <div class="footer"><button class="secondary">Cancel</button><button>Save</button></div>
+    </div>
+  </div>
+</div>
+<script src="../app-shared/shell.js"></script>
+</body>
+</html>

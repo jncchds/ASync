@@ -23,7 +23,20 @@
             <RadioButton GroupName="theme" Name="ThemeSystem" Content="Same as the system" IsChecked="{Binding IsSystemTheme}" />
           </WrapPanel>
         </StackPanel>
-        <Border Classes="notice danger" IsVisible="{Binding HasError}">
+        <!-- New versions: desktop builds only (phones update through their store or APK). -->
+        <StackPanel Spacing="6" IsVisible="{Binding Updates.IsSupported}">
+          <CheckBox Name="CheckForUpdates" Content="Check for new versions automatically" IsChecked="{Binding CheckForUpdates}" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Name="UpdateStatus" Classes="muted small" Text="{Binding Updates.StatusText}" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Classes="small secondary" Name="CheckUpdatesNow" Content="Check now" Command="{Binding Updates.CheckNowCommand}"
+                      IsEnabled="{Binding Updates.CanCheck}" />
+              <Button Classes="small" Name="InstallUpdateFromSettings" Content="Install and restart" Command="{Binding Updates.InstallCommand}"
+                      IsVisible="{Binding Updates.CanInstall}" />
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+        <Border Classes="notice error" IsVisible="{Binding HasError}">
           <TextBlock Text="{Binding Error}" />
         </Border>
       </StackPanel>
@@ -34,25 +47,13 @@
         <TextBlock Classes="h2" Text="This device" />
         <TextBlock Text="{Binding DeviceText}" IsVisible="{Binding CanSignOut}" />
         <TextBlock Classes="muted" Text="Not enrolled." IsVisible="{Binding !CanSignOut}" />
-        <WrapPanel ItemSpacing="8" LineSpacing="8">
-          <Button Classes="secondary" Content="Open the web UI" Command="{Binding OpenWebUiCommand}" IsVisible="{Binding OffersWebUi}" />
-          <Button Classes="danger" Name="SignOut" Content="Sign out of this device…" Command="{Binding SignOutCommand}"
-                  IsVisible="{Binding CanSignOut}" IsEnabled="{Binding !ConfirmingSignOut}" />
-        </WrapPanel>
         <StackPanel Spacing="4" Name="BrowsingPanel" IsVisible="{Binding SupportsBrowsing}">
           <CheckBox Name="AllowBrowsing" Content="Allow browsing folders from the web" IsChecked="{Binding AllowBrowsing}"
                     IsEnabled="{Binding !BrowsingLocked}" />
-          <TextBlock Classes="muted small" Name="BrowsingNote" Text="{Binding BrowsingNote}" TextWrapping="Wrap" />
+          <TextBlock Classes="muted small" Name="BrowsingNote" Text="{Binding BrowsingNote}" />
         </StackPanel>
-        <Border Classes="notice danger" IsVisible="{Binding ConfirmingSignOut}">
-          <StackPanel Spacing="8">
-            <TextBlock Text="{Binding SignOutText}" TextWrapping="Wrap" />
-            <WrapPanel ItemSpacing="8" LineSpacing="8">
-              <Button Classes="danger" Name="ConfirmSignOut" Content="Sign out" Command="{Binding ConfirmSignOutCommand}" />
-              <Button Classes="secondary" Content="Keep it" Command="{Binding CancelSignOutCommand}" />
-            </WrapPanel>
-          </StackPanel>
-        </Border>
+        <Button Classes="danger" Name="SignOut" Content="Sign out of this device…" Command="{Binding SignOutCommand}"
+                IsVisible="{Binding CanSignOut}" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
 
@@ -64,11 +65,11 @@
           <Border Classes="pill success" IsVisible="{Binding Storage.HasAllFilesAccess, FallbackValue=False}"><TextBlock Text="Allowed" /></Border>
           <Border Classes="pill warning" IsVisible="{Binding !Storage.HasAllFilesAccess, FallbackValue=False}"><TextBlock Text="Not allowed" /></Border>
         </WrapPanel>
-        <TextBlock Name="StorageText" Text="{Binding Storage.StatusText, FallbackValue=''}" TextWrapping="Wrap" />
+        <TextBlock Name="StorageText" Text="{Binding Storage.StatusText, FallbackValue=''}" />
         <Button Name="ChangeAllFilesAccess" Content="{Binding Storage.ChangeText, FallbackValue=''}" Command="{Binding Storage.ChangeCommand, FallbackValue={x:Null}}"
                 HorizontalAlignment="Left" />
-        <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{Binding Storage.UnreachableNote, FallbackValue=''}" />
-        <TextBlock Classes="muted small" TextWrapping="Wrap"
+        <TextBlock Classes="muted small" Text="{Binding Storage.UnreachableNote, FallbackValue=''}" />
+        <TextBlock Classes="muted small"
                    Text="Turned off later, folders at real paths stop with a message (nothing is deleted anywhere) until it is on again or they are chosen with the system picker." />
       </StackPanel>
     </Border>
@@ -78,19 +79,19 @@
         <TextBlock Classes="h2" Text="Background sync" />
         <StackPanel Spacing="6">
           <TextBlock Classes="label" Text="{Binding Background.Texts.AllowanceLabel, FallbackValue=''}" />
-          <TextBlock Name="BatteryText" Text="{Binding Background.BatteryText, FallbackValue=''}" TextWrapping="Wrap" />
+          <TextBlock Name="BatteryText" Text="{Binding Background.BatteryText, FallbackValue=''}" />
           <WrapPanel ItemSpacing="8" LineSpacing="8">
             <Button Name="AllowBattery" Content="{Binding Background.Texts.AllowLabel, FallbackValue=''}" Command="{Binding Background.AllowBatteryCommand, FallbackValue={x:Null}}"
                     IsVisible="{Binding !Background.BatteryUnrestricted, FallbackValue=False}" />
             <Button Classes="secondary" Name="BatterySettings" Content="{Binding Background.Texts.SettingsLabel, FallbackValue=''}" Command="{Binding Background.OpenBatterySettingsCommand, FallbackValue={x:Null}}" />
           </WrapPanel>
-          <TextBlock Classes="muted small" Name="VendorHint" Text="{Binding Background.VendorHint, FallbackValue=''}" TextWrapping="Wrap"
+          <TextBlock Classes="muted small" Name="VendorHint" Text="{Binding Background.VendorHint, FallbackValue=''}"
                      IsVisible="{Binding Background.HasVendorHint, FallbackValue=False}" />
         </StackPanel>
         <StackPanel Spacing="6">
           <TextBlock Classes="label" Text="{Binding Background.Texts.PushLabel, FallbackValue=''}" />
-          <TextBlock Classes="muted small" Name="PushExplanation" Text="{Binding Background.Texts.PushExplanation, FallbackValue=''}" TextWrapping="Wrap" />
-          <TextBlock Name="PushText" Text="{Binding Background.PushText, FallbackValue=''}" TextWrapping="Wrap"
+          <TextBlock Classes="muted small" Name="PushExplanation" Text="{Binding Background.Texts.PushExplanation, FallbackValue=''}" />
+          <TextBlock Name="PushText" Text="{Binding Background.PushText, FallbackValue=''}"
                      Classes.error="{Binding Background.PushProblem, FallbackValue=False}" />
           <WrapPanel ItemSpacing="8" LineSpacing="8" IsVisible="{Binding Background.HasDistributors, FallbackValue=False}">
             <ComboBox Name="Distributor" ItemsSource="{Binding Background.Distributors, FallbackValue={x:Null}}"
@@ -108,23 +109,8 @@
           <TextBlock Classes="label" Text="Remind me when nothing synced for" />
           <ComboBox Name="ReminderDays" ItemsSource="{Binding Background.ReminderOptions, FallbackValue={x:Null}}"
                     SelectedIndex="{Binding Background.ReminderIndex, FallbackValue=0}" MinWidth="160" />
-          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{Binding Background.Texts.ReminderNote, FallbackValue=''}" />
+          <TextBlock Classes="muted small" Text="{Binding Background.Texts.ReminderNote, FallbackValue=''}" />
         </StackPanel>
-      </StackPanel>
-    </Border>
-
-    <Border Classes="card">
-      <StackPanel Spacing="10">
-        <TextBlock Classes="h2" Text="Updates" />
-        <CheckBox Name="CheckForUpdates" Content="Check for new versions automatically" IsChecked="{Binding CheckForUpdates}"
-                  IsVisible="{Binding Updates.IsSupported}" />
-        <TextBlock Name="UpdateStatus" Classes="muted" Text="{Binding Updates.StatusText}" TextWrapping="Wrap" />
-        <WrapPanel ItemSpacing="8" LineSpacing="8" IsVisible="{Binding Updates.IsSupported}">
-          <Button Classes="secondary" Name="CheckUpdatesNow" Content="Check now" Command="{Binding Updates.CheckNowCommand}"
-                  IsEnabled="{Binding Updates.CanCheck}" />
-          <Button Name="InstallUpdateFromSettings" Content="Install and restart" Command="{Binding Updates.InstallCommand}"
-                  IsVisible="{Binding Updates.CanInstall}" />
-        </WrapPanel>
       </StackPanel>
     </Border>
 
@@ -133,11 +119,9 @@
         <TextBlock Classes="h2" Text="About" />
         <TextBlock Name="AppVersion" Text="{Binding AppText}" />
         <TextBlock Classes="muted" Text="{Binding AgentText}" />
-        <TextBlock Classes="muted small" Name="FilesLocationNote" Text="{Binding FilesLocationNote}" TextWrapping="Wrap"
+        <TextBlock Classes="muted small" Name="FilesLocationNote" Text="{Binding FilesLocationNote}"
                    IsVisible="{Binding HasFilesLocationNote}" />
-        <TextBlock Classes="muted small" Text="Self-hosted sync and backup. MIT licence." />
-        <TextBlock Classes="muted small" TextWrapping="Wrap"
-                   Text="ASync by CHDS: created and maintained by CHDS, built together with Claude by Anthropic." />
+        <TextBlock Classes="muted small" Text="ASync by CHDS: created and maintained by CHDS, built together with Claude by Anthropic. MIT licence." />
         <Button Classes="link" Name="RepositoryLink" Content="Source code, releases and issues on GitHub"
                 Command="{Binding OpenRepositoryCommand}" HorizontalAlignment="Left" Cursor="Hand" />
       </StackPanel>

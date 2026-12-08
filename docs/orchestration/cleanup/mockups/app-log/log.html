@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: app log</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../app-shared/app.css">
+</head>
+<body>
+<div class="mock-note">Log: the four level toggles become one drop-down (Debug / Info / Warning / Error: that level and above), beside the source
+  and the search.</div>
+<div class="app">
+  <div class="content">
+    <div class="head"><span class="h1">Activity log</span><button class="secondary">Pause</button><button class="secondary">Done</button></div>
+    <div class="muted small">What the agent is doing, newest first. Live while this page is open.</div>
+    <div class="row" style="gap:8px">
+      <select style="width:130px" title="Level"><option>Info</option><option>Debug</option><option>Warning</option><option>Error</option></select>
+      <select style="width:200px"><option>All sources</option></select>
+      <input placeholder="Find in messages…" style="width:240px">
+    </div>
+    <div class="card loglist">
+      <div class="logline"><span class="muted small">14:02:11</span><span class="pill accent">Info</span><span class="pill source">Sync</span>
+        <span class="msg">Documents: 2 up, 0 down, 0 deleted</span></div>
+      <div class="logline"><span class="muted small">14:01:58</span><span class="pill warning">Warning</span><span class="pill source">Watcher</span>
+        <span class="msg">Music: too many changes at once; reading the whole folder</span></div>
+      <div class="logline"><span class="muted small">13:58:40</span><span class="pill danger">Error</span><span class="pill source">Sync</span>
+        <span class="msg error-text">Music: Cannot read /mnt/music: permission denied<br><a href="#" class="small">Show details</a></span></div>
+      <div class="logline"><span class="muted small">13:55:02</span><span class="pill accent">Info</span><span class="pill source">Backup</span>
+        <span class="msg">Laptop backup: snapshot 4f2a91c0 (2,880 files, 2.9 GB)</span></div>
+      <div class="logline"><span class="muted small">13:40:17</span><span class="pill accent">Info</span><span class="pill source">Connection</span>
+        <span class="msg">Connected to https://async.example.net (live updates on)</span></div>
+    </div>
+  </div>
+</div>
+<script src="../app-shared/shell.js"></script>
+</body>
+</html>

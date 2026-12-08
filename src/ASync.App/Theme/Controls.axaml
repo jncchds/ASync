@@ -16,7 +16,8 @@
   </Style>
 
   <!-- ── Text ── -->
-  <Style Selector="TextBlock">
+  <!-- Text wraps unless a view says NoWrap; views don't repeat it. -->
+  <Style Selector=":is(TextBlock)">
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
   <Style Selector="TextBlock.h1">
@@ -25,6 +26,10 @@
   </Style>
   <Style Selector="TextBlock.h2">
     <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.h3">
+    <Setter Property="FontSize" Value="13.5" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="TextBlock.muted">
@@ -54,14 +59,19 @@
     <Setter Property="Foreground" Value="{DynamicResource Accent}" />
   </Style>
 
-  <!-- ── Cards, notices ── -->
-  <Style Selector="Border.card">
+  <!-- ── Cards, dialogs, notices, banners ── -->
+  <Style Selector="Border.card, Border.dialog">
     <Setter Property="Background" Value="{DynamicResource Surface}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="10" />
     <Setter Property="Padding" Value="16" />
   </Style>
+  <!-- A dialog over the backdrop (the shell's dialog host): a card with the Shadow token. -->
+  <Style Selector="Border.dialog">
+    <Setter Property="BoxShadow" Value="{DynamicResource Shadow}" />
+  </Style>
+  <!-- Notices inside a page: warning by default, .info, .error. -->
   <Style Selector="Border.notice">
     <Setter Property="Background" Value="{DynamicResource WarningFaint}" />
     <Setter Property="BorderBrush" Value="{DynamicResource WarningLine}" />
@@ -69,13 +79,20 @@
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="12,10" />
   </Style>
-  <Style Selector="Border.notice.danger">
+  <Style Selector="Border.notice.error, Border.banner.error">
     <Setter Property="Background" Value="{DynamicResource DangerFaint}" />
     <Setter Property="BorderBrush" Value="{DynamicResource DangerLine}" />
   </Style>
   <Style Selector="Border.notice.info">
     <Setter Property="Background" Value="{DynamicResource AccentFaint}" />
     <Setter Property="BorderBrush" Value="{DynamicResource AccentSoft}" />
+  </Style>
+  <!-- A full-width strip under the top bar (the last action's message, a new version): info, or .error. -->
+  <Style Selector="Border.banner">
+    <Setter Property="Background" Value="{DynamicResource AccentFaint}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentSoft}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="Padding" Value="14,8" />
   </Style>
 
   <!-- ── Pills ── -->
@@ -114,6 +131,19 @@
   </Style>
   <Style Selector="Border.pill.danger > TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Danger}" />
+  </Style>
+
+  <!-- A form's or dialog's buttons, at the bottom right: Cancel, then the primary (as the web UI's dialogs). -->
+  <Style Selector="StackPanel.footer">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Spacing" Value="8" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+  </Style>
+
+  <!-- The icons (Tokens.axaml's glyphs): one size. -->
+  <Style Selector="PathIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
   </Style>
 
   <!-- ── Buttons: primary by default, .secondary, .danger, .small, .link ── -->
@@ -224,5 +254,50 @@
   <!-- A choice between two ways (code / approve in the browser), like the web UI's type picker. -->
   <Style Selector="RadioButton.choice">
     <Setter Property="Padding" Value="8,4" />
+  </Style>
+
+  <!-- The web form's type picker (a card per type) and tabs (underlined), as radio buttons without the circle. -->
+  <Style Selector="RadioButton.type, RadioButton.tab">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Foreground="{TemplateBinding Foreground}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.type">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="RadioButton.type:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHover}" />
+  </Style>
+  <Style Selector="RadioButton.type:checked">
+    <Setter Property="Background" Value="{DynamicResource AccentFaint}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="RadioButton.tab">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="RadioButton.tab:checked">
+    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+  </Style>
+  <Style Selector="StackPanel.tabs">
+    <Setter Property="Orientation" Value="Horizontal" />
   </Style>
 </Styles>

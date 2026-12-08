@@ -53,7 +53,7 @@ public class LogTests
         await ShellFixture.Until(() => log.Lines.Count == 1, "the followed line");
 
         log.TogglePauseCommand.Execute(null);
-        Assert.Equal("▶ Follow live", log.PauseText);
+        Assert.Equal("Follow live", log.PauseText);
         f.Agent.Log.Write(LogSeverity.Information, "Docs", "Comparing the two sides…");
         await Task.Delay(LogViewModel.FollowEvery * 2.5, TestContext.Current.CancellationToken);
         Assert.Single(log.Lines);
@@ -75,11 +75,15 @@ public class LogTests
         await using var _ = f;
         Assert.Equal(3, log.Lines.Count);
 
-        await log.SetLevelCommand.ExecuteAsync(LogFilterLevel.Warnings);
+        Assert.Equal(["Debug", "Info", "Warning", "Error"], LogViewModel.Levels.Select(l => l.Label));
+        Assert.Equal("Info", log.SelectedLevel.Label);
+        log.SelectedLevel = LogViewModel.Levels[2];
+        await ShellFixture.Until(() => log.Lines.Count == 1, "warnings and up");
         Assert.Equal(["Could not read IMG_1.jpg"], log.Lines.Select(l => l.Message));
-        Assert.True(log.IsWarnings);
+        Assert.Equal("No log lines that match the filter.", log.SelectedLevel == LogViewModel.Levels[1] ? "" : log.EmptyText);
 
-        await log.SetLevelCommand.ExecuteAsync(LogFilterLevel.Info);
+        log.SelectedLevel = LogViewModel.Levels[1];
+        await ShellFixture.Until(() => log.Lines.Count == 3, "info and up");
         log.SelectedSource = "Docs";
         await ShellFixture.Until(() => log.Lines.Count == 1, "the folder's lines");
         Assert.Equal("Listing the storage…", log.Lines[0].Message);
@@ -156,7 +160,7 @@ public class LogTests
         window.Width = 1000;
         await Pump(() => true);
 
-        Named<Button>(window, "LevelErrors").Command!.Execute(Named<Button>(window, "LevelErrors").CommandParameter);
+        Named<ComboBox>(window, "LogLevel").SelectedItem = LogViewModel.Levels[3]; // Error
         await Pump(() => f.Shell.Open<LogViewModel>()!.Lines.Count == 1);
         Named<Button>(window, "CloseLog").Command!.Execute(null);
         await Pump(() => f.Shell.Open<LogViewModel>() is null);

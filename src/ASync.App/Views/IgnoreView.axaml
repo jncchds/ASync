@@ -5,11 +5,11 @@
              x:DataType="vm:IgnoreViewModel"
              MaxWidth="640" Margin="12,24">
   <!-- What this device ignores in a folder: ticked = synced; untick to ignore, with everything inside. -->
-  <Border Classes="card" Name="IgnoreDialog" BoxShadow="0 8 32 0 #40000000" Padding="14">
+  <Border Classes="dialog" Name="IgnoreDialog" Padding="14">
     <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
-      <TextBlock Grid.Row="0" Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" />
-      <TextBlock Grid.Row="1" Classes="muted small mono" Text="{Binding Root}" TextWrapping="Wrap" Margin="0,2,0,6" />
-      <TextBlock Grid.Row="2" Classes="muted small" TextWrapping="Wrap" Margin="0,0,0,8"
+      <TextBlock Grid.Row="0" Classes="h2" Text="{Binding Title}" />
+      <TextBlock Grid.Row="1" Classes="muted small mono" Text="{Binding Root}" Margin="0,2,0,6" />
+      <TextBlock Grid.Row="2" Classes="muted small" Margin="0,0,0,8"
                  Text="Ticked files and folders sync. Untick one to ignore it here, with everything inside it. Other devices are not affected." />
 
       <Border Grid.Row="3" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" MinHeight="160">
@@ -25,7 +25,11 @@
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <CheckBox IsChecked="{Binding IsSynced}" IsEnabled="{Binding CanToggle}" IsVisible="{Binding HasCheckBox}"
                             MinWidth="0" Padding="0" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding Icon}" VerticalAlignment="Center" />
+                  <Panel VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource FolderGlyph}" IsVisible="{Binding ShowsFolderIcon}" Foreground="{DynamicResource TextMuted}" />
+                    <PathIcon Data="{StaticResource FileGlyph}" IsVisible="{Binding ShowsFileIcon}" Foreground="{DynamicResource TextMuted}" />
+                    <PathIcon Data="{StaticResource LinkGlyph}" IsVisible="{Binding ShowsLinkIcon}" Foreground="{DynamicResource TextMuted}" />
+                  </Panel>
                   <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                              Classes.muted="{Binding !IsSynced}" />
                   <TextBlock Classes="muted small" Text="{Binding Note}" IsVisible="{Binding HasNote}" VerticalAlignment="Center" />
@@ -33,7 +37,7 @@
               </TreeDataTemplate>
             </TreeView.ItemTemplate>
           </TreeView>
-          <TextBlock Classes="muted small" Name="TreeNote" Text="{Binding TreeNote}" TextWrapping="Wrap" Margin="12"
+          <TextBlock Classes="muted small" Name="TreeNote" Text="{Binding TreeNote}" Margin="12"
                      IsVisible="{Binding TreeNote, Converter={x:Static ObjectConverters.IsNotNull}}" VerticalAlignment="Bottom" />
         </Panel>
       </Border>
@@ -51,7 +55,9 @@
                 <Border Classes="pill" Padding="8,2,2,2">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <TextBlock Classes="mono small" Text="{Binding Pattern}" VerticalAlignment="Center" />
-                    <Button Classes="link small" Content="✕" Command="{Binding RemoveCommand}" Padding="4,0" ToolTip.Tip="Stop ignoring" />
+                    <Button Classes="link small" Command="{Binding RemoveCommand}" Padding="4,0" ToolTip.Tip="Stop ignoring">
+                      <PathIcon Data="{StaticResource CloseGlyph}" Width="12" Height="12" />
+                    </Button>
                   </StackPanel>
                 </Border>
               </DataTemplate>
@@ -62,15 +68,15 @@
           <TextBox Name="NewPattern" Text="{Binding NewPattern}" Classes="mono" PlaceholderText="Add a pattern: *.tmp, node_modules, /Videos/raw" />
           <Button Grid.Column="1" Classes="small secondary" Content="Add" Command="{Binding AddPatternCommand}" Margin="6,0,0,0" />
         </Grid>
-        <TextBlock Classes="muted small" TextWrapping="Wrap"
+        <TextBlock Classes="muted small"
                    Text="No slash: that name anywhere (*.tmp). Starting with /: from the folder's top. * stays in one folder, ** spans folders. Case is ignored." />
       </StackPanel>
 
-      <TextBlock Grid.Row="5" Classes="muted small" Text="{Binding FolderExcludesText}" TextWrapping="Wrap" Margin="0,6,0,0"
+      <TextBlock Grid.Row="5" Classes="muted small" Text="{Binding FolderExcludesText}" Margin="0,6,0,0"
                  IsVisible="{Binding HasFolderExcludes}" />
 
-      <Border Grid.Row="6" Classes="notice danger" IsVisible="{Binding HasError}" Margin="0,8,0,0">
-        <TextBlock Name="IgnoreError" Text="{Binding Error}" TextWrapping="Wrap" />
+      <Border Grid.Row="6" Classes="notice error" IsVisible="{Binding HasError}" Margin="0,8,0,0">
+        <TextBlock Name="IgnoreError" Text="{Binding Error}" />
       </Border>
 
       <WrapPanel Grid.Row="7" ItemSpacing="8" LineSpacing="8" Margin="0,10,0,0">

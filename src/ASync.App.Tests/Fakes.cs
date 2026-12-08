@@ -432,6 +432,17 @@ internal sealed class MemorySettings : ISettingsStore
     public void Save(AppSettings settings) => Settings = settings;
 }
 
+internal static class Fakes
+{
+    /// <summary>Picks an entry of a folder card's ⋯ menu, as a click on it does.</summary>
+    public static void More(FolderViewModel folder, string label)
+    {
+        var action = folder.MoreActions.Single(a => a.Label == label);
+        Assert.True(action.Command.CanExecute(null), $"{label} is disabled");
+        action.Command.Execute(null);
+    }
+}
+
 internal static class Statuses
 {
     public static FolderStatusDto Photos(int id = 3, string name = "Photos", MediaSelectionDto? media = null, MediaCountsDto? counts = null) => new()

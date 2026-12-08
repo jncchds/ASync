@@ -200,7 +200,7 @@ public class BackgroundTests
         await using var _ = f;
         Assert.False(Shows(window, "BatteryPrompt"));
 
-        Named<Button>(window, "EditConditions").Command!.Execute(null);
+        Fakes.More(f.Shell.Dashboard.Folders[0], "Conditions…");
         await Pump(() => Shows(window, "UnmeteredOnly"));
         Named<CheckBox>(window, "BatteryNotLow").IsChecked = true;
         Named<Button>(window, "SaveConditions").Command!.Execute(null);

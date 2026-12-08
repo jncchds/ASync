@@ -101,7 +101,7 @@ public class PageViewModelTests
         }));
         var folder = f.Shell.Dashboard.Folders.Single();
 
-        Assert.Equal(("Docs", "Mirror ↓ from server", true), (folder.Name, folder.ModeText, folder.IsEndToEnd));
+        Assert.Equal(("Docs", "Mirror · 🔒 End-to-end"), (folder.Name, folder.ModeText));
         Assert.Equal("/home/alice/Docs", folder.LocalPath);
         Assert.Equal(("Syncing", PillKind.Accent), (folder.State.Text, folder.State.Kind));
         Assert.True(folder.IsBusy);
@@ -126,12 +126,43 @@ public class PageViewModelTests
         Assert.Equal(("Listing the storage (no sync state yet): 1,500 entries so far", ""), (folder.ProgressStep, folder.ProgressText));
     }
 
+    [Fact]
+    public async Task AFolderCard_KeepsItsMainActions_AndPutsTheRestInTheMoreMenu()
+    {
+        await using var f = await StartAsync(Statuses.Connected(
+            Statuses.Folder(),
+            Statuses.Folder(2, "Projects", ""),
+            Statuses.Folder(3, "Photos", "") with { Kind = FolderKind.Photos, Mode = SyncMode.Backup, Paused = true }));
+        FolderViewModel Card(string name) => f.Shell.Dashboard.Folders.Single(c => c.Name == name);
+        var (docs, projects, photos) = (Card("Docs"), Card("Projects"), Card("Photos"));
+
+        Assert.Equal(["Pause", "Change folder…", "Ignored here…", "Conditions…", "Stop syncing here…"], docs.MoreActions.Select(a => a.Label));
+        Assert.True((docs.ShowRunNow, docs.ShowFolderButtons, docs.NeedsPath) == (true, true, false));
+        // No folder here yet: Choose folder… is the main action (the same command as Change folder…), nothing to change or ignore.
+        Assert.Equal(["Pause", "Conditions…", "Stop syncing here…"], projects.MoreActions.Select(a => a.Label));
+        Assert.True(projects.NeedsPath);
+        // Photos: restoring is in ⋯; Resume follows the pause.
+        Assert.Equal(["Resume", "Restore into the library…", "Conditions…", "Stop syncing here…"], photos.MoreActions.Select(a => a.Label));
+
+        Fakes.More(docs, "Stop syncing here…");
+        Assert.True(docs.ConfirmingLeave);
+        Assert.Equal(DialogPanel.Leave, Assert.IsType<PanelDialog>(f.Shell.CurrentDialog).Panel);
+        f.Shell.Pop(); // Escape, the back button
+        Assert.False(docs.ConfirmingLeave);
+        Fakes.More(docs, "Conditions…");
+        Assert.Equal(DialogPanel.Conditions, Assert.IsType<PanelDialog>(f.Shell.CurrentDialog).Panel);
+        docs.CancelConditionsCommand.Execute(null);
+        Assert.Null(f.Shell.CurrentDialog);
+    }
+
     [Theory]
-    [InlineData("paused", "Paused", PillKind.Muted)]
+    [InlineData("paused", "Paused", PillKind.Warning)]
     [InlineData("locked", "Locked", PillKind.Warning)]
     [InlineData("no-path", "No local folder", PillKind.Warning)]
     [InlineData("failed", "Failed", PillKind.Danger)]
-    [InlineData("overdue", "Overdue", PillKind.Warning)]
+    [InlineData("overdue", "⚠ Overdue", PillKind.Warning)]
+    [InlineData("check-failed", "⚠ Verify failed", PillKind.Danger)]
+    [InlineData("over-quota", "⚠ Quota full", PillKind.Danger)]
     [InlineData("ok", "Up to date", PillKind.Success)]
     [InlineData("new", "Waiting", PillKind.Muted)]
     public async Task AFolder_StatePill(string state, string text, PillKind kind)
@@ -144,6 +175,8 @@ public class PageViewModelTests
             "no-path" => Statuses.Folder(path: ""),
             "failed" => Statuses.Folder() with { LastResult = ok with { Ok = false } },
             "overdue" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.Overdue, "late", DateTimeOffset.UtcNow)] },
+            "check-failed" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.CheckFailed, "bad pack", DateTimeOffset.UtcNow)] },
+            "over-quota" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.OverQuota, "full", DateTimeOffset.UtcNow)] },
             "ok" => Statuses.Folder() with { LastResult = ok },
             _ => Statuses.Folder(),
         };
@@ -258,7 +291,7 @@ public class PageViewModelTests
         f.Shell.OpenSettingsCommand.Execute(null);
         var settings = f.Shell.Open<SettingsViewModel>()!;
         Assert.Equal("laptop · alice on https://sync.example.com", settings.DeviceText);
-        Assert.Equal("Agent 9.9.9 (background service, pid 4242)", settings.AgentText);
+        Assert.Equal("Agent 9.9.9 (background service)", settings.AgentText);
         Assert.Equal("ASync 1.2.3", settings.AppText);
 
         settings.IsDarkTheme = true;

@@ -53,7 +53,7 @@ public class PhoneOnlyTests
     {
         await using var f = await Phone().StartAndWait(Statuses.Connected(NewEndToEnd()));
         var folder = f.Shell.Dashboard.Folders.Single();
-        Assert.Equal(("Not set up", false), (folder.State.Text, folder.CanBeUnlocked));
+        Assert.Equal(("Not set up yet", false), (folder.State.Text, folder.CanBeUnlocked));
         Assert.False(folder.UnlockCommand.CanExecute(null));
         folder.SetUpEncryptionCommand.Execute(null);
         var dialog = f.Shell.Open<UnlockViewModel>()!;
@@ -145,6 +145,5 @@ public class PhoneOnlyTests
         var window = new Window { Width = 760, Height = 720, Content = new ShellView { DataContext = f.Shell } };
         window.Show();
         await Pump(() => f.Shell.Status is not null && ShowsButton(window, "Web UI"));
-        Assert.True(ShowsButton(window, "Open the web UI")); // the empty dashboard's
     }
 }

@@ -164,7 +164,7 @@ public sealed class PhotosTests
         Assert.True(page.ForPhotos);
         Assert.NotEqual(FolderKind.Files, page.Kind);
         Assert.False(page.ShowDirection);
-        Assert.Contains("photos and videos", page.ModeHint);
+        Assert.Equal("This phone's photo library", page.Types.Single(t => t.Label == "Photos & videos").Blurb);
         Assert.Equal("All photos and videos", page.MediaText);
         Assert.True(page.SubmitCommand.CanExecute(null)); // no local folder needed
 
@@ -293,7 +293,7 @@ public sealed class PhotosTests
         await Pump(() => f.Shell.Dashboard.Folders.Count == 1 && window.GetVisualDescendants().OfType<DashboardView>().Any());
 
         Assert.True(Named<Border>(window, "PhotoAccess").IsEffectivelyVisible);
-        Assert.Contains("12 photos, 1 video", Named<TextBlock>(window, "MediaCounts").Text);
+        Assert.Contains("12 photos, 1 video", Named<TextBlock>(window, "Place").Text);
         Assert.Empty(Outside(window, 360));
 
         Named<Button>(window, "ChoosePhotos").Command!.Execute(null);

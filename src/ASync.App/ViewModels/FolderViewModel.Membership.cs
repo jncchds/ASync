@@ -84,8 +84,8 @@ public sealed partial class FolderViewModel
     public string LeaveQuestion => $"Stop syncing \"{Name}\" on this {shell.Platform.DeviceNoun}?";
 
     public string LeaveHint => IsPhotos || IsCollection
-        ? $"Nothing on this {shell.Platform.DeviceNoun} is deleted, and the backups on the server stay. To back it up here again, use Add to a folder."
-        : "Its files stay, here and on the server; they just stop syncing. To sync it here again, use Add to a folder.";
+        ? $"Nothing on this {shell.Platform.DeviceNoun} is deleted, and the backups on the server stay. To back it up here again, use Add folder."
+        : "Its files stay, here and on the server; they just stop syncing. To sync it here again, use Add folder.";
 
     [RelayCommand]
     private void AskLeave() => ConfirmingLeave = true;

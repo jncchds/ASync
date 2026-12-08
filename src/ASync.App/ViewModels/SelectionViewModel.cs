@@ -36,7 +36,7 @@ public sealed record PastChoice(int? Days, string Label)
 /// What a Photos, Contacts or Calendars folder backs up on this phone. First, while ASync may not read them, why it asks and what
 /// it reads, in the platform's words where they differ (<see cref="PhotoTexts"/>, <see cref="ICollectionAccess.Note"/>); then
 /// everything, or chosen albums / accounts / calendars of the phone's own list. Photos add videos, screenshots and (iOS) iCloud
-/// originals; calendars how far back. Opened from a folder's card and from New folder / Add to a folder, each with its own apply.
+/// originals; calendars how far back. Opened from a folder's card and from Add folder, each with its own apply.
 /// </summary>
 public sealed partial class SelectionViewModel : ObservableObject, IOverlay
 {

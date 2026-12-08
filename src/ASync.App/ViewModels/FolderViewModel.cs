@@ -19,9 +19,10 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
 
     [ObservableProperty] public partial string Name { get; private set; } = "";
     [ObservableProperty] public partial string ModeText { get; private set; } = "";
-    [ObservableProperty] public partial bool IsEndToEnd { get; private set; }
     [ObservableProperty] public partial string LocalPath { get; private set; } = "";
     [ObservableProperty] public partial bool HasLocalPath { get; private set; }
+    /// <summary>A Mirror's direction after its path (" · ↑ this computer is the original"), or empty.</summary>
+    [ObservableProperty] public partial string DirectionText { get; private set; } = "";
     [ObservableProperty] public partial bool Paused { get; private set; }
     [ObservableProperty] public partial bool Locked { get; private set; }
     /// <summary>End-to-end and not set up yet: this device can set it up (passphrase, recovery key).</summary>
@@ -60,6 +61,34 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
 
     public string PauseText => Paused ? "Resume" : "Pause";
 
+    /// <summary>The card's ⋯ menu: what is not one of its main buttons, the leaving last.</summary>
+    [ObservableProperty] public partial IReadOnlyList<FolderAction> MoreActions { get; private set; } = [];
+
+    // ── Dialogs: Stop syncing here, Conditions, Restore (their flags open and close them) ──
+
+    private PanelDialog? _panel;
+
+    private void ShowPanel(DialogPanel panel, bool show)
+    {
+        if (!show && _panel?.Panel != panel) return;
+        _panel = PanelDialog.Toggle(shell, _panel?.Panel == panel ? _panel : null, show, this, panel, () => PanelClosed(panel));
+    }
+
+    private void PanelClosed(DialogPanel panel)
+    {
+        if (_panel?.Panel == panel) _panel = null;
+        switch (panel)
+        {
+            case DialogPanel.Leave: ConfirmingLeave = false; break;
+            case DialogPanel.Conditions: EditingConditions = false; break;
+            case DialogPanel.Restore: ChoosingRestore = false; break;
+        }
+    }
+
+    partial void OnConfirmingLeaveChanged(bool value) => ShowPanel(DialogPanel.Leave, value);
+    partial void OnEditingConditionsChanged(bool value) => ShowPanel(DialogPanel.Conditions, value);
+    partial void OnChoosingRestoreChanged(bool value) => ShowPanel(DialogPanel.Restore, value);
+
     [ObservableProperty] public partial FolderKind Kind { get; private set; }
 
     [ObservableProperty] public partial bool IsPhotos { get; private set; }
@@ -77,6 +106,18 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
 
     public string RunNowText => IsPhotos || IsCollection ? "Back up now" : "Sync now";
 
+    /// <summary>Sync now / Back up now among the main actions: not while it waits to be unlocked or set up.</summary>
+    public bool ShowRunNow => CanRunHere && !Locked;
+
+    /// <summary>
+    /// The card's first line: where it lives here (and a Mirror's direction), or what a Photos, Contacts or Calendars folder
+    /// backs up and its last snapshot's counts ("All photos and videos · 1,204 photos, 37 videos · 6.1 GB").
+    /// </summary>
+    public string PlaceText => LocalPath + DirectionText + (MediaCountsText is { } counts ? $" · {counts}" : "");
+
+    /// <summary>The card's status line: "5 min ago · 1 up, 0 down, 0 deleted · Next run in 55 min".</summary>
+    [ObservableProperty] public partial string StatusLine { get; private set; } = "";
+
     /// <summary>A Photos, Contacts or Calendars folder: restored by importing into the phone.</summary>
     public bool CanImport => IsPhotos || IsCollection;
 
@@ -88,8 +129,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     {
         _folder = f;
         Name = f.Name;
-        ModeText = Format.Mode(f.Mode, f.Direction);
-        IsEndToEnd = f.Encryption == FolderEncryption.EndToEnd;
+        ModeText = Format.FolderPill(f.Mode, f.Kind, f.Encryption);
         IsPhotos = f.Kind == FolderKind.Photos;
         Kind = f.Kind;
         IsCollection = f.Kind is FolderKind.Contacts or FolderKind.Calendars;
@@ -116,6 +156,8 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             : IsCollection ? (f.Collections ?? CollectionSelectionDto.Everything).Describe(f.Kind)
             : f.LocalPath is { Length: > 0 } path ? shell.Platform.DisplayPath(path) : $"No folder on this {shell.Platform.DeviceNoun} yet";
         HasLocalPath = f.LocalPath is { Length: > 0 };
+        DirectionText = f.Mode != SyncMode.Mirror || !HasLocalPath ? ""
+            : f.Direction == MirrorDirection.Download ? $" · ↓ this {shell.Platform.DeviceNoun} gets a copy" : $" · ↑ this {shell.Platform.DeviceNoun} is the original";
         Paused = f.Paused;
         Locked = f.Locked;
         NeedsSetup = f.NeedsSetup;
@@ -158,22 +200,30 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             { Activity: FolderActivity.Syncing } => new Pill("Syncing", PillKind.Accent),
             { Activity: FolderActivity.BackingUp } => new Pill("Backing up", PillKind.Accent),
             { Activity: FolderActivity.Maintenance } => new Pill("Maintenance", PillKind.Accent),
-            { Paused: true } => new Pill("Paused", PillKind.Muted),
-            { NeedsSetup: true } => new Pill("Not set up", PillKind.Warning),
+            { Paused: true } => new Pill("Paused", PillKind.Warning),
+            { NeedsSetup: true } => new Pill("Not set up yet", PillKind.Warning),
             { Locked: true } => new Pill("Locked", PillKind.Warning),
             { Kind: FolderKind.Photos } when PhotoAccess is MediaAccess.None or MediaAccess.Unsupported => new Pill("No access", PillKind.Warning),
             { Kind: FolderKind.Contacts or FolderKind.Calendars } when (CollectionAccess?.Access ?? MediaAccess.Unsupported) is MediaAccess.None or MediaAccess.Unsupported
                 => new Pill("No access", PillKind.Warning),
             { Kind: FolderKind.Files, LocalPath.Length: 0 } => new Pill("No local folder", PillKind.Warning),
             { LastResult: { Ok: false, Skipped: false } } => new Pill("Failed", PillKind.Danger),
-            { Alerts: [{ Kind: AlertKind.Failing or AlertKind.CheckFailed or AlertKind.PruneFailed }, ..] } => new Pill("Problem", PillKind.Danger),
-            { Alerts: [{ Kind: AlertKind.Overdue }, ..] } => new Pill("Overdue", PillKind.Warning),
+            { Alerts: [var alert, ..] } => new Pill($"⚠ {Format.Alert(alert.Kind)}", Format.AlertTone(alert.Kind)),
             { Waiting: not null } => new Pill("Waiting", PillKind.Muted),
             { ChangesWaitingUntil: not null } => new Pill("Changes waiting", PillKind.Muted),
             { LastResult: not null } => new Pill("Up to date", PillKind.Success),
             _ => new Pill("Waiting", PillKind.Muted),
         };
         foreach (var name in DerivedProperties) OnPropertyChanged(name);
+        MoreActions =
+        [
+            new(PauseText, TogglePauseCommand),
+            .. ShowFolderButtons ? [new FolderAction("Change folder…", ChooseFolderCommand)] : Array.Empty<FolderAction>(),
+            .. CanIgnore ? [new FolderAction("Ignored here…", EditIgnoredCommand)] : Array.Empty<FolderAction>(),
+            .. CanImport ? [new FolderAction(RestoreButtonText, RestorePhotosCommand)] : Array.Empty<FolderAction>(),
+            new("Conditions…", EditConditionsCommand),
+            new("Stop syncing here…", AskLeaveCommand),
+        ];
         SetUpEncryptionCommand.NotifyCanExecuteChanged();
         RestorePhotosCommand.NotifyCanExecuteChanged();
         SyncNowCommand.NotifyCanExecuteChanged();
@@ -186,7 +236,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     /// <summary>The computed properties, raised once per status.</summary>
     private static readonly string[] DerivedProperties =
     [
-        nameof(PauseText), nameof(CanBeUnlocked), nameof(NeedsPath), nameof(ShowFolderButtons), nameof(CanRunHere), nameof(RunNowText),
+        nameof(PauseText), nameof(ShowRunNow), nameof(PlaceText), nameof(CanBeUnlocked), nameof(NeedsPath), nameof(ShowFolderButtons), nameof(CanRunHere), nameof(RunNowText),
         nameof(CanImport), nameof(ChooseCollectionsText), nameof(RestoreButtonText), nameof(RestoreQuestion), nameof(RestoreHint),
         nameof(LeaveQuestion), nameof(LeaveHint),
     ];
@@ -206,6 +256,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             { NextRunAt: { } next } => $"Next run {Format.In(next, now)}",
             _ => $"Every {_folder.IntervalMinutes} min",
         };
+        StatusLine = string.Join(" · ", new[] { LastRunText, LastResultText, NextRunText }.Where(t => t.Length > 0));
     }
 
     private bool CanSync() => !Working && CanRunHere && !Paused && !Locked;

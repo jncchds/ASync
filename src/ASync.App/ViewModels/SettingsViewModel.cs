@@ -5,7 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace ASync.App.ViewModels;
 
-/// <summary>Start at login, theme, notifications, the web UI, versions, and signing this device out.</summary>
+/// <summary>Start at login, theme, notifications, updates, browsing from the web, versions, and signing this device out.</summary>
 public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
@@ -45,11 +45,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 
     public BackgroundViewModel? Background => _shell.Background;
 
-    public bool OffersWebUi => _shell.OffersWebUi;
-
     /// <summary>Signing out: what is left to do elsewhere.</summary>
     public string SignOutText =>
-        "Sign out of this device? It stops syncing and forgets its identity here. Your files stay where they are. " +
+        "It stops syncing and forgets its identity here. Your files stay where they are. " +
         (_shell.OffersWebUi ? "Remove the device in the web UI too" : "Remove the device in the web UI on your computer too") +
         "; to use it again, enroll it again.";
     public bool HasBackground => Background is not null;
@@ -77,6 +75,15 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 
     /// <summary>"Sign out of this device" was pressed: the confirmation is showing.</summary>
     [ObservableProperty] public partial bool ConfirmingSignOut { get; private set; }
+
+    private PanelDialog? _signOutDialog;
+
+    partial void OnConfirmingSignOutChanged(bool value) =>
+        _signOutDialog = PanelDialog.Toggle(_shell, _signOutDialog, value, this, DialogPanel.SignOut, () =>
+        {
+            _signOutDialog = null;
+            ConfirmingSignOut = false;
+        });
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
@@ -145,8 +152,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
         AgentText = status.Mode switch
         {
             AgentMode.InApp => $"Agent {status.AgentVersion} (inside this app)",
-            AgentMode.Service => $"Agent {status.AgentVersion} (background service, pid {status.ProcessId})",
-            _ => $"Agent {status.AgentVersion} (in a terminal, pid {status.ProcessId})",
+            AgentMode.Service => $"Agent {status.AgentVersion} (background service)",
+            _ => $"Agent {status.AgentVersion} (in a terminal)",
         };
     }
 
@@ -196,9 +203,6 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
         Error = await _shell.TryAsync((s, ct) => s.ForgetAsync(ct)!);
         if (Error is null) _shell.Close(this);
     }
-
-    [RelayCommand]
-    private Task OpenWebUi() => _shell.OpenWebUiCommand.ExecuteAsync(null);
 
     [RelayCommand]
     private void Close() => _shell.Close(this);

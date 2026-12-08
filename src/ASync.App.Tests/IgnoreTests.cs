@@ -209,8 +209,8 @@ public sealed class IgnoreTests
             f.Start(Statuses.Connected(Statuses.Folder(path: root) with { DeviceExcludes = [] }));
             var window = new Window { Width = 360, Height = 760, Content = new ShellView { DataContext = f.Shell } };
             window.Show();
-            await Pump(() => f.Shell.Status is not null && Shows(window, "EditIgnored"));
-            Named<Button>(window, "EditIgnored").Command!.Execute(null);
+            await Pump(() => f.Shell.Dashboard.Folders.Count == 1 && Shows(window, "More"));
+            Fakes.More(f.Shell.Dashboard.Folders[0], "Ignored here…");
             await Pump(() => Shows(window, "IgnoreDialog") && Shows(window, "IgnoreTree"));
             Assert.True(Named<Border>(window, "IgnoreDialog").Bounds.Width <= 360);
             Assert.Equal(["Videos", "a.txt"], f.Shell.Open<IgnoreViewModel>()!.Nodes.Select(n => n.Name)); // the real file system

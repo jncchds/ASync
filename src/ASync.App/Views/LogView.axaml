@@ -41,10 +41,6 @@
         <Setter Property="Margin" Value="0" />
       </Style>
     </ContainerQuery>
-    <Style Selector="Button.level">
-      <Setter Property="Padding" Value="10,4" />
-      <Setter Property="FontSize" Value="12.5" />
-    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="10">
@@ -54,32 +50,23 @@
               Classes.secondary="{Binding !Paused}" VerticalAlignment="Stretch" />
       <Button Grid.Column="2" Classes="secondary" Name="CloseLog" Content="Done" Command="{Binding CloseCommand}" VerticalAlignment="Stretch" />
     </Grid>
-    <TextBlock Grid.Row="1" Classes="muted small" Text="{Binding Subtitle}" TextWrapping="Wrap" />
+    <TextBlock Grid.Row="1" Classes="muted small" Text="{Binding Subtitle}" />
 
     <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="8">
-      <StackPanel Orientation="Horizontal" Spacing="4">
-        <Button Classes="level" Classes.secondary="{Binding !IsEverything}" Name="LevelEverything" Content="Everything"
-                Command="{Binding SetLevelCommand}" CommandParameter="{x:Static vm:LogFilterLevel.Everything}"
-                ToolTip.Tip="Debug lines too (the agent logs them only when started with --verbose or ASYNC_LOG_LEVEL=Debug)" />
-        <Button Classes="level" Classes.secondary="{Binding !IsInfo}" Name="LevelInfo" Content="Info +"
-                Command="{Binding SetLevelCommand}" CommandParameter="{x:Static vm:LogFilterLevel.Info}" />
-        <Button Classes="level" Classes.secondary="{Binding !IsWarnings}" Name="LevelWarnings" Content="Warnings +"
-                Command="{Binding SetLevelCommand}" CommandParameter="{x:Static vm:LogFilterLevel.Warnings}" />
-        <Button Classes="level" Classes.secondary="{Binding !IsErrors}" Name="LevelErrors" Content="Errors"
-                Command="{Binding SetLevelCommand}" CommandParameter="{x:Static vm:LogFilterLevel.Errors}" />
-      </StackPanel>
+      <ComboBox Name="LogLevel" ItemsSource="{x:Static vm:LogViewModel.Levels}" SelectedItem="{Binding SelectedLevel}" MinWidth="120"
+                ToolTip.Tip="This level and above. Debug lines are written only when the agent runs with --verbose or ASYNC_LOG_LEVEL=Debug." />
       <ComboBox Name="LogSource" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" MinWidth="200" />
       <TextBox Name="LogSearch" Text="{Binding Search}" PlaceholderText="Find in messages…" MinWidth="240" />
     </WrapPanel>
 
-    <Border Grid.Row="3" Classes="notice danger" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <TextBlock Name="LogError" Text="{Binding Error}" TextWrapping="Wrap" />
+    <Border Grid.Row="3" Classes="notice error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <TextBlock Name="LogError" Text="{Binding Error}" />
     </Border>
 
     <Border Grid.Row="4" Classes="card" Padding="12,6" Container.Name="LogList" Container.Sizing="Width">
       <Grid>
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" Height="4" VerticalAlignment="Top" />
-        <TextBlock Classes="muted" Name="LogEmpty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Margin="4,8" TextWrapping="Wrap" />
+        <TextBlock Classes="muted" Name="LogEmpty" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Margin="4,8" />
         <ListBox Name="LogLines" ItemsSource="{Binding Lines}" SelectionMode="Single" IsVisible="{Binding !IsEmpty}">
           <ListBox.ItemTemplate>
             <DataTemplate DataType="vm:LogLineViewModel">
@@ -95,14 +82,14 @@
                       <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Source}" />
                     </Border>
                     <StackPanel Classes="message" Orientation="Vertical" Spacing="2">
-                      <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13"
+                      <SelectableTextBlock Text="{Binding Message}" FontSize="13"
                                            Classes.error="{Binding IsError}" />
                       <Button Classes="link small" Content="{Binding DetailHint}" Command="{Binding ToggleDetailCommand}"
                               IsVisible="{Binding HasDetail}" HorizontalAlignment="Left" />
                     </StackPanel>
                   </Grid>
                   <Border Classes="detail" IsVisible="{Binding IsOpen}" Background="{DynamicResource MutedFaint}" CornerRadius="6" Padding="8">
-                    <SelectableTextBlock Classes="mono" Text="{Binding Detail}" TextWrapping="Wrap" FontSize="11.5" />
+                    <SelectableTextBlock Classes="mono" Text="{Binding Detail}" FontSize="11.5" />
                   </Border>
                 </StackPanel>
               </Border>

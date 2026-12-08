@@ -9,7 +9,7 @@ namespace ASync.App.Desktop;
 /// <summary>
 /// The tray and window icons, drawn at start-up rather than shipped as files: the logo (fuchsia rounded square with the
 /// sync arrows) plus a status dot: green (up to date), white with a fuchsia ring (syncing), red with a bar (a problem).
-/// Fixed colours, not the theme's: the tray's background is the desktop's, not ours.
+/// The light palette's colours (Accent, Success, Danger, AccentHover, Text), fixed: the tray's background is the desktop's, not ours.
 /// </summary>
 internal static class TrayIcons
 {
@@ -47,13 +47,13 @@ internal static class TrayIcons
                 switch (st)
                 {
                     case TrayStatus.Ok:
-                        dc.DrawEllipse(new SolidColorBrush(Color.Parse("#22c55e")), ring, center, 12 * s, 12 * s);
+                        dc.DrawEllipse(new SolidColorBrush(Color.Parse("#15803d")), ring, center, 12 * s, 12 * s);
                         break;
                     case TrayStatus.Syncing:
                         dc.DrawEllipse(Brushes.White, new Pen(new SolidColorBrush(Color.Parse("#d946ef")), 5 * s), center, 11 * s, 11 * s);
                         break;
                     default:
-                        dc.DrawEllipse(new SolidColorBrush(Color.Parse("#ef4444")), ring, center, 12 * s, 12 * s);
+                        dc.DrawEllipse(new SolidColorBrush(Color.Parse("#c8233f")), ring, center, 12 * s, 12 * s);
                         dc.DrawRectangle(Brushes.White, null, new Rect(center.X - 2 * s, center.Y - 7 * s, 4 * s, 9 * s));
                         dc.DrawRectangle(Brushes.White, null, new Rect(center.X - 2 * s, center.Y + 3.5 * s, 4 * s, 4 * s));
                         break;
