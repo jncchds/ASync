@@ -85,7 +85,7 @@ internal static class Automation
         shell.Dashboard.Folders.FirstOrDefault(f => f.Id.ToString(CultureInfo.InvariantCulture) == id)
         ?? throw new InvalidOperationException($"No folder {id} on the dashboard.");
 
-    private static AddFolderViewModel AddFolder(ShellViewModel shell) => shell.AddFolderPage ?? throw new InvalidOperationException("The add-folder page is not open.");
+    private static AddFolderViewModel AddFolder(ShellViewModel shell) => shell.Open<AddFolderViewModel>() ?? throw new InvalidOperationException("The add-folder page is not open.");
 
     private static async Task<string> RunAsync(string line, ShellViewModel shell, IosPlatform platform)
     {
@@ -201,28 +201,28 @@ internal static class Automation
                 return AddFolderState(shell);
             }
             case "add-folder-close":
-                shell.AddFolderPage?.Close();
+                shell.Open<AddFolderViewModel>()?.Close();
                 return "ok";
             case "unlock":
                 Folder(shell, arg).UnlockCommand.Execute(null);
                 return "dialog open";
             case "setup":
                 Folder(shell, arg).SetUpEncryptionCommand.Execute(null);
-                return shell.Dialog is { IsSetup: true } ? "dialog open" : "no setup dialog";
+                return shell.Open<UnlockViewModel>() is { IsSetup: true } ? "dialog open" : "no setup dialog";
             case "setup-passphrase":
             {
-                if (shell.Dialog is not { IsSetup: true } setup) return "no setup dialog";
+                if (shell.Open<UnlockViewModel>() is not { IsSetup: true } setup) return "no setup dialog";
                 setup.Secret = arg;
                 setup.Confirm = arg;
                 await setup.SetUpCommand.ExecuteAsync(null);
                 return setup.RecoveryKey ?? $"error: {setup.Error}";
             }
             case "setup-done":
-                if (shell.Dialog is not { HasRecoveryKey: true } done) return "no recovery key shown";
-                done.DoneCommand.Execute(null);
+                if (shell.Open<UnlockViewModel>() is not { HasRecoveryKey: true } done) return "no recovery key shown";
+                done.CloseCommand.Execute(null);
                 return shell.Message ?? "ok";
             case "secret":
-                if (shell.Dialog is not { } dialog) return "no dialog";
+                if (shell.Open<UnlockViewModel>() is not { } dialog) return "no dialog";
                 dialog.Secret = arg;
                 await dialog.UnlockCommand.ExecuteAsync(null);
                 return shell.Message ?? dialog.Error ?? "ok";
@@ -258,7 +258,7 @@ internal static class Automation
             {
                 // Settings → Sign out → confirm, as a person does (the agent forgets the identity and deletes the key).
                 shell.OpenSettingsCommand.Execute(null);
-                if (shell.SettingsPage is not { } settings) return "no settings";
+                if (shell.Open<SettingsViewModel>() is not { } settings) return "no settings";
                 settings.SignOutCommand.Execute(null);
                 await settings.ConfirmSignOutCommand.ExecuteAsync(null);
                 return shell.Message ?? settings.Error ?? "ok";
@@ -464,8 +464,8 @@ internal static class Automation
 
     private static string AddFolderState(ShellViewModel shell)
     {
-        if (shell.AddFolderPage is not { } p)
-            return new JsonObject { ["open"] = false, ["message"] = shell.Message, ["dialog"] = shell.Dialog is { } d ? d.IsSetup ? "setup" : "unlock" : null }.ToJsonString();
+        if (shell.Open<AddFolderViewModel>() is not { } p)
+            return new JsonObject { ["open"] = false, ["message"] = shell.Message, ["dialog"] = shell.Open<UnlockViewModel>() is { } d ? d.IsSetup ? "setup" : "unlock" : null }.ToJsonString();
         return new JsonObject
         {
             ["open"] = true,
@@ -501,9 +501,9 @@ internal static class Automation
             ["useCode"] = shell.Enroll.UseCode,
             ["pendingCode"] = shell.Enroll.Pending?.UserCode,
             ["canScan"] = platform.CanScanQrCode,
-            ["dialog"] = shell.Dialog is not null,
-            ["settings"] = shell.SettingsPage is not null,
-            ["addFolder"] = shell.AddFolderPage is { } addFolder ? addFolder.IsJoining ? "join" : "new" : null,
+            ["dialog"] = shell.Open<UnlockViewModel>() is not null,
+            ["settings"] = shell.Open<SettingsViewModel>() is not null,
+            ["addFolder"] = shell.Open<AddFolderViewModel>() is { } addFolder ? addFolder.IsJoining ? "join" : "new" : null,
             ["picker"] = IosPlatform.OpenPicker is not null,
         };
         var folders = new JsonArray();

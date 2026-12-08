@@ -57,7 +57,7 @@ public sealed record JoinableFolder(DeviceJoinableFolderDto Folder)
 /// system's, elsewhere the native folder picker or a typed path. A new end-to-end folder goes straight into the
 /// encryption setup; a new standard Backup folder shows its recovery key once.
 /// </summary>
-public sealed partial class AddFolderViewModel : ObservableObject
+public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
     private bool _rootPathEdited;
@@ -133,12 +133,14 @@ public sealed partial class AddFolderViewModel : ObservableObject
     private void ChooseIgnored()
     {
         string[] folderExcludes = []; // a folder to join does not tell its excludes before joining, a new one has none
-        _shell.IgnoreDialog = new IgnoreViewModel($"What {Quote(FolderLabel)} ignores on this {DeviceNoun}", LocalPath.Trim(), folderExcludes,
+        IgnoreViewModel? dialog = null;
+        dialog = new IgnoreViewModel($"What {Quote(FolderLabel)} ignores on this {DeviceNoun}", LocalPath.Trim(), folderExcludes,
             DeviceExcludes, excludes =>
             {
                 DeviceExcludes = excludes;
                 return Task.FromResult(true);
-            }, () => _shell.IgnoreDialog = null);
+            }, () => _shell.Close(dialog!));
+        _shell.Push(dialog);
     }
 
     /// <summary>The presets of the wait after local changes ("Immediately" is the default 5 seconds).</summary>
@@ -407,7 +409,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
             Collections = selection;
             return Task.FromResult(true);
         });
-        _shell.CollectionsDialog = dialog;
+        _shell.Push(dialog);
         await dialog.LoadAsync();
     }
 
@@ -426,7 +428,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
             Media = selection;
             return Task.FromResult(true);
         });
-        _shell.PhotosDialog = dialog;
+        _shell.Push(dialog);
         await dialog.LoadAlbumsAsync();
     }
 
@@ -508,11 +510,11 @@ public sealed partial class AddFolderViewModel : ObservableObject
         var title = $"Where {Quote(FolderLabel)} lives on this {DeviceNoun}";
         if (_shell.Platform.Storage is { } storage)
         {
-            _shell.FolderDialog = new LocalFolderViewModel(_shell, storage, FolderLabel, path =>
+            _shell.Push(new LocalFolderViewModel(_shell, storage, FolderLabel, path =>
             {
                 LocalPath = path;
                 return Task.FromResult(true);
-            }, ChooseSystemLocalAsync, HasLocalPath ? LocalPath : null);
+            }, ChooseSystemLocalAsync, HasLocalPath ? LocalPath : null));
             return;
         }
         if (await _shell.Platform.PickFolderAsync(title, HasLocalPath ? LocalPath : null) is { } picked) LocalPath = picked;
@@ -588,7 +590,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
         }
         Close();
         _shell.ShowMessage(added.Message);
-        if (encryption == FolderEncryption.EndToEnd) _shell.Dialog = new UnlockViewModel(_shell, added.FolderId, name, setup: true);
+        if (encryption == FolderEncryption.EndToEnd) _shell.Push(new UnlockViewModel(_shell, added.FolderId, name, setup: true));
     }
 
     private async Task JoinAsync(IAgentSession session)
@@ -603,7 +605,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
         Close();
         _shell.ShowMessage(added.Message);
         if (folder.Encryption == FolderEncryption.EndToEnd)
-            _shell.Dialog = new UnlockViewModel(_shell, added.FolderId, folder.Name, setup: !folder.RepositoryReady);
+            _shell.Push(new UnlockViewModel(_shell, added.FolderId, folder.Name, setup: !folder.RepositoryReady));
     }
 
     /// <summary>A new standard Backup folder's recovery key, shown until the page closes and never kept.</summary>
@@ -621,9 +623,7 @@ public sealed partial class AddFolderViewModel : ObservableObject
     public string CreatedText => $"\"{CreatedName}\" was created";
 
     [RelayCommand]
-    public void Close()
-    {
-        RecoveryKey = null;
-        if (_shell.AddFolderPage == this) _shell.AddFolderPage = null;
-    }
+    public void Close() => _shell.Close(this);
+
+    void IOverlay.OnClosed() => RecoveryKey = null;
 }

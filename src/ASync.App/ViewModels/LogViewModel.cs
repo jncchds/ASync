@@ -15,7 +15,7 @@ public enum LogFilterLevel { Everything, Info, Warnings, Errors }
 /// the system's log. Filters: the lowest level, a folder (or the agent), text in the message. New lines are fetched every
 /// <see cref="FollowEvery"/> while the page is open and not paused.
 /// </summary>
-public sealed partial class LogViewModel : ObservableObject
+public sealed partial class LogViewModel : ObservableObject, IOverlay
 {
     public const int PageSize = 300;
     /// <summary>Lines the page holds at most while following (older ones are dropped; "Older lines" fetches them again).</summary>
@@ -209,11 +209,12 @@ public sealed partial class LogViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void Close()
+    public void Close() => _shell.Close(this);
+
+    void IOverlay.OnClosed()
     {
         _stop.Cancel();
         _searchDelay?.Cancel();
-        _shell.CloseLog();
     }
 
     partial void OnSelectedSourceChanged(string value)

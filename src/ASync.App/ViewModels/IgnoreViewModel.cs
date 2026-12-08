@@ -15,7 +15,7 @@ public sealed record LocalEntry(string Name, bool IsDirectory, bool IsLink = fal
 /// cannot be ticked here. Directories are read when opened. <see cref="Save"/> hands the patterns to the caller (the agent's
 /// <c>set-excludes</c>, or the New folder form).
 /// </summary>
-public sealed partial class IgnoreViewModel : ObservableObject
+public sealed partial class IgnoreViewModel : ObservableObject, IOverlay
 {
     /// <summary>Entries listed per directory; the rest is counted.</summary>
     public const int MaxEntries = 1000;
@@ -225,6 +225,8 @@ public sealed partial class IgnoreViewModel : ObservableObject
 
     [RelayCommand]
     public void Cancel() => _close();
+
+    bool IOverlay.IsDialog => true;
 }
 
 /// <summary>One of this device's patterns, removable.</summary>

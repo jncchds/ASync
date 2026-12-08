@@ -113,7 +113,7 @@ public sealed class IgnoreTests
     {
         await using var f = await new ShellFixture().StartAndWait(Statuses.Connected(Statuses.Folder()));
         await f.Shell.OpenAddFolderAsync(join: false);
-        var page = f.Shell.AddFolderPage!;
+        var page = f.Shell.Open<AddFolderViewModel>()!;
         Assert.True(page.ShowPresets);
         Assert.All(page.Presets, p => Assert.Contains(DevicePlatform.Linux, p.Resolved.Preset.Platforms)); // the fake is a Linux computer
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -143,15 +143,15 @@ public sealed class IgnoreTests
         f.Platform.StorageAccess = storage;
         await f.StartAndWait(Statuses.Connected(Statuses.Folder()));
         await f.Shell.OpenAddFolderAsync(join: true);
-        var page = f.Shell.AddFolderPage!;
+        var page = f.Shell.Open<AddFolderViewModel>()!;
 
         Assert.Equal(["/storage/emulated/0", "/storage/emulated/0", "/storage/1234-ABCD", "/storage/1234-ABCD/DCIM"],
             page.Presets.Select(p => p.Resolved.Path));
         page.SelectedPreset = page.Presets.Single(p => p.Resolved.Preset.Id == "android-sd");
         Assert.Equal("/storage/1234-ABCD", page.LocalPath);
         Assert.Contains("/Android", page.DeviceExcludes);
-        Assert.NotNull(f.Shell.FolderDialog); // All files access is explained first
-        Assert.True(f.Shell.FolderDialog!.IsExplaining);
+        Assert.NotNull(f.Shell.Open<LocalFolderViewModel>()); // All files access is explained first
+        Assert.True(f.Shell.Open<LocalFolderViewModel>()!.IsExplaining);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class IgnoreTests
     {
         await using var f = await new ShellFixture().StartAndWait(Statuses.Connected(Statuses.Folder()));
         await f.Shell.OpenAddFolderAsync(join: true);
-        var page = f.Shell.AddFolderPage!;
+        var page = f.Shell.Open<AddFolderViewModel>()!;
         page.SelectedFolder = page.JoinableFolders.First();
         page.LocalPath = "/home/me/Shared";
         page.DeviceExcludes = ["*.iso"];
@@ -183,7 +183,7 @@ public sealed class IgnoreTests
         Assert.False(f.Shell.Dashboard.Folders.Single(x => x.Id == 3).CanIgnore);
 
         card.EditIgnoredCommand.Execute(null);
-        var dialog = f.Shell.IgnoreDialog!;
+        var dialog = f.Shell.Open<IgnoreViewModel>()!;
         Assert.Equal(["/Videos"], dialog.Excludes);
         Assert.True(dialog.HasFolderExcludes);
         dialog.NewPattern = "*.iso";
@@ -191,7 +191,7 @@ public sealed class IgnoreTests
         await dialog.SaveCommand.ExecuteAsync(null);
         Assert.Contains("set-excludes 1 2", f.Agent.Calls);
         Assert.Equal(["/Videos", "*.iso"], f.Agent.LastExcludes!);
-        Assert.Null(f.Shell.IgnoreDialog);
+        Assert.Null(f.Shell.Open<IgnoreViewModel>());
         Assert.Equal("ignored", f.Shell.Message);
     }
 
@@ -213,9 +213,9 @@ public sealed class IgnoreTests
             Named<Button>(window, "EditIgnored").Command!.Execute(null);
             await Pump(() => Shows(window, "IgnoreDialog") && Shows(window, "IgnoreTree"));
             Assert.True(Named<Border>(window, "IgnoreDialog").Bounds.Width <= 360);
-            Assert.Equal(["Videos", "a.txt"], f.Shell.IgnoreDialog!.Nodes.Select(n => n.Name)); // the real file system
+            Assert.Equal(["Videos", "a.txt"], f.Shell.Open<IgnoreViewModel>()!.Nodes.Select(n => n.Name)); // the real file system
             Assert.True(f.Shell.GoBack());
-            Assert.Null(f.Shell.IgnoreDialog);
+            Assert.Null(f.Shell.Open<IgnoreViewModel>());
         }
         finally { Directory.Delete(root, recursive: true); }
     }

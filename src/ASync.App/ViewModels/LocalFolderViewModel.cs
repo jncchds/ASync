@@ -12,7 +12,7 @@ namespace ASync.App.ViewModels;
 /// cards, USB drives), Download, anything but Android/data and Android/obb. Coming back from the system page with the
 /// permission switches to the picker (<see cref="IStorageAccess.Changed"/>).
 /// </summary>
-public sealed partial class LocalFolderViewModel : ObservableObject
+public sealed partial class LocalFolderViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
     private readonly IStorageAccess _storage;
@@ -245,9 +245,9 @@ public sealed partial class LocalFolderViewModel : ObservableObject
     [RelayCommand]
     public void Cancel() => Close();
 
-    private void Close()
-    {
-        _storage.Changed -= OnStorageChanged;
-        if (_shell.FolderDialog == this) _shell.FolderDialog = null;
-    }
+    private void Close() => _shell.Close(this);
+
+    bool IOverlay.IsDialog => true;
+
+    void IOverlay.OnClosed() => _storage.Changed -= OnStorageChanged;
 }

@@ -9,7 +9,7 @@ namespace ASync.App.ViewModels;
 /// never shown (password boxes), logged or kept; the fields are cleared as soon as they are sent. The recovery key is shown
 /// until the dialog closes and is not kept either.
 /// </summary>
-public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, string folderName, bool setup = false) : ObservableObject
+public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, string folderName, bool setup = false) : ObservableObject, IOverlay
 {
     public int FolderId { get; } = folderId;
     public string FolderName { get; } = folderName;
@@ -52,7 +52,7 @@ public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, 
 
     public bool HasError => Error is not null;
 
-    /// <summary>Setup done: the recovery key to write down (then only <see cref="DoneCommand"/>).</summary>
+    /// <summary>Setup done: the recovery key to write down (then only <see cref="CloseCommand"/>).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRecoveryKey), nameof(IsEntering))]
     public partial string? RecoveryKey { get; private set; }
@@ -74,7 +74,7 @@ public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, 
         try
         {
             var ok = await shell.RunAsync((s, ct) => s.UnlockAsync(FolderId, secret, ct)!);
-            if (ok) shell.Dialog = null;
+            if (ok) shell.Close(this);
             else TakeError();
         }
         finally
@@ -128,21 +128,18 @@ public sealed partial class UnlockViewModel(ShellViewModel shell, int folderId, 
         shell.ShowMessage(null);
     }
 
-    /// <summary>The recovery key was written down: close (it is not kept anywhere).</summary>
-    [RelayCommand]
-    private void Done()
-    {
-        RecoveryKey = null;
-        shell.Dialog = null;
-        shell.ShowMessage($"\"{FolderName}\" is set up and backs up from this {shell.Platform.DeviceNoun}.");
-    }
+    bool IOverlay.IsDialog => true;
 
+    /// <summary>Cancel, or (after setup) the recovery key was written down: close (it is not kept anywhere).</summary>
     [RelayCommand]
-    private void Cancel()
+    private void Close() => shell.Close(this);
+
+    void IOverlay.OnClosed()
     {
         Secret = "";
         Confirm = "";
-        if (RecoveryKey is not null) Done();
-        else shell.Dialog = null;
+        if (RecoveryKey is null) return;
+        RecoveryKey = null;
+        shell.ShowMessage($"\"{FolderName}\" is set up and backs up from this {shell.Platform.DeviceNoun}.");
     }
 }

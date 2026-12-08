@@ -200,4 +200,83 @@ public class ShellViewModelTests
         await f.Shell.OpenRepositoryCommand.ExecuteAsync(null);
         Assert.Equal(["https://github.com/jncchds/ASync"], f.Platform.Opened);
     }
+
+    // ── Overlay stack ─────────────────────────────────────────────────────────
+
+    private sealed class Overlay(bool dialog = false) : IOverlay
+    {
+        public int Closed { get; private set; }
+        public bool IsDialog => dialog;
+        public void OnClosed() => Closed++;
+    }
+
+    private sealed class OtherOverlay : IOverlay;
+
+    [Fact]
+    public async Task Overlays_PushAndPop_DialogsSitOverCovers_AndEachIsClosedOnce()
+    {
+        await using var f = new ShellFixture().Start(Statuses.Connected());
+        var shell = f.Shell;
+        Assert.Null(shell.Current);
+        Assert.False(shell.Pop());
+
+        var dialog = new Overlay(dialog: true);
+        var cover = new OtherOverlay();
+        shell.Push(dialog);
+        shell.Push(cover); // a cover opened later still sits below the dialog
+        Assert.Same(dialog, shell.Current);
+        Assert.Same(dialog, shell.CurrentDialog);
+        Assert.Same(cover, shell.CurrentCover);
+
+        Assert.True(shell.Pop());
+        Assert.Equal(1, dialog.Closed);
+        Assert.Same(cover, shell.Current);
+        Assert.Null(shell.CurrentDialog);
+
+        shell.Close(dialog); // not open any more: nothing happens
+        Assert.Equal(1, dialog.Closed);
+        Assert.True(shell.Pop());
+        Assert.Empty(shell.Overlays);
+    }
+
+    [Fact]
+    public async Task Overlays_PushReplacesOneOfTheSameType_AndMovesTheSameOneToTheTop()
+    {
+        await using var f = new ShellFixture().Start(Statuses.Connected());
+        var shell = f.Shell;
+        var first = new Overlay();
+        var other = new OtherOverlay();
+        shell.Push(first);
+        shell.Push(other);
+        shell.Push(first); // already open: to the top, not closed
+        Assert.Equal(0, first.Closed);
+        Assert.Equal([other, first], shell.Overlays);
+
+        var second = new Overlay();
+        shell.Push(second);
+        Assert.Equal(1, first.Closed);
+        Assert.Equal([other, second], shell.Overlays);
+        Assert.Same(second, shell.Open<Overlay>());
+    }
+
+    [Fact]
+    public async Task Back_ClosesTheLog_ThenSettings_ThenTheMessage()
+    {
+        await using var f = new ShellFixture().Start(Statuses.Connected(Statuses.Folder()));
+        await ShellFixture.Until(() => f.Shell.Page is DashboardViewModel);
+        f.Shell.OpenSettingsCommand.Execute(null);
+        await f.Shell.OpenLogCommand.ExecuteAsync(null);
+        f.Shell.ShowMessage("Synced.");
+        Assert.True(f.Shell.CoverFillsHeight);
+
+        Assert.True(f.Shell.GoBack());
+        Assert.Null(f.Shell.Open<LogViewModel>());
+        Assert.IsType<SettingsViewModel>(f.Shell.Current);
+        Assert.False(f.Shell.CoverFillsHeight);
+        Assert.True(f.Shell.GoBack());
+        Assert.Null(f.Shell.Current);
+        Assert.True(f.Shell.GoBack());
+        Assert.Null(f.Shell.Message);
+        Assert.False(f.Shell.GoBack());
+    }
 }

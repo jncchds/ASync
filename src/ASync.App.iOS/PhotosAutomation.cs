@@ -23,7 +23,7 @@ internal static class PhotosAutomation
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private static PhotosViewModel Dialog(ShellViewModel shell) => shell.PhotosDialog ?? throw new InvalidOperationException("The Photos screen is not open.");
+    private static PhotosViewModel Dialog(ShellViewModel shell) => shell.Open<PhotosViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.");
 
     private static FolderViewModel Folder(ShellViewModel shell, string id) =>
         shell.Dashboard.Folders.FirstOrDefault(f => f.Id.ToString(CultureInfo.InvariantCulture) == id)
@@ -66,7 +66,7 @@ internal static class PhotosAutomation
                 return IosPhotos.Access.CloudDownloads ? "on" : "off";
             case "photos-save":
                 await Dialog(shell).SaveCommand.ExecuteAsync(null);
-                return shell.PhotosDialog is null ? "saved" : State(shell);
+                return shell.Open<PhotosViewModel>() is null ? "saved" : State(shell);
             case "photos-force":
                 IosPhotoAccess.Forced = arg switch { "none" => MediaAccess.None, "partial" => MediaAccess.Partial, "full" => MediaAccess.Full, _ => null };
                 IosPhotos.Access.NotifyChanged();
@@ -136,7 +136,7 @@ internal static class PhotosAutomation
         }
     }
 
-    private static string State(ShellViewModel shell) => shell.PhotosDialog is not { } d ? "closed" : JsonSerializer.Serialize(new
+    private static string State(ShellViewModel shell) => shell.Open<PhotosViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
     {
         access = d.Access.ToString(), d.NeedsPermission, d.IsPartial, d.CanChooseMore, d.HasLocation, d.NoLocation, d.BackUpAll, d.IncludeVideos,
         d.IncludeScreenshots, d.OffersCloudDownloads, d.CloudDownloads, d.LibraryText, d.Error, d.Explanation, d.PartialText,

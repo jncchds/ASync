@@ -4,7 +4,8 @@
              xmlns:svc="using:ASync.App.Services"
              xmlns:sys="using:System"
              x:Class="ASync.App.Views.LocalFolderView"
-             x:DataType="vm:LocalFolderViewModel">
+             x:DataType="vm:LocalFolderViewModel"
+             MaxWidth="560" Margin="12,24">
   <UserControl.Styles>
     <!-- A folder row: the page's text colour, not the primary button's (white on the light theme's white). -->
     <Style Selector="Button.entry">

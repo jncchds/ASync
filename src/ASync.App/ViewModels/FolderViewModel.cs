@@ -113,7 +113,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             try { return await shell.RunAsync((s, ct) => s.SetCollectionsAsync(Id, selection, ct)!); }
             finally { Working = false; }
         });
-        shell.CollectionsDialog = dialog;
+        shell.Push(dialog);
         await dialog.LoadAsync();
     }
 
@@ -153,7 +153,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             try { return await shell.RunAsync((s, ct) => s.SetMediaAsync(Id, selection, ct)!); }
             finally { Working = false; }
         });
-        shell.PhotosDialog = dialog;
+        shell.Push(dialog);
         await dialog.LoadAlbumsAsync();
     }
 
@@ -442,7 +442,8 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     [RelayCommand(CanExecute = nameof(CanChange))]
     private void EditIgnored()
     {
-        shell.IgnoreDialog = new IgnoreViewModel($"What \"{Name}\" ignores on this {shell.Platform.DeviceNoun}", _folder.LocalPath,
+        IgnoreViewModel? dialog = null;
+        dialog = new IgnoreViewModel($"What \"{Name}\" ignores on this {shell.Platform.DeviceNoun}", _folder.LocalPath,
             _folder.FolderExcludes ?? [], _folder.DeviceExcludes ?? [],
             async excludes =>
             {
@@ -450,7 +451,8 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
                 try { return await shell.RunAsync((s, ct) => s.SetExcludesAsync(Id, excludes, ct)!); }
                 finally { Working = false; }
             },
-            () => shell.IgnoreDialog = null);
+            () => shell.Close(dialog!));
+        shell.Push(dialog);
     }
 
     [RelayCommand(CanExecute = nameof(CanChange))]
@@ -507,8 +509,8 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     {
         if (shell.Platform.Storage is { } storage)
         {
-            shell.FolderDialog = new LocalFolderViewModel(shell, storage, Name, SetRealPathAsync, () => ChooseSystemFolderCommand.ExecuteAsync(null),
-                HasLocalPath ? _folder.LocalPath : null);
+            shell.Push(new LocalFolderViewModel(shell, storage, Name, SetRealPathAsync, () => ChooseSystemFolderCommand.ExecuteAsync(null),
+                HasLocalPath ? _folder.LocalPath : null));
             return;
         }
         await ChooseSystemFolder();
@@ -573,11 +575,11 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     }
 
     [RelayCommand(CanExecute = nameof(CanBeUnlocked))]
-    private void Unlock() => shell.Dialog = new UnlockViewModel(shell, Id, Name);
+    private void Unlock() => shell.Push(new UnlockViewModel(shell, Id, Name));
 
     /// <summary>A new end-to-end folder: this device creates its repository (what `async-cli init-encryption` does).</summary>
     [RelayCommand(CanExecute = nameof(NeedsSetup))]
-    private void SetUpEncryption() => shell.Dialog = new UnlockViewModel(shell, Id, Name, setup: true);
+    private void SetUpEncryption() => shell.Push(new UnlockViewModel(shell, Id, Name, setup: true));
 
     public static string? Describe(RunConditionsDto? c)
     {

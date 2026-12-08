@@ -61,7 +61,7 @@ public sealed class CollectionsTests
         Assert.Contains("may not read the contacts", card.PhotoAccessText);
 
         await card.ChooseCollectionsCommand.ExecuteAsync(null);
-        var screen = f.Shell.CollectionsDialog!;
+        var screen = f.Shell.Open<CollectionsViewModel>()!;
         Assert.True(screen.NeedsPermission);
         Assert.Contains("never changes or deletes", screen.Explanation);
         Assert.Contains("only when you restore", screen.Explanation);
@@ -82,7 +82,7 @@ public sealed class CollectionsTests
             Statuses.Collection(FolderKind.Calendars, selection: new CollectionSelectionDto(false, [new("5", "Family"), new("99", "Gone")], 365)));
         var card = f.Shell.Dashboard.Folders.Single();
         await card.ChooseCollectionsCommand.ExecuteAsync(null);
-        var screen = f.Shell.CollectionsDialog!;
+        var screen = f.Shell.Open<CollectionsViewModel>()!;
         Assert.True(screen.IsCalendars);
         Assert.True(screen.ChooseSome);
         Assert.Equal([false, true, false], screen.Choices.Select(c => c.IsChecked));
@@ -96,16 +96,16 @@ public sealed class CollectionsTests
         Assert.False(sent.All);
         Assert.Equal(["Work", "Family", "Gone"], sent.Collections!.Select(c => c.Name)); // one the phone no longer lists is kept
         Assert.Null(sent.PastDays);
-        Assert.Null(f.Shell.CollectionsDialog);
+        Assert.Null(f.Shell.Open<CollectionsViewModel>());
 
         await card.ChooseCollectionsCommand.ExecuteAsync(null);
-        var again = f.Shell.CollectionsDialog!;
+        var again = f.Shell.Open<CollectionsViewModel>()!;
         foreach (var c in again.Choices) c.IsChecked = false;
         Assert.False(again.SaveCommand.CanExecute(null));
         again.BackUpAll = true;
         await again.SaveCommand.ExecuteAsync(null);
         Assert.True(f.Agent.LastCollections!.All);
-        Assert.True(f.Shell.CollectionsDialog is null);
+        Assert.True(f.Shell.Open<CollectionsViewModel>() is null);
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class CollectionsTests
     {
         await using var f = await PhoneAsync(MediaAccess.Full);
         await f.Shell.OpenAddFolderAsync(join: false);
-        var page = f.Shell.AddFolderPage!;
+        var page = f.Shell.Open<AddFolderViewModel>()!;
         Assert.True(page.OffersContacts);
         page.IsCalendarsMode = true;
         Assert.Equal("Calendars", page.Name);
@@ -169,7 +169,7 @@ public sealed class CollectionsTests
         page.IsContactsMode = true;
         Assert.Equal("Contacts", page.Name);
         await page.ChooseCollectionsCommand.ExecuteAsync(null);
-        var screen = f.Shell.CollectionsDialog!;
+        var screen = f.Shell.Open<CollectionsViewModel>()!;
         Assert.False(screen.IsCalendars);
         screen.ChooseSome = true;
         screen.Choices[1].IsChecked = true;
@@ -194,7 +194,7 @@ public sealed class CollectionsTests
             Folders = [.. f.Agent.FolderOptions.Folders, new DeviceJoinableFolderDto(12, "Family calendars", SyncMode.Backup, FolderEncryption.Transport, FolderKind.Calendars, "NAS", "cal", true, ["pixel"])],
         };
         await f.Shell.OpenAddFolderAsync(join: true);
-        var page = f.Shell.AddFolderPage!;
+        var page = f.Shell.Open<AddFolderViewModel>()!;
         page.SelectedFolder = page.JoinableFolders.Single(j => j.Id == 12);
         Assert.True(page.ForCollections);
         Assert.Equal("Choose calendars…", page.ChooseCollectionsText);
@@ -206,8 +206,8 @@ public sealed class CollectionsTests
         await using var _ = desktop;
         await desktop.StartAndWait(Statuses.Connected());
         await desktop.Shell.OpenAddFolderAsync(join: true);
-        Assert.False(desktop.Shell.AddFolderPage!.OffersCollections);
-        Assert.DoesNotContain(desktop.Shell.AddFolderPage.JoinableFolders, j => j.Id == 12);
+        Assert.False(desktop.Shell.Open<AddFolderViewModel>()!.OffersCollections);
+        Assert.DoesNotContain(desktop.Shell.Open<AddFolderViewModel>()!.JoinableFolders, j => j.Id == 12);
     }
 
     // ── Views ─────────────────────────────────────────────────────────────────
@@ -256,13 +256,13 @@ public sealed class CollectionsTests
         Assert.True(Named<Button>(window, "AllowCollections").IsEffectivelyVisible);
         Assert.Empty(Outside(window, 360));
         Named<Button>(window, "AllowCollections").Command!.Execute(null);
-        await Pump(() => f.Shell.CollectionsDialog is { Choices.Count: 3 });
+        await Pump(() => f.Shell.Open<CollectionsViewModel>() is { Choices.Count: 3 });
         Named<RadioButton>(window, "ChooseSome").IsChecked = true;
-        await Pump(() => f.Shell.CollectionsDialog!.ChooseSome);
+        await Pump(() => f.Shell.Open<CollectionsViewModel>()!.ChooseSome);
         Assert.True(window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "ChoiceList").IsEffectivelyVisible);
         Assert.True(Named<ComboBox>(window, "PastDays").IsEffectivelyVisible);
         Assert.Empty(Outside(window, 360));
         Named<Button>(window, "CloseCollections").Command!.Execute(null);
-        await Pump(() => f.Shell.CollectionsDialog is null);
+        await Pump(() => f.Shell.Open<CollectionsViewModel>() is null);
     }
 }

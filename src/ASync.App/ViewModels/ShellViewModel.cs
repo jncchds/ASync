@@ -91,29 +91,60 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     [ObservableProperty] public partial object Page { get; private set; }
 
-    /// <summary>The settings page, shown over <see cref="Page"/> while open.</summary>
-    [ObservableProperty] public partial SettingsViewModel? SettingsPage { get; private set; }
+    // ── Overlays ──────────────────────────────────────────────────────────────
 
-    /// <summary>The Log page (what the agent is doing), shown over everything but dialogs while open.</summary>
-    [ObservableProperty] public partial LogViewModel? LogPage { get; private set; }
+    private readonly List<IOverlay> _overlays = [];
 
-    /// <summary>New folder, or Add this device to a folder: shown over <see cref="Page"/> while open (task 18).</summary>
-    [ObservableProperty] public partial AddFolderViewModel? AddFolderPage { get; set; }
+    /// <summary>What is open over <see cref="Page"/>, bottom first.</summary>
+    public IReadOnlyList<IOverlay> Overlays => _overlays;
 
-    /// <summary>A dialog over everything (unlocking an end-to-end folder).</summary>
-    [ObservableProperty] public partial UnlockViewModel? Dialog { get; set; }
+    /// <summary>What is on top on screen (a dialog sits over every cover): what the back button closes.</summary>
+    public IOverlay? Current => CurrentDialog ?? CurrentCover;
 
-    /// <summary>Choosing a folder's place on a phone: the All files access explanation or the in-app picker.</summary>
-    [ObservableProperty] public partial LocalFolderViewModel? FolderDialog { get; set; }
+    /// <summary>The top cover, shown in place of <see cref="Page"/> below the top bar.</summary>
+    public IOverlay? CurrentCover => _overlays.LastOrDefault(o => !o.IsDialog);
 
-    /// <summary>What this device ignores in a folder (task 27): the tree and the patterns.</summary>
-    [ObservableProperty] public partial IgnoreViewModel? IgnoreDialog { get; set; }
+    /// <summary>The top cover is the Log, which scrolls its own list (the others scroll in the shell).</summary>
+    public bool CoverFillsHeight => CurrentCover is LogViewModel;
 
-    /// <summary>A Photos folder's screen (task 19): the permission's explanation, then what to back up.</summary>
-    [ObservableProperty] public partial PhotosViewModel? PhotosDialog { get; set; }
+    /// <summary>The top dialog, over everything.</summary>
+    public IOverlay? CurrentDialog => _overlays.LastOrDefault(o => o.IsDialog);
 
-    /// <summary>A Contacts or Calendars folder's screen (task 20): the permission's explanation, then what to back up.</summary>
-    [ObservableProperty] public partial CollectionsViewModel? CollectionsDialog { get; set; }
+    /// <summary>The open overlay of this type (the top one), or null.</summary>
+    public T? Open<T>() where T : class, IOverlay => _overlays.OfType<T>().LastOrDefault();
+
+    /// <summary>Shows an overlay on top. One of the same type that is open is closed first; the same one moves to the top.</summary>
+    public void Push(IOverlay overlay)
+    {
+        if (!_overlays.Remove(overlay))
+            foreach (var same in _overlays.Where(o => o.GetType() == overlay.GetType()).ToList()) Close(same);
+        _overlays.Add(overlay);
+        OverlaysChanged();
+    }
+
+    /// <summary>Closes the top overlay. False when nothing is open.</summary>
+    public bool Pop()
+    {
+        if (Current is not { } top) return false;
+        Close(top);
+        return true;
+    }
+
+    /// <summary>Closes an overlay wherever it is on the stack (nothing when it is not open).</summary>
+    public void Close(IOverlay overlay)
+    {
+        if (!_overlays.Remove(overlay)) return;
+        overlay.OnClosed();
+        OverlaysChanged();
+    }
+
+    private void OverlaysChanged()
+    {
+        OnPropertyChanged(nameof(Current));
+        OnPropertyChanged(nameof(CurrentCover));
+        OnPropertyChanged(nameof(CoverFillsHeight));
+        OnPropertyChanged(nameof(CurrentDialog));
+    }
 
     /// <summary>A short message at the top: what an action did, or why it failed.</summary>
     [ObservableProperty]
@@ -272,15 +303,14 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         {
             Enroll.Update(status);
             Page = Enroll;
-            SettingsPage = null;
-            AddFolderPage = null;
+            foreach (var o in _overlays.Where(o => o is SettingsViewModel or AddFolderViewModel).ToList()) Close(o);
         }
         else
         {
             Dashboard.Update(status);
             Page = Dashboard;
         }
-        SettingsPage?.Update(status);
+        Open<SettingsViewModel>()?.Update(status);
         foreach (var f in status.Folders)
             if (f.LastResult is { Ok: false, Skipped: false }) _failing.Add(f.FolderId);
             else _failing.Remove(f.FolderId);
@@ -425,30 +455,28 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     {
         var settings = new SettingsViewModel(this);
         if (Status is { } status) settings.Update(status);
-        SettingsPage = settings;
+        Push(settings);
     }
-
-    [RelayCommand]
-    public void CloseSettings() => SettingsPage = null;
 
     [RelayCommand]
     private Task OpenLog()
     {
-        if (LogPage is { } open) return open.ReloadCommand.ExecuteAsync(null);
+        if (Open<LogViewModel>() is { } open)
+        {
+            Push(open);
+            return open.ReloadCommand.ExecuteAsync(null);
+        }
         var page = new LogViewModel(this);
-        LogPage = page;
+        Push(page);
         return page.StartAsync();
     }
-
-    /// <summary>Closes the Log page (its <see cref="LogViewModel.Close"/> stops following first).</summary>
-    public void CloseLog() => LogPage = null;
 
     /// <summary>Opens New folder (or, with <paramref name="join"/>, Add this device to a folder) and asks the agent what this device may do.</summary>
     public Task OpenAddFolderAsync(bool join)
     {
         var page = new AddFolderViewModel(this, join);
-        SettingsPage = null;
-        AddFolderPage = page;
+        if (Open<SettingsViewModel>() is { } settings) Close(settings);
+        Push(page);
         return page.ReloadCommand.ExecuteAsync(null);
     }
 
@@ -459,55 +487,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     private Task JoinFolder() => OpenAddFolderAsync(join: true);
 
     /// <summary>
-    /// The system's back gesture (Android's back button): closes the dialog (cancelled, its secret cleared), else the
-    /// settings, else the message. False when there is nothing to close: the head then lets the system go back.
+    /// The system's back gesture (Android's back button, Escape): closes the top overlay (a dialog is cancelled, its
+    /// secret cleared), else the message. False when there is nothing to close: the head then lets the system go back.
     /// </summary>
     public bool GoBack()
     {
-        if (IgnoreDialog is not null)
-        {
-            IgnoreDialog = null;
-            return true;
-        }
-        if (CollectionsDialog is { } collections)
-        {
-            collections.Close();
-            CollectionsDialog = null;
-            return true;
-        }
-        if (PhotosDialog is { } photos)
-        {
-            photos.Close();
-            PhotosDialog = null;
-            return true;
-        }
-        if (FolderDialog is { } folderDialog)
-        {
-            folderDialog.Cancel();
-            FolderDialog = null;
-            return true;
-        }
-        if (Dialog is { } dialog)
-        {
-            dialog.CancelCommand.Execute(null);
-            Dialog = null;
-            return true;
-        }
-        if (LogPage is { } log)
-        {
-            log.Close();
-            return true;
-        }
-        if (AddFolderPage is { } addFolder)
-        {
-            addFolder.Close();
-            return true;
-        }
-        if (SettingsPage is not null)
-        {
-            CloseSettings();
-            return true;
-        }
+        if (Pop()) return true;
         if (Message is not null)
         {
             ShowMessage(null);

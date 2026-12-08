@@ -37,7 +37,7 @@ public sealed record PastChoice(int? Days, string Label)
 /// the own server's storage; adding is asked only for a restore); then what to back up: everything, or chosen accounts / calendars of
 /// the phone's own list, and for calendars how far back. Opened from a folder's card and from New folder / Add to a folder.
 /// </summary>
-public sealed partial class CollectionsViewModel : ObservableObject
+public sealed partial class CollectionsViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
     private readonly SynchronizationContext? _context = SynchronizationContext.Current;
@@ -211,9 +211,12 @@ public sealed partial class CollectionsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void Close()
+    public void Close() => _shell.Close(this);
+
+    bool IOverlay.IsDialog => true;
+
+    void IOverlay.OnClosed()
     {
         if (_access is not null) _access.Changed -= OnAccessChanged;
-        if (_shell.CollectionsDialog == this) _shell.CollectionsDialog = null;
     }
 }

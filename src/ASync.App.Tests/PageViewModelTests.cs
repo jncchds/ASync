@@ -219,7 +219,7 @@ public class PageViewModelTests
         var folder = f.Shell.Dashboard.Folders.Single();
         Assert.True(folder.UnlockCommand.CanExecute(null));
         folder.UnlockCommand.Execute(null);
-        var dialog = Assert.IsType<UnlockViewModel>(f.Shell.Dialog);
+        var dialog = Assert.IsType<UnlockViewModel>(f.Shell.Open<UnlockViewModel>());
         Assert.False(dialog.UnlockCommand.CanExecute(null));
 
         dialog.Secret = "correct horse battery staple";
@@ -227,7 +227,7 @@ public class PageViewModelTests
 
         Assert.Equal("correct horse battery staple", f.Agent.LastSecret);
         Assert.Equal("", dialog.Secret);
-        Assert.Null(f.Shell.Dialog);
+        Assert.Null(f.Shell.Open<UnlockViewModel>());
         Assert.Equal("unlocked", f.Shell.Message);
     }
 
@@ -236,17 +236,17 @@ public class PageViewModelTests
     {
         await using var f = await StartAsync(Statuses.Connected(Statuses.Folder() with { Encryption = FolderEncryption.EndToEnd, Locked = true }));
         f.Shell.Dashboard.Folders.Single().UnlockCommand.Execute(null);
-        var dialog = f.Shell.Dialog!;
+        var dialog = f.Shell.Open<UnlockViewModel>()!;
         f.Agent.Fail = new ControlException("Wrong passphrase or recovery key.");
         dialog.Secret = "wrong secret";
         await dialog.UnlockCommand.ExecuteAsync(null);
 
-        Assert.Same(dialog, f.Shell.Dialog);
+        Assert.Same(dialog, f.Shell.Open<UnlockViewModel>());
         Assert.Equal("Wrong passphrase or recovery key.", dialog.Error);
         Assert.Equal("", dialog.Secret);
         Assert.Null(f.Shell.Message);
-        dialog.CancelCommand.Execute(null);
-        Assert.Null(f.Shell.Dialog);
+        dialog.CloseCommand.Execute(null);
+        Assert.Null(f.Shell.Open<UnlockViewModel>());
     }
 
     // ── Settings ──────────────────────────────────────────────────────────────
@@ -256,7 +256,7 @@ public class PageViewModelTests
     {
         await using var f = await StartAsync(Statuses.Connected());
         f.Shell.OpenSettingsCommand.Execute(null);
-        var settings = f.Shell.SettingsPage!;
+        var settings = f.Shell.Open<SettingsViewModel>()!;
         Assert.Equal("laptop · alice on https://sync.example.com", settings.DeviceText);
         Assert.Equal("Agent 9.9.9 (background service, pid 4242)", settings.AgentText);
         Assert.Equal("ASync 1.2.3", settings.AppText);
@@ -269,7 +269,7 @@ public class PageViewModelTests
         Assert.True(f.Platform.StartAtLogin);
 
         settings.CloseCommand.Execute(null);
-        Assert.Null(f.Shell.SettingsPage);
+        Assert.Null(f.Shell.Open<SettingsViewModel>());
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public class PageViewModelTests
     {
         await using var f = await StartAsync(Statuses.Connected());
         f.Shell.OpenSettingsCommand.Execute(null);
-        var settings = f.Shell.SettingsPage!;
+        var settings = f.Shell.Open<SettingsViewModel>()!;
 
         settings.SignOutCommand.Execute(null);
         Assert.True(settings.ConfirmingSignOut);
@@ -287,7 +287,7 @@ public class PageViewModelTests
         settings.SignOutCommand.Execute(null);
         await settings.ConfirmSignOutCommand.ExecuteAsync(null);
         Assert.Equal(["forget"], f.Agent.Calls);
-        Assert.Null(f.Shell.SettingsPage);
+        Assert.Null(f.Shell.Open<SettingsViewModel>());
 
         f.Agent.PushStatus(Statuses.NotEnrolled());
         await ShellFixture.Until(() => f.Shell.Page is EnrollViewModel);

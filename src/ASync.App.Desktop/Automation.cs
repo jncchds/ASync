@@ -100,8 +100,8 @@ internal static class Automation
     private static JsonObject State(ShellViewModel shell, MainWindow window) => new()
     {
         ["page"] = shell.Page.GetType().Name,
-        ["settings"] = shell.SettingsPage is not null,
-        ["dialog"] = shell.Dialog?.GetType().Name,
+        ["settings"] = shell.Open<SettingsViewModel>() is not null,
+        ["dialog"] = shell.CurrentDialog?.GetType().Name,
         ["tray"] = shell.TrayStatus.ToString(),
         ["trayToolTip"] = shell.TrayToolTip,
         ["message"] = shell.Message,

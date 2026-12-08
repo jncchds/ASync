@@ -140,7 +140,7 @@ public sealed class AllFilesAccessTests : IDisposable
         await using var _ = f;
         var folder = f.Shell.Dashboard.Folders.Single();
         await folder.ChooseFolderCommand.ExecuteAsync(null);
-        var dialog = f.Shell.FolderDialog!;
+        var dialog = f.Shell.Open<LocalFolderViewModel>()!;
         Assert.True(dialog.IsExplaining);
         Assert.Contains("All files access", LocalFolderViewModel.Explanation);
 
@@ -166,7 +166,7 @@ public sealed class AllFilesAccessTests : IDisposable
         // The root of the storage can be chosen.
         await dialog.UseThisFolderCommand.ExecuteAsync(null);
         Assert.Contains($"set-path 1 {PhoneStorage.Normalize(_internal)}", f.Agent.Calls);
-        Assert.Null(f.Shell.FolderDialog);
+        Assert.Null(f.Shell.Open<LocalFolderViewModel>());
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed class AllFilesAccessTests : IDisposable
         var (f, _) = await PhoneAsync("", granted: true);
         await using var __ = f;
         await f.Shell.Dashboard.Folders.Single().ChooseFolderCommand.ExecuteAsync(null);
-        var dialog = f.Shell.FolderDialog!;
+        var dialog = f.Shell.Open<LocalFolderViewModel>()!;
         Assert.True(dialog.IsPicking);
         Assert.Equal(["Internal storage", "SD card"], dialog.Volumes.Select(v => v.Label));
 
@@ -211,7 +211,7 @@ public sealed class AllFilesAccessTests : IDisposable
         var (f, _) = await PhoneAsync("content://com.android.externalstorage.documents/tree/primary%3ADCIM%2FCamera", granted: true);
         await using var __ = f;
         await f.Shell.Dashboard.Folders.Single().ChooseFolderCommand.ExecuteAsync(null);
-        Assert.Equal("Internal storage › DCIM › Camera", f.Shell.FolderDialog!.Breadcrumb);
+        Assert.Equal("Internal storage › DCIM › Camera", f.Shell.Open<LocalFolderViewModel>()!.Breadcrumb);
     }
 
     [Fact]
@@ -221,8 +221,8 @@ public sealed class AllFilesAccessTests : IDisposable
         await using var __ = f;
         f.Platform.NextPick = "content://com.android.externalstorage.documents/tree/primary%3ASync";
         await f.Shell.Dashboard.Folders.Single().ChooseFolderCommand.ExecuteAsync(null);
-        await f.Shell.FolderDialog!.UseSystemPickerCommand.ExecuteAsync(null);
-        Assert.Null(f.Shell.FolderDialog);
+        await f.Shell.Open<LocalFolderViewModel>()!.UseSystemPickerCommand.ExecuteAsync(null);
+        Assert.Null(f.Shell.Open<LocalFolderViewModel>());
         Assert.Contains("set-path 1 content://com.android.externalstorage.documents/tree/primary%3ASync", f.Agent.Calls);
     }
 
@@ -233,7 +233,7 @@ public sealed class AllFilesAccessTests : IDisposable
         await using var __ = f;
         await f.Shell.Dashboard.Folders.Single().ChooseFolderCommand.ExecuteAsync(null);
         Assert.True(f.Shell.GoBack());
-        Assert.Null(f.Shell.FolderDialog);
+        Assert.Null(f.Shell.Open<LocalFolderViewModel>());
     }
 
     // ── Switching a document tree to its real path ────────────────────────────
@@ -298,7 +298,7 @@ public sealed class AllFilesAccessTests : IDisposable
         Assert.False(new SettingsViewModel(f.Shell).HasStorage);
         f.Platform.NextPick = "/home/alice/Elsewhere";
         await f.Shell.Dashboard.Folders.Single().ChooseFolderCommand.ExecuteAsync(null);
-        Assert.Null(f.Shell.FolderDialog);
+        Assert.Null(f.Shell.Open<LocalFolderViewModel>());
         Assert.Contains("set-path 1 /home/alice/Elsewhere", f.Agent.Calls);
     }
 
@@ -353,7 +353,7 @@ public sealed class AllFilesAccessTests : IDisposable
         Assert.True(color.R + color.G + color.B < 3 * 160, $"folder names are drawn in {color}, too light on a white card");
         Assert.True(Named<Border>(window, "Picker").Bounds.Width <= 360);
 
-        f.Shell.FolderDialog!.CancelCommand.Execute(null);
+        f.Shell.Open<LocalFolderViewModel>()!.CancelCommand.Execute(null);
         f.Shell.OpenSettingsCommand.Execute(null);
         await Pump(() => Shows(window, "StorageCard"));
         Assert.StartsWith("All files access is on", Named<TextBlock>(window, "StorageText").Text);

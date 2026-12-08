@@ -2,7 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ASync.App.ViewModels"
              x:Class="ASync.App.Views.PhotosView"
-             x:DataType="vm:PhotosViewModel">
+             x:DataType="vm:PhotosViewModel"
+             VerticalAlignment="Center" MaxWidth="560" Margin="12,24">
   <Border Classes="card" Name="PhotosCard" BoxShadow="0 8 32 0 #40000000" Padding="14">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="12">

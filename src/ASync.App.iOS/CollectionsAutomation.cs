@@ -31,7 +31,7 @@ internal static class CollectionsAutomation
         shell.Dashboard.Folders.FirstOrDefault(f => f.Id.ToString(CultureInfo.InvariantCulture) == id)
         ?? throw new InvalidOperationException($"No folder {id} on the dashboard.");
 
-    private static string State(ShellViewModel shell) => shell.CollectionsDialog is not { } d ? "closed" : JsonSerializer.Serialize(new
+    private static string State(ShellViewModel shell) => shell.Open<CollectionsViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
     {
         kind = d.Kind.ToString(), access = d.Access.ToString(), d.NeedsPermission, d.BackUpAll, past = d.SelectedPast.Days, d.ListText, d.Error,
         d.Explanation, note = d.PlatformNote, d.AccessText,
@@ -43,7 +43,7 @@ internal static class CollectionsAutomation
 
     public static async Task<string?> RunAsync(string op, string arg, ShellViewModel shell)
     {
-        CollectionsViewModel Dialog() => shell.CollectionsDialog ?? throw new InvalidOperationException("The Contacts / Calendars screen is not open.");
+        CollectionsViewModel Dialog() => shell.Open<CollectionsViewModel>() ?? throw new InvalidOperationException("The Contacts / Calendars screen is not open.");
         var runtime = IosAgent.Runtime;
         var parts = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         switch (op)
@@ -73,7 +73,7 @@ internal static class CollectionsAutomation
             }
             case "pim-save":
                 await Dialog().SaveCommand.ExecuteAsync(null);
-                return shell.CollectionsDialog is null ? "saved" : State(shell);
+                return shell.Open<CollectionsViewModel>() is null ? "saved" : State(shell);
             case "pim-force":
             {
                 var access = Access(parts[0]);

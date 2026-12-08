@@ -2,7 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ASync.App.ViewModels"
              x:Class="ASync.App.Views.UnlockView"
-             x:DataType="vm:UnlockViewModel">
+             x:DataType="vm:UnlockViewModel"
+             VerticalAlignment="Center" MaxWidth="460" Margin="16">
   <Border Classes="card" BoxShadow="0 8 32 0 #40000000">
     <StackPanel Spacing="12">
       <TextBlock Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" />
@@ -29,7 +30,7 @@
         <WrapPanel ItemSpacing="8" LineSpacing="8">
           <Button Name="Unlock" Content="Unlock" Command="{Binding UnlockCommand}" IsDefault="{Binding IsUnlock}" IsVisible="{Binding IsUnlock}" />
           <Button Name="SetUp" Content="Set up" Command="{Binding SetUpCommand}" IsDefault="{Binding IsSetup}" IsVisible="{Binding IsSetup}" />
-          <Button Classes="secondary" Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" />
+          <Button Classes="secondary" Content="Cancel" Command="{Binding CloseCommand}" IsCancel="True" />
           <ProgressBar IsIndeterminate="True" Width="80" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
         </WrapPanel>
       </StackPanel>
@@ -41,7 +42,7 @@
         <SelectableTextBlock Name="RecoveryKey" Classes="mono" Text="{Binding RecoveryKey}" TextWrapping="Wrap" FontSize="15" />
         <TextBlock Classes="muted small" TextWrapping="Wrap"
                    Text="With the passphrase or this key you can restore the backups on any device. Without both, nobody can: not you, not the server's admin." />
-        <Button Name="Done" Content="I have written it down" Command="{Binding DoneCommand}" HorizontalAlignment="Left" />
+        <Button Name="Done" Content="I have written it down" Command="{Binding CloseCommand}" HorizontalAlignment="Left" />
       </StackPanel>
     </StackPanel>
   </Border>

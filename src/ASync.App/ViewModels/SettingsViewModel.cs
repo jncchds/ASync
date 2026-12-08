@@ -6,7 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace ASync.App.ViewModels;
 
 /// <summary>Start at login, theme, notifications, the web UI, versions, and signing this device out.</summary>
-public sealed partial class SettingsViewModel : ObservableObject
+public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
 
@@ -197,7 +197,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         ConfirmingSignOut = false;
         var ok = await _shell.RunAsync((s, ct) => s.ForgetAsync(ct)!);
-        if (ok) _shell.CloseSettings();
+        if (ok) _shell.Close(this);
         else if (_shell.MessageIsError) Error = _shell.Message;
     }
 
@@ -205,5 +205,5 @@ public sealed partial class SettingsViewModel : ObservableObject
     private Task OpenWebUi() => _shell.OpenWebUiCommand.ExecuteAsync(null);
 
     [RelayCommand]
-    private void Close() => _shell.CloseSettings();
+    private void Close() => _shell.Close(this);
 }

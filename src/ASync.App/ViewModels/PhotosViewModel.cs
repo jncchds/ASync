@@ -24,7 +24,7 @@ public sealed partial class AlbumChoice(string id, string name, int photos, int 
 /// Photos folder's card (<see cref="FolderViewModel"/>) and from New folder / Add to a folder (<see cref="AddFolderViewModel"/>),
 /// each with its own <c>apply</c>.
 /// </summary>
-public sealed partial class PhotosViewModel : ObservableObject
+public sealed partial class PhotosViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
     private readonly SynchronizationContext? _context = SynchronizationContext.Current;
@@ -217,9 +217,12 @@ public sealed partial class PhotosViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void Close()
+    public void Close() => _shell.Close(this);
+
+    bool IOverlay.IsDialog => true;
+
+    void IOverlay.OnClosed()
     {
         if (_access is not null) _access.Changed -= OnAccessChanged;
-        if (_shell.PhotosDialog == this) _shell.PhotosDialog = null;
     }
 }

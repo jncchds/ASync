@@ -93,57 +93,25 @@
       <ContentControl Name="PageHost" Content="{Binding Page}" MaxWidth="860" Padding="16" />
     </ScrollViewer>
 
-    <!-- Settings cover the page while open. -->
-    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding SettingsPage, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <ContentControl Name="SettingsHost" Content="{Binding SettingsPage}" MaxWidth="860" Padding="16" />
+    <!-- The top cover (Settings, New folder, Log) in place of the page. The Log scrolls its own list. -->
+    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding CurrentCover, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ScrollViewer Name="CoverScroll" HorizontalScrollBarVisibility="Disabled" Classes.fill="{Binding CoverFillsHeight}">
+        <ScrollViewer.Styles>
+          <Style Selector="ScrollViewer.fill">
+            <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+          </Style>
+          <Style Selector="ScrollViewer.fill > ContentControl">
+            <Setter Property="MaxWidth" Value="1100" />
+          </Style>
+        </ScrollViewer.Styles>
+        <ContentControl Name="CoverHost" Content="{Binding CurrentCover}" MaxWidth="860" Padding="16" />
       </ScrollViewer>
     </Border>
 
-    <!-- New folder / Add this device to a folder cover the page while open. -->
-    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding AddFolderPage, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <ContentControl Name="AddFolderHost" Content="{Binding AddFolderPage}" MaxWidth="860" Padding="16" />
-      </ScrollViewer>
-    </Border>
-
-    <!-- The Log page covers the pages while open (it scrolls its own list). -->
-    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding LogPage, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="LogHost" Content="{Binding LogPage}" MaxWidth="1100" Padding="16" />
-    </Border>
-
-    <!-- Dialogs (unlock) over everything. -->
+    <!-- The top dialog over everything (each dialog view sets its width and placement). -->
     <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="DialogHost" Content="{Binding Dialog}" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="460" Margin="16" />
-    </Border>
-
-    <!-- Where a folder lives on a phone: the All files access explanation, or the in-app picker (tall: the screen's height). -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding FolderDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="FolderDialogHost" Content="{Binding FolderDialog}" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
-                      MaxWidth="560" Margin="12,24" />
-    </Border>
-
-    <!-- What this device ignores in a folder: the tree and the patterns (tall like the folder picker). -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding IgnoreDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="IgnoreDialogHost" Content="{Binding IgnoreDialog}" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
-                      MaxWidth="640" Margin="12,24" />
-    </Border>
-
-    <!-- A Photos folder: the permission, then what to back up (tall like the folder picker). -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding PhotosDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="PhotosDialogHost" Content="{Binding PhotosDialog}" VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                      MaxWidth="560" Margin="12,24" />
-    </Border>
-
-    <!-- A Contacts or Calendars folder: the permission, then what to back up. -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding CollectionsDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="CollectionsDialogHost" Content="{Binding CollectionsDialog}" VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                      MaxWidth="560" Margin="12,24" />
+            IsVisible="{Binding CurrentDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ContentControl Name="DialogHost" Content="{Binding CurrentDialog}" />
     </Border>
   </Grid>
 </UserControl>
