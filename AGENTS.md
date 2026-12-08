@@ -241,9 +241,8 @@ Implemented (task 18, adding folders from the apps; migration `DevicesAddFolders
 - **Device.MayAddFolders** (bool): the device may create folders of its owner with itself attached, and join and leave
   the owner's folders. Set at enrollment: true for a one-time code and the device-code flow, false for a reusable code;
   false for every device from before the migration (the person switches it on, see "Adding folders from the apps").
-- **Folder.CreatedByDeviceId** (Guid?, no foreign key: devices are revoked, not deleted, and the note outlives a removed
-  device) and **CreatedByDeviceName** (up to 100 characters, the name then): where a folder made by a device came from;
-  null for folders made in the web UI. Only the server keeps it (no DTO carries it since C4).
+- `Folder.CreatedByDeviceId`/`CreatedByDeviceName` (where a folder made by a device came from) were dropped in the
+  cleanup (migration `DropFolderCreatedByDevice`): nothing read them.
 
 Implemented (task 27, presets and per-device ignore rules; migration `DeviceExcludes`; see "Folder presets and ignore rules"):
 
@@ -371,8 +370,8 @@ code lives in `Services/DeviceProvisioningService.cs` (API: `DevicesController` 
    `Source` is the device id), alerts and settings carry on. `DeviceProvisioningService.ReclaimAsync`: the earlier device
    takes the reinstall's public key, app version, push registration and reported albums/calendars, and is active again;
    the reinstall is revoked with `Device.ReplacedById` = the earlier one. `IDeviceRepository.ReclaimAsync` (one
-   transaction) moves the reinstall's memberships to the earlier device where it is not in the folder yet, drops the rest,
-   and re-credits `Folder.CreatedByDeviceId`. Both devices get `device.revoked` and are disconnected.
+   transaction) moves the reinstall's memberships to the earlier device where it is not in the folder yet and drops the
+   rest. Both devices get `device.revoked` and are disconnected.
    - **Sign-in follows the replacement:** a challenge for a revoked id with `ReplacedById` (up to 5 hops) is verified with the
      replacement's key over the id the client signed, and the token is for the replacement. `DeviceTokenDto` carries
      `DeviceId` and `DeviceName`; a client whose id differs switches (`AsyncApiClient.IdentityReplaced`: `AgentRuntime` and the
@@ -1473,7 +1472,7 @@ had to wait for a computer. Now the shared app (`ASync.App`, so the Android and 
   only, no overlapping roots, no `.async`, end-to-end and the non-Files kinds Backup-only, a deleted folder's data still
   being purged, a Transport Backup repository with its recovery key, taking over an existing repository with one). The
   membership is validated before anything is made on the storage (a refused local path or a Mirror without a direction
-  leaves no repository behind) and saved with the folder in one `SaveChanges`. The folder notes `CreatedByDevice*`.
+  leaves no repository behind) and saved with the folder in one `SaveChanges`.
 - `POST /api/sync/folders/{id}/join {localPath, direction, expectedRevision}` → `DeviceFolderDto`: `FolderService.JoinAsync`
   = `AttachDeviceAsync` (the web UI's) for the calling device only; a folder of someone else is 404, one it is already in
   409 ("already syncs"), a stale revision 409.

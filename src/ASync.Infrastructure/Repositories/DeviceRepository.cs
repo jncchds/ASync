@@ -34,8 +34,6 @@ public class DeviceRepository(AppDbContext db) : IDeviceRepository
             .Where(m => m.DeviceId == reinstall.Id && !db.FolderDevices.Any(o => o.FolderId == m.FolderId && o.DeviceId == reclaimed.Id))
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.DeviceId, reclaimed.Id));
         await db.FolderDevices.Where(m => m.DeviceId == reinstall.Id).ExecuteDeleteAsync();
-        await db.Folders.Where(f => f.CreatedByDeviceId == reinstall.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(f => f.CreatedByDeviceId, reclaimed.Id));
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
