@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -84,7 +85,7 @@ public class ScreenshotTests
             window.Height = height;
             Dispatcher.UIThread.RunJobs();
             using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("no frame");
-            frame.Save(Path.Combine(Directory!, $"phone-{name}-{theme}.png"));
+            frame.Save(Path.Combine(Directory!, $"phone-{name}-{theme}.png"), PngBitmapEncoderOptions.Default);
             window.Height = 844;
         }
         Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
