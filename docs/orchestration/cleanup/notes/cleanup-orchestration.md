@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: feedback
   originSessionId: 350c2166-7902-4d4f-8014-c3f81fe62499
-  modified: 2026-12-08T08:31:03.003Z
+  modified: 2026-12-08T10:24:23.278Z
 ---
 
 Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, session id 350c2166-7902-4d4f-8014-c3f81fe62499). It runs from worktree `.claude/worktrees/cleanup` on the integration branch `cleanup`, which is pushed to origin. Task branches `task/cNN-*` merge into `cleanup`; `cleanup` goes into local `main` (never push main). Records live in `docs/orchestration/cleanup/` (plan, briefs/common.md, briefs/task-cNN.md, reports/).
@@ -36,3 +36,5 @@ Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, ses
 - 2026-12-07 21:05: C3 worktree and branches removed, worker stopped. C4 had no pid (blocked waiting for mockup feedback) and was revived with --resume. Orchestrator ref is now 4e9735; refs change on every restart, so workers find it by id with `claude agents --json`.
 - 2026-12-07: the user added task D1 (open-layout backups design doc, no code; see [[open-layout-backups]]) after C4, before C5.
 - 2026-12-08: C4 merged into cleanup (bb728dd); worktree and branches removed, worker stopped. The user said D1 must **implement** (not only design) "in a logical way": the design doc and its questions first, then the implementation in mergeable steps; D2 continues if it doesn't fit in one session.
+- 2026-12-08: D1 started — worker "ASync D1 open layout" (id 605169eb), branch task/d01-open-layout.
+- 2026-12-08: D1 merged into cleanup (a5cdc14): the design (one copy of history via pending/, default encryption None), the engine, backup runs, the server, and the encryption choice in web and app. The D1 worker was still "working" after its report, so its worktree is kept until it is idle. D2 brief written: media templates, conversion, adoption by hash, E2E Mirror/TwoWay, preserve by file id, stale e2e checks, retiring the old formats.

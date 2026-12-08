@@ -77,7 +77,7 @@ Records go in `docs/orchestration/cleanup/`: `README.md`, `plan.md` (this plan),
 | C6 | App UI unification (mockups first) | Theme classes `Border.dialog` (Shadow token), `TextBlock.h3` and `notice` banners; remove the inline styles and the redundant `TextWrapping`. App.axaml takes its Fluent keys from the tokens, and the tray uses the palette. Fix the `BorderBrush` bug. Folder card: the main actions plus a "More…" menu, and one Choose/Change folder button. Labels match the web (modes, kinds, all alert kinds). Icons in one style. Settings trimmed (no Updates card on phones, one GitHub link, a single web-UI entry point plus the tray). Log filter becomes one level drop-down. Screenshots on desktop (Xvfb) and phone width. |
 | C7 | End-to-end check and docs | Full stack in Docker. The smoke scripts that are left, `smoke-desktop.sh`, and the Android emulator smoke test if the machine allows it. **One** iOS CI run (`ios-ci/c7`), then delete the branch. Final AGENTS.md/README pass, release-notes summary, and a final report in `docs/orchestration/cleanup/`. |
 
-Order: C1 → C2 → C3 → C4 → D1 → C5 → C6 → C7. C3 follows C1 because the UI drops branches for fields the server now always sends.
+Order: C1 → C2 → C3 → C4 → D1 → D2 → C5 → C6 → C7. C3 follows C1 because the UI drops branches for fields the server now always sends.
 
 ## Orchestrator setup (after approval)
 1. Create the orchestrator worktree `.claude/worktrees/cleanup` on branch `cleanup`, from `main`. Merges themselves land in local `main` per project memory.
