@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: feedback
   originSessionId: 350c2166-7902-4d4f-8014-c3f81fe62499
-  modified: 2026-12-08T10:24:23.278Z
+  modified: 2026-12-08T14:18:11.578Z
 ---
 
 Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, session id 350c2166-7902-4d4f-8014-c3f81fe62499). It runs from worktree `.claude/worktrees/cleanup` on the integration branch `cleanup`, which is pushed to origin. Task branches `task/cNN-*` merge into `cleanup`; `cleanup` goes into local `main` (never push main). Records live in `docs/orchestration/cleanup/` (plan, briefs/common.md, briefs/task-cNN.md, reports/).
@@ -38,3 +38,5 @@ Series started 2026-12-07. The orchestrator is session "ASync" (id 350c2166, ses
 - 2026-12-08: C4 merged into cleanup (bb728dd); worktree and branches removed, worker stopped. The user said D1 must **implement** (not only design) "in a logical way": the design doc and its questions first, then the implementation in mergeable steps; D2 continues if it doesn't fit in one session.
 - 2026-12-08: D1 started — worker "ASync D1 open layout" (id 605169eb), branch task/d01-open-layout.
 - 2026-12-08: D1 merged into cleanup (a5cdc14): the design (one copy of history via pending/, default encryption None), the engine, backup runs, the server, and the encryption choice in web and app. The D1 worker was still "working" after its report, so its worktree is kept until it is idle. D2 brief written: media templates, conversion, adoption by hash, E2E Mirror/TwoWay, preserve by file id, stale e2e checks, retiring the old formats.
+- 2026-12-08: D2 started — worker "ASync D2 open layout 2" (id b14dad04), branch task/d02-open-layout-2. Still to do: clean up the D1 worktree and worker (605169eb) once it is idle.
+- 2026-12-08: D2 merged into cleanup (7898c8f): all 7 steps. D1 and D2 worktrees and branches removed; both workers were already gone. Left for C7: a device-run conversion against a real stack. Still open: a new history-store option for none→encrypted. C5 brief written.
