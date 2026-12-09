@@ -5,7 +5,7 @@
 # `privacy grant photos` leaves PhotoKit's read/write status undetermined), makes albums as a person would in the
 # Photos app, makes a Photos folder in the web UI's API, picks an album from the iPhone's live album list (over the hub), backs it
 # up, checks the snapshot's tree, sidecars (source ios-photokit) and byte-identical originals with async-cli (offline, from the
-# repository and the folder's recovery key), sees a favourite change read no original again, a new photo start a backup by itself
+# folder on the storage and its recovery key), sees a favourite change read no original again, a new photo start a backup by itself
 # (PHPhotoLibraryChangeObserver), a photo taken out of the album stay in the older snapshot, a restore of that snapshot put it
 # back into its album, then wipes the simulator's library and restores everything into it, and again without duplicates.
 # Deleting a photo needs iOS's confirmation, which simctl cannot answer: "taken out of the album" stands for it.
@@ -236,27 +236,27 @@ ctl "show CloudDownloads" >/dev/null || true
 shot photos-albums
 ctl back >/dev/null
 
-# async-cli, offline: the repository on the server's storage and the folder's recovery key; the tree and the originals.
+# async-cli, offline: the folder on the server's storage (open layout: its history in .async/history) and its recovery key;
+# the tree (the path template's default, {yyyy}/{MM}/{name}) with the sidecars under .async/media, and the originals.
 rm -rf "$work/photo-restored"
 printf '%s' "$photo_key" >"$work/photo-key"
 "$work/cli/async-cli" restore --repo "$work/data/ios/$photo_root" --key-file "$work/photo-key" --snapshot latest --target "$work/photo-restored" \
   >"$logs/photo-restore.log" 2>&1 && pass "async-cli restored the snapshot offline (repository + recovery key)" || fail "cli photo restore" "$(cat "$logs/photo-restore.log")"
 tree=$(cd "$work/photo-restored" 2>/dev/null && find . -type f | sed 's|^\./||' | sort)
-id_re='[0-9A-F-]{36}_L0_001'
-printf '%s\n' "$tree" | grep -Eq "^2026/03/ios-cam-1~$id_re\.jpg$" && printf '%s\n' "$tree" | grep -Eq "^2026/03/ios-cam-1~$id_re\.json$" \
-  && printf '%s\n' "$tree" | grep -Eq "^[0-9]{4}/[0-9]{2}/ios-clip~$id_re\.mov$" && [[ $(printf '%s\n' "$tree" | wc -l) -eq 6 ]] \
+printf '%s\n' "$tree" | grep -Eq "^2026/03/ios-cam-1\.jpg$" && printf '%s\n' "$tree" | grep -Eq "^\.async/media/2026/03/ios-cam-1\.jpg\.json$" \
+  && printf '%s\n' "$tree" | grep -Eq "^[0-9]{4}/[0-9]{2}/ios-clip\.mov$" && [[ $(printf '%s\n' "$tree" | wc -l) -eq 6 ]] \
   && ! printf '%s\n' "$tree" | grep -q trip \
-  && pass "the tree is <year>/<month>/<name>~<local id>.<ext> plus a .json each, SmokeCamera only: $(printf '%s ' $tree)" || fail "photo tree" "$tree"
-c1=$(printf '%s\n' "$tree" | grep -E 'ios-cam-1~.*\.jpg$'); cv=$(printf '%s\n' "$tree" | grep -E 'ios-clip~.*\.mov$')
+  && pass "the tree is <year>/<month>/<name>, each with a sidecar under .async/media, SmokeCamera only: $(printf '%s ' $tree)" || fail "photo tree" "$tree"
+c1=$(printf '%s\n' "$tree" | grep -E '^[0-9].*/ios-cam-1\.jpg$'); cv=$(printf '%s\n' "$tree" | grep -E '^[0-9].*/ios-clip\.mov$')
 cmp -s "$work/photo-restored/$c1" "$media_dir/ios-cam-1.jpg" && cmp -s "$work/photo-restored/$cv" "$media_dir/ios-clip.mov" \
   && pass "the originals are byte-identical to the files added (PhotoKit's original resources, as they are)" \
   || fail "photo bytes" "$(ls -l "$work/photo-restored/$c1" "$media_dir/ios-cam-1.jpg" "$work/photo-restored/$cv" "$media_dir/ios-clip.mov" 2>&1)"
-side="$work/photo-restored/${c1%.jpg}.json"
+side="$work/photo-restored/.async/media/$c1.json"
 jq -e '.format == 1 and .source == "ios-photokit" and (.id | test("^[0-9A-F-]{36}/L0/001$")) and .fileName == "ios-cam-1.jpg"
        and .mime == "image/jpeg" and .width == 96 and .height == 64 and ([.albums[].name] | sort) == ["SmokeCamera", "SmokeTrip"]
        and (.relativePath == null) and (.location.latitude | . > 50.44 and . < 50.46) and (.resources[0].role == "original")' "$side" >/dev/null \
   && pass "its sidecar: source ios-photokit, the local identifier, name, type, size, dates, dimensions, location, both albums" || fail "sidecar" "$(cat "$side" 2>&1)"
-jq -e '.durationMs > 900 and .kind == "video"' "$work/photo-restored/${cv%.mov}.json" >/dev/null && pass "the video's sidecar has its duration" || fail "video sidecar" "$(cat "$work/photo-restored/${cv%.mov}.json" 2>&1)"
+jq -e '.durationMs > 900 and .kind == "video"' "$work/photo-restored/.async/media/$cv.json" >/dev/null && pass "the video's sidecar has its duration" || fail "video sidecar" "$(cat "$work/photo-restored/.async/media/$cv.json" 2>&1)"
 
 # A favourite: PhotoKit moves the asset's modification date, ASync reads no original again, the sidecar has it.
 ctl "photos-favourite ios-cam-2.jpg" >/dev/null
@@ -285,7 +285,7 @@ r=$(sync_phone "$pf" 120)
 jq -e '.ok and (.message | test("^(Snapshot|No changes since snapshot) [0-9a-f]+: 2 photos, 1 video"))' <<<"$r" >/dev/null && pass "ios-cam-2 out of SmokeCamera: $(jq -r .message <<<"$r")" || fail "after removal" "$r"
 newest=$(api GET "/api/folders/$pf/snapshots" | jq -r 'sort_by(.time) | last | .id')
 in_snapshot() { api GET "/api/folders/$pf/snapshots/$1/tree?path=2026/03" | jq -e --arg n "$2" '.nodes | any(.name | startswith($n))' >/dev/null; }
-! in_snapshot "$newest" ios-cam-2~ && in_snapshot "$full_snapshot" ios-cam-2~ \
+! in_snapshot "$newest" ios-cam-2. && in_snapshot "$full_snapshot" ios-cam-2. \
   && pass "the newest snapshot has no ios-cam-2, the older one still has it" || fail "older snapshot keeps it"
 
 c=$(ctl "photos-restore-choose $pf")
