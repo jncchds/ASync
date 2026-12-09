@@ -73,7 +73,7 @@ src/
                           Host: systemd notify, Windows Service, logging), ServiceInstaller (systemd, launchd, Task
                           Scheduler, sc.exe), RollingFileLogger
   ASync.Cli/              async-cli (System.CommandLine): enroll, status, folders, sync, run, set-path, pause/resume, browsing,
-                          init-encryption, unlock, snapshots, restore (also offline: --repo), prune, check, forget,
+                          init-encryption, unlock, convert, snapshots, restore (also offline: --repo), prune, check, forget,
                           service install/uninstall/status/run. References ASync.Storage for offline restores
   ASync.App/              Avalonia 12 shared UI (CommunityToolkit.Mvvm): views, view models, theme (the web UI's tokens),
                           Services/ (IAgentConnector over ASync.Agent.Control or in-process, IAgentServiceManager,
@@ -107,6 +107,8 @@ scripts/
   web-shot.mjs            a signed-in screenshot of one web UI page (headless Chrome; used by smoke-ios-collections.sh)
   package-android.sh      the Android APK (and AAB): both ABIs, signed (release keystore from CI secrets, else debug)
   smoke-android.sh        the Android app on an emulator: enroll, the system folder picker, SAF sync both ways, backup
+                          (its parts: smoke-android-photos.sh, smoke-android-collections.sh)
+  check-android.sh        the Android head's C# compiled on Linux against the Android reference assemblies (no app built)
   check-ios.sh            the iOS head's and its File Provider extension's C# compiled on Linux against the iOS reference
                           assemblies (no app built)
   package-ios.sh          the iOS app on a Mac: the unsigned .ipa, a simulator build, or a signed .ipa for TestFlight
@@ -127,7 +129,8 @@ scripts/
 - **Services/** hold the logic; controllers stay thin. Folders are split by job: `FolderService` (create, edit, list,
   delete), `FolderMembershipService` (devices joining and leaving, their settings and reports), `BackupRepositoryService`
   (creating or adopting a repository, the server key, recovery keys), `FolderMaintenanceService` (prune and check, by
-  the server or claimed by a device) and the static `FolderMapper` (entity → DTO). `DeviceListService` serves the
+  the server or claimed by a device), `ConversionService` (conversion jobs, see "Conversions") and the static
+  `FolderMapper` (entity → DTO). `DeviceListService` serves the
   lists phones report (albums, contact accounts, calendars) for `DeviceListsController` and the devices' own uploads.
 - **ServiceResult<T>** (`Services/ServiceResult.cs`): `Ok(value)` or `Fail(message, ErrorKind)` with `BadRequest`,
   `NotFound`, `Conflict` or `Forbidden`; `ToActionResult(ok?)` turns it into the response (`{ message }` with the
@@ -139,7 +142,7 @@ scripts/
 - **HostedServices/**: the periodic ones derive from `ScheduledService` (a first delay, then every `Every`, each pass in
   a fresh scope; a failure is logged and the loop goes on; `Enabled`/`Off` for switching it off): `AlertScheduler`,
   `MaintenanceScheduler`, `StorageHealthScheduler`, `CleanupScheduler` (hourly clean-up of expired codes, upload sessions
-  and old change-log entries) and `FolderBackendSweeper`. `PurgeWorker`, `UsageScanner` and `PushDispatcher` wait for
+  and old change-log entries) and `FolderBackendSweeper`. `PurgeWorker`, `UsageScanner`, `PushDispatcher` and `ConversionWorker` (also every minute) wait for
   their signal instead (`PurgeSignal`, `UsageScanSignal`, `PushQueue`: they carry different state, so they stay separate).
 
 ## Data model
@@ -488,7 +491,9 @@ An unencrypted folder's history store has a `KeyKind.Open` key file, so it opens
 - **Reading snapshots:** `Repository.OpenFileAsync(node, path)` reads a file from its packs, its contents entry, the
   pending store or the live file (verified against its file id); a file changed outside ASync since is reported lost
   (and by `check`). The server's snapshot browser, `RestoreRunner`, `SnapshotRangeReader` and the CLI's offline `--repo`
-  (which finds `.async/layout.json`) use it.
+  (which finds `.async/layout.json`) use it. Open-layout snapshots have the folder as their `Source` (`"folder"`), converted
+  ones keep their device's id; a restore that names no snapshot takes `Repository.DefaultSnapshot`: the newest of this
+  device or of the folder, else the newest (CLI `restore`, the apps' photo and collection restores).
 - **Server-side work** on `.async/history`: `BackupRepositoryService.OpenHistoryAsync`/`HistoryOf` (snapshots,
   prune/check, usage, recovery keys), purges (its `locks/`). The server maintains `None` Backup folders as well as
   `Transport` ones.
@@ -502,14 +507,17 @@ An unencrypted folder's history store has a `KeyKind.Open` key file, so it opens
 - **Encrypted ↔ none, in place** (`ChangeEncryptionAsync`): every live file and every `.async/` file is rewritten under its
   new name and the old one deleted; whether a name decrypts tells done from to-do, so a resumed job needs no list. Then
   the key files change. `None` → encrypted keeps the history's keys (which anyone with the storage could read until
-  then): the web dialog says so. Server key ↔ end-to-end goes through `None`.
+  then): the web dialog says so; starting a new history store instead is not built (a follow-up, see the cleanup's final
+  report). Server key ↔ end-to-end goes through `None`.
 
 The server side is `Api/Services/ConversionService` and `HostedServices/ConversionWorker`: `POST api/folders/{id}/convert`
 (owner) starts a job and stores it in `Folder.ConversionJson`. The server runs the jobs it holds the key for (`None`,
 `Transport`), one at a time, retried every minute and continued after a restart; progress is saved every 2 s and
 announced with `folder.status`. A job that involves end-to-end encryption waits for a device: `async-cli convert`
 (`Client.Core/Sync/DeviceConversion`) runs it and reports to `PUT api/sync/folders/{id}/conversion` (device role,
-members only); its end changes the folder's layout and encryption. While a job runs, `DeviceFolderDto.Paused` is true
+members only); its end changes the folder's layout and encryption. A device removes the emptied directories through the
+gateway's `DELETE api/sync/folders/{id}/storage/directory?path=` (`DeleteDirectoryIfEmptyAsync`; nothing happens to a
+directory that still holds something). While a job runs, `DeviceFolderDto.Paused` is true
 and the server skips the folder's prune and check. Going to `Transport` makes the server and recovery key files at the
 start; the recovery key is shown once. An earlier version's Mirror or TwoWay folder without `layout.json` is adopted
 first.
@@ -619,8 +627,7 @@ The repository format is unchanged: a Transport repository simply gets a second 
   them a "No recovery key yet" notice.
   - Owner only (404 for anyone else); `[Authorize(Roles = Roles.Users)]`, so a device token gets 403.
   - People with a password must send it (checked like sign-in, under the `Auth` rate limit); accounts that only
-    use single sign-on cannot re-authenticate here and send `confirm: true` instead. `UserDto.HasPassword`
-    tells the UI which.
+    use single sign-on cannot re-authenticate here and send `confirm: true` instead.
   - The answer carries `storagePath`: the repository's directory relative to the back-end's root (inside
     `users/<id>/` on a shared back-end), which is what an offline restore opens.
   - Replacing a key does not change the repository keys themselves: whoever used an old key to open the
@@ -712,7 +719,7 @@ the folder's root on its back-end, inside the owner's area when the back-end is 
   same `FolderService` methods as the web UI; see "Adding folders from the apps".
 - **Rules:**
   - Folder roots never overlap on one back-end.
-  - End-to-end encryption, and the Photos, Contacts and Calendars kinds, are Backup-only for now.
+  - The Photos, Contacts and Calendars kinds are Backup-only. End-to-end encryption works in every mode (since D2).
   - A Photos folder's devices are phones (Android, iOS), each with a media selection instead of a local path (task 19).
   - A back-end that holds folders cannot be deleted.
 - **Transport Backup repositories** are created at folder creation with a random server key, kept protected
@@ -1207,7 +1214,7 @@ on shared back-ends for admins.
 The UI belongs to the owner's app family (abook, nopds, …): same layout and components, its own palette.
 - **Shell:** `layouts/AppLayout.tsx` + `components/Sidebar.tsx`, after abook's sidebar. Top: ☰ toggle, app name,
   version pill (`__APP_VERSION__`, `components/VersionPill.tsx`: a link to the GitHub repository, also on the sign-in
-  card and in the apps' top bar). Middle: emoji `NavLink`s (Folders, Devices, Storage, Alerts with a red count of open
+  card; the apps' top bar shows the version as plain text). Middle: emoji `NavLink`s (Folders, Devices, Storage, Alerts with a red count of open
   problems, Users for admins). Bottom: the user's name, sign-out and the theme switch (light → dark → system). The
   credits line ("by CHDS · built with Claude", `components/Credits.tsx`) is only under the sign-in card; in full they are
   the Account page's Credits card and the apps' Settings → About. Collapsed it is a 48 px icon
@@ -1243,7 +1250,7 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
 - **`utils/`**: `format.ts` (`formatBytes`, `formatDate` date and time, `formatDay` date only, `relativeTime`,
   `plural(n, one, many?)`), `folders.ts` (`FOLDER_TYPES`, `folderTypeLabel`, `RETENTION_PRESETS`, what a phone backs up), `devices.ts` (`BROWSE_HINTS`,
   `canBrowse`, `wakingText`), `storage.ts` (storage types and fields, `parseQuota`, `askQuota`), `alerts.ts` (kinds,
-  `alertTone`, channel types and fields), `presets.ts`, `links.ts` (`REPOSITORY_URL` and the credits' links).
+  `alertTone`, channel types and fields), `presets.ts`, `excludes.ts` (exclude patterns as devices apply them), `links.ts` (`REPOSITORY_URL` and the credits' links).
 - **`hooks/`**: `useResource(fetcher, events, fallback)` loads on mount, again on the named SignalR events and after a
   reconnect, and returns `{ data, error, reload, setData }` (`data` is null until the first answer; key the component to
   change what it loads). `useAction(after?)` runs a call with `busy` / `busyKey` / `error` and returns whether it worked.
@@ -1264,7 +1271,8 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
 - **Shared pieces**: `SettingsForm` (a typed settings form in a wide dialog, Test in the footer: storage back-ends and
   alert channels, each page adds its own extras), `SelectionFields` (what a phone backs up: albums, accounts or calendars), `FileTable` + `Crumbs`
   (both file browsers), `PurgeOption` (delete the stored data too, with the type-the-name check),
-  `DeleteFolderDialog`, `DeleteUserDialog`, `AddDeviceDialog`, `RecoveryKeyDialog`, `ConflictNotice` (a save answered 409).
+  `DeleteFolderDialog`, `DeleteUserDialog`, `AddDeviceDialog`, `RecoveryKeyDialog`, `ConvertFolderDialog` (*Convert…*),
+  `ConflictNotice` (a save answered 409).
 
 ## Web UI: folders and snapshot browsing (M2)
 
@@ -1469,7 +1477,7 @@ had to wait for a computer. Now the shared app (`ASync.App`, so the Android and 
 - `POST /api/sync/folders {folder: SaveFolderRequest, localPath, direction}` → `DeviceFolderCreatedDto {folder, recoveryKey}`
   (no-store when it carries a key): `FolderService.CreateAsync(owner, folder, ct, FirstDevice(device, localPath,
   direction))`, the very method `POST /api/folders` uses, so every rule is the same (the owner's back-ends or shared ones
-  only, no overlapping roots, no `.async`, end-to-end and the non-Files kinds Backup-only, a deleted folder's data still
+  only, no overlapping roots, no `.async`, the non-Files kinds Backup-only, a deleted folder's data still
   being purged, a Transport Backup repository with its recovery key, taking over an existing repository with one). The
   membership is validated before anything is made on the storage (a refused local path or a Mirror without a direction
   leaves no repository behind) and saved with the folder in one `SaveChanges`.
@@ -1881,7 +1889,7 @@ their platform needs.
 **Navigation.** `ShellViewModel.Page` is the page the agent's status decides (service setup, enrollment, dashboard).
 Everything opened over it is an **overlay** on one stack (`IOverlay`: `Push`, `Pop`, `Close`, `Open<T>`, `Current`):
 *covers* (Settings, Log, Add folder) fill the page area in `ShellView`'s cover host, *dialogs*
-(`IOverlay.IsDialog`: unlock, the folder picker, the ignore tree, the selection dialog) sit over everything on a backdrop
+(`IOverlay.IsDialog`: unlock, the folder picker, the ignore tree, the selection dialog, the `PanelDialog`s) sit over everything on a backdrop
 in the dialog host. Pushing an overlay of a type already open replaces it; each overlay's `OnClosed` runs once when it
 leaves (unsubscribing, clearing secrets). Back (Android's back button, Escape where a dialog has a Cancel button) pops
 the top one, then clears the message banner.
@@ -3317,7 +3325,7 @@ sidecar each, a stable readable tree, iOS (PhotoKit, task 23: "iOS photos" below
 `components/SelectionFields.tsx`, the app's `SelectionViewModel` / `Views/SelectionView.axaml`.
 
 **Model** (migration `PhotosMediaSelection`; see "Data model"):
-- A Photos folder is a Backup folder like any other (Transport or end-to-end, its retention, prune and check, recovery key). Several
+- A Photos folder is a Backup folder like any other (any encryption, its retention, prune and check, recovery key). Several
   devices can share one; each device's snapshots are their own source (`Source` = the device id), as for files.
 - `FolderDevice.MediaSelectionJson` (a `MediaSelectionDto`: `all`, or `albums` = stable album ids with the names they had when
   chosen; filters `since` (taken on or after, UTC), `includeVideos`, `includeScreenshots`) replaces the local path, which is stored
@@ -3583,8 +3591,8 @@ readers; `CollectionLayout.cs`; `CollectionTree.cs`; `CollectionRestorer.cs`), t
 web UI's `components/SelectionFields.tsx`, the app's `SelectionViewModel` / `Views/SelectionView.axaml`.
 
 **Model** (migration `ContactsCalendarsCollections`; see "Data model"):
-- Two folder kinds, **Contacts** and **Calendars**, Backup only (like Photos: Transport or end-to-end, retention, prune, check, recovery
-  key; several phones can share one, each device its own snapshots). Phones only (`FolderService.HasPhotoLibrary`: Android, iOS); a
+- Two folder kinds, **Contacts** and **Calendars**, Backup only (like Photos: any encryption, retention, prune, check, recovery
+  key; several phones can share one; in the open layout they share its tree and snapshots, see "Open layout"). Phones only (`FolderService.HasPhotoLibrary`: Android, iOS); a
   computer gets "Only phones back up their contacts / calendars…" (400).
 - Per device a **`CollectionSelectionDto`**: `all`, or `collections` = stable ids with the names they had when chosen (contacts: accounts;
   calendars: calendars), and for calendars `pastDays` ("events since": 730 = the last two years by default, null = everything; a
@@ -4199,6 +4207,9 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
      thread-pool continuations append to while tests enumerate them (`Assert.Contains`, `Assert.Equal` → "Collection was
      modified"). They are a lock-protected `CallLog<T>` now, whose enumeration is a snapshot; also the event list an
      in-process subscription test fills from another task.
+   **Cleanup series (C1–C7, D1–D2, v0.1.10, done):** the same product with fewer screens, options and lines, one
+   look across web and app, no code for older clients, and the open layout for every new folder (D1/D2). Its records
+   and final report are in `docs/orchestration/cleanup/`.
 6. **M5 — hardening:** OpenTelemetry, and whatever is left of the gap list below. Later: Google Drive,
    OneDrive and Dropbox adapters.
 

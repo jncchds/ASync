@@ -159,7 +159,7 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
   [storage health](docs/screenshots/dark-13-storage-health.png), [quotas](docs/screenshots/light-14-users-quotas.png),
   [quota and storage alerts](docs/screenshots/phone-15-alerts-quota-storage.png).
 - **Sync engine** (used by the CLI agent today, and by the apps to come):
-  - **Backups:** deduplicated, compressed, always encrypted snapshots, with retention rules. Old snapshots
+  - **Backups:** deduplicated, compressed snapshots (encrypted unless the folder has no encryption), with retention rules. Old snapshots
     are dropped after each backup. A backup that finds nothing changed since the last snapshot makes no new one (the run
     says "No changes since snapshot …" and counts as a successful backup), so the newest snapshot is the last time something
     changed, and an unchanged folder neither fills the snapshot list nor wears the device's storage.
@@ -309,7 +309,7 @@ A **Photos** folder backs up a phone's photo library instead of a directory: eve
 you choose.
 
 1. *Folders → Add folder → Photos & videos* (or *Add folder… → Photos & videos* in the phone's app). It is a backup
-   folder like the others: snapshots, how many to keep, standard or end-to-end encryption, a recovery key. On the
+   folder like the others: snapshots, how many to keep, any of the three encryption choices, a recovery key. On the
    storage the photos are ordinary files, by default in `2026/05/IMG_1234.jpg`; *Advanced → Where photos go* changes
    that (`{yyyy}`, `{MM}`, `{dd}`, `{album}`, `{name}`, …) for photos stored from then on. A name that is taken gets
    ` (2)`; a photo already there (same size and time, or same content) is not uploaded again. Each photo's details
@@ -372,7 +372,7 @@ with it off, the web UI shows the last album list the phone reported and you can
 **Contacts** and **Calendars** folders back up a phone's address book and calendars, chosen the same way as photo albums.
 
 1. *Folders → Add folder → Contacts* or *Calendars* (or *Add folder…* in the phone's app). They are backup folders like the
-   others: snapshots, how many to keep, standard or end-to-end encryption, a recovery key.
+   others: snapshots, how many to keep, any of the three encryption choices, a recovery key.
 2. Add your phone and choose **what it backs up**: *All contacts* or *Chosen accounts* (your Google account, the phone itself, the
    SIM, an app's account), *All calendars* or *Chosen calendars*, and for calendars *Events since* (the last two years unless you
    choose otherwise; repeating events are kept while they still repeat, future events always). The lists come live from the phone,
@@ -514,10 +514,10 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 | `Uploads__PartSizeMB` | Files over 32 MB are uploaded in parts of this size (default 16, 5–64); an interrupted upload continues with the parts that are missing. |
 | `Uploads__MaxParallelParts` | Parts the server holds in memory at once, across all devices (default 4; the rest wait). |
 | `Uploads__AbandonAfterHours` | An unfinished upload without a new part for this long is thrown away (default 24). |
-| `Uploads__MaxSinglePutMB` | The largest file accepted in one piece (default 256), from devices that do not upload in parts. |
+| `Uploads__MaxSinglePutMB` | The largest upload accepted in one piece (default 256); devices send files over 32 MB in parts. |
 | `Alerts__MinimumGraceMinutes`, `Alerts__GraceFactor` | A device is overdue after the longer of these minutes (default 240) and its folder's interval times the factor (default 3) without a successful run. People can change both for themselves. |
 | `Alerts__FailureThreshold`, `Alerts__ReminderHours` | Failed runs in a row before a device counts as failing (default 3); how often open problems are repeated (default 24, 0 = never). Also per person. |
-| `Alerts__PollSeconds`, `Alerts__Enabled` | How often the server looks for problems (default 300); `false` turns alerts off. `Alerts__RetryMinutes` (15): wait after a message no channel took. |
+| `Alerts__PollSeconds`, `Alerts__Enabled` | How often the server looks for problems (default 300); `false` turns alerts off. `Alerts__RetryMinutes` (15): wait after a message no channel took; `Alerts__KeepResolvedDays` (30): how long fixed problems stay listed. |
 | `Smtp__Host`, `Smtp__Port`, `Smtp__Username`, `Smtp__Password`, `Smtp__From`, `Smtp__Security` | The mail account for e-mail alerts. Without `Smtp__Host` and `Smtp__From`, e-mail is not offered. Port 465 uses TLS on connect, others STARTTLS; `Smtp__Security=None` for a local relay. |
 | `Usage__ScanIntervalHours`, `Quotas__WarnPercent`, `Health__IntervalMinutes`, `Health__RetryMinutes`, `Health__FailuresBeforeAlert` | Usage counting, the quota warning and storage health checks (defaults 6, 90, 60, 5, 2): see [Quotas and storage health](#quotas-and-storage-health). `Usage__FirstScanSeconds` (120): the first count after start; `Health__TimeoutSeconds` (60): how long one test may take. |
 | `Push__Mode` | How the server wakes phones: `UnifiedPush` (the default) posts a tiny "wake" (no data) to the address a phone registered from its UnifiedPush distributor, when another device changes a folder it downloads and it is not connected, and while it is overdue; phones without a distributor are never contacted. `Direct`: the same, and the server also sends **Apple push** to iPhones itself, with the `Push__Apns__*` key below (for an iOS app you build and sign with your own Apple developer account; Apple accepts pushes only from the key of whoever signs the app). `None`: no wake-ups. `Relay` (our hosted relay for the published apps) does not exist yet and acts as `UnifiedPush`; Google push (FCM) is not built. Alerts and every device's own schedule work without push. |
@@ -1133,7 +1133,7 @@ Identities made by earlier versions keep working and are moved to the new form t
 | `init-encryption --folder N` | Sets up an end-to-end encrypted folder (on one device) and prints its recovery key. |
 | `convert --folder N` | Runs a conversion started with *Convert…* in the web UI that involves end-to-end encryption (the server cannot: it has no key). Asks for a passphrase when the folder becomes end-to-end, and prints its new recovery key. Run it again to continue an interrupted one. |
 | `unlock --folder N` | Unlocks an end-to-end encrypted folder on another device, with the passphrase or the recovery key. |
-| `snapshots`, `restore` | Lists a Backup folder's snapshots, and restores one (or `--path` a part of it) into `--target`. `--snapshot` takes the short id that `snapshots` and the web UI show (the id's last 8 digits), the start of the id, or `latest`. |
+| `snapshots`, `restore` | Lists a Backup folder's snapshots, and restores one (or `--path` a part of it) into `--target`. `--snapshot` takes the short id that `snapshots` and the web UI show (the id's last 8 digits), the start of the id, or `latest` (the default: the newest of this device or of the whole folder). |
 | `snapshots --repo <dir>`, `restore --repo <dir>` | The same **without a server**, straight from the storage: `--repo` is the folder's directory (a local disk, a mounted share or a copy; an unencrypted folder needs no key). For S3, WebDAV, SFTP or SMB add `--storage settings.json` (the connection settings, see below) and give the directory on that storage as `--repo`. Opens with the recovery key, an end-to-end passphrase, or an exported folder key, from `--key-file`, `ASYNC_RECOVERY_KEY` or typed in. Needs no enrolment. |
 | `prune [--folder N]` | Frees the space of dropped snapshots in a Backup folder (or in all of this device's) now, and says what was removed and how much was freed. |
 | `check [--folder N] [--read-data <percent>]` | Verifies a Backup folder (or all of this device's): nothing missing, and with `--read-data` that this share of the stored data reads back correctly (100 = everything). Lists the problems and exits with code 1 when it finds any. |
@@ -1179,6 +1179,8 @@ throw-away stack, and `SCREENSHOTS=docs/screenshots scripts/smoke-desktop.sh` re
 for the .deb/.rpm); `scripts/smoke-packages.sh` installs and removes the .deb and .rpm in Debian and Fedora containers,
 and `scripts/smoke-update.sh` runs an AppImage under Xvfb and updates it from one local build to the next, agent
 service included.
+`scripts/check-android.sh` compiles the Android app's code on Linux without the Android workload, and
+`scripts/smoke-android.sh` runs the app on an emulator.
 The iOS app builds only on a Mac: `scripts/check-ios.sh` compiles its code on Linux against the iOS reference assemblies,
 and `.github/workflows/ios.yml` builds it, runs `scripts/smoke-ios.sh` on a simulator and makes the .ipa on GitHub's macOS
 runners, when the iOS app changes on `main`, for version tags, or when a branch `ios-ci/<name>` is pushed to ask for a run.
