@@ -22,8 +22,8 @@
 #   UI, downloaded); with "May add folders" switched off in the web UI the app says where to allow it.
 #   Photos and videos (task 19, scripts/smoke-android-photos.sh): the library seeded with JPEGs and a video in two albums; the
 #   permission's explanation and the system's dialog; a Photos folder made in the web UI's API with one album chosen from the
-#   phone's live album list; backed up; the snapshot's tree (<year>/<month>/<name>~<id>.<ext> + .json) and byte-identical originals
-#   restored offline by async-cli from a copy of the repository with the recovery key, the sidecar's fields, the web snapshot
+#   phone's live album list; backed up; the snapshot's tree (<year>/<month>/<name>, sidecars in .async/media) and byte-identical originals
+#   restored offline by async-cli from a copy of the folder with the recovery key, the sidecar's fields, the web snapshot
 #   browser's download; a new photo starting a backup through the MediaStore content trigger; a restore into the wiped album
 #   (byte for byte, back in MediaStore) and a second one skipping everything.
 #   Contacts and calendars (task 20, scripts/smoke-android-collections.sh): contacts in two accounts and events in two calendars seeded
