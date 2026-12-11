@@ -1,0 +1,108 @@
+name: Android
+
+# The Android app's smoke test (scripts/smoke-android.sh) on an emulator: the APK (x86_64), a throw-away server stack in
+# Docker, async-cli as the second device and the ntfy app for UnifiedPush. Runs only when asked for (AGENTS.md "Packaging and
+# CI", Android):
+#   - a push to an android-ci/** branch (`git push origin HEAD:android-ci/<name>`, deleted afterwards), how an agent asks
+#     for a run;
+#   - a version tag (the release's APK itself is built by docker-publish.yml);
+#   - workflow_dispatch (for a person).
+# A newer push to the same ref cancels the run before it.
+on:
+  push:
+    branches:
+      - 'android-ci/**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  # The ntfy app (F-Droid) the UnifiedPush checks install as the distributor.
+  NTFY_APK_URL: 'https://f-droid.org/repo/io.heckel.ntfy_63.apk'
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.x'
+
+      - name: NuGet cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-android-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-android-
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the android workload and the SDK parts the project needs
+        run: |
+          dotnet workload install android
+          dotnet build src/ASync.App.Android/ASync.App.Android.csproj -t:InstallAndroidDependencies -f net10.0-android \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
+
+      # Built before the emulator starts: compiling next to it starves it.
+      - name: The APK (x86_64, debug keystore) and async-cli
+        run: |
+          scripts/package-android.sh --abis android-x64 --out artifacts/android-apk
+          dotnet publish src/ASync.Cli/ASync.Cli.csproj -c Release -o artifacts/android-cli --nologo -v quiet
+          curl -fsSL -o artifacts/ntfy.apk "$NTFY_APK_URL" || echo "::warning::No ntfy app: the UnifiedPush checks are skipped."
+
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Smoke test on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          disk-size: 6G
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated
+          disable-animations: true
+          script: |
+            mkdir -p artifacts/android-screenshots
+            APK=$(ls artifacts/android-apk/ASync-*-android.apk) CLI=artifacts/android-cli/async-cli NTFY_APK=$( [ -f artifacts/ntfy.apk ] && echo artifacts/ntfy.apk ) SCREENSHOTS=artifacts/android-screenshots scripts/smoke-android.sh
+
+      - name: Upload the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-screenshots
+          path: artifacts/android-screenshots/
+          if-no-files-found: warn
+
+      - name: Upload the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-logs
+          path: |
+            artifacts/android-smoke/*.log
+            artifacts/android-smoke/**/*.log
+          if-no-files-found: warn

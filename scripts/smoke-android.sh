@@ -93,6 +93,9 @@ compose() { docker compose -p "$project" -f docker-compose.yml -f "$compose_over
 started_emulator=0
 cleanup() {
   local status=$?
+  # The app's and the server's logs, for a look afterwards (CI uploads them).
+  adb logcat -d >"$work/logcat.log" 2>/dev/null || true
+  compose logs --no-color async-server >"$work/server.log" 2>&1 || true
   if [[ -z "${KEEP:-}" ]]; then
     compose down -v --remove-orphans >/dev/null 2>&1 || true
     [[ $started_emulator == 1 ]] && adb emu kill >/dev/null 2>&1 || true
