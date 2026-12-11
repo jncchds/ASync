@@ -1,6 +1,6 @@
 # Release notes
 
-## v0.1.10 — 2026-12-09
+## v0.1.10 — 2026-12-11
 
 A cleanup release: the same ASync with fewer screens, options and moving parts, one look on the web and in the apps,
 and folders kept as ordinary files on the storage.
@@ -43,6 +43,7 @@ and folders kept as ordinary files on the storage.
   fields nothing read.
 
 **Fixed**
+- A phone backup no longer stops with "would delete N of N files" after you choose fewer calendars or albums: a Backup run keeps what it removes in the history.
 - The desktop app follows the agent live again (enrolling, folders attached in the web UI, sync progress).
 - A folder whose local folder became unreadable now fails and notifies instead of reporting "up to date".
 - WebDAV (Nextcloud) listings with spaces or escaped characters in names on Linux servers.
