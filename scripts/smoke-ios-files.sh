@@ -2,8 +2,8 @@
 # app, the TwoWay folder "Phone docs" ($sync_id) shared with async-cli and the Backup folder "Picked" ($picked_id)): the Files
 # app location (task 25, the File Provider extension). Checks the extension is embedded; the app as far as here ran as a build without the app group
 # (ASYNC_NO_APP_GROUP=1: no domain, the store in the app, Settings' line); launched with it (ad hoc signing on the simulator: are
-# the app group and the Keychain group honoured?) the store moves into the group and the device stays enrolled, the domain "ASync —
-# <server host>" registered; then, as any app reaches a provider (the domain's user-visible URLs and NSFileCoordinator, which make
+# the app group and the Keychain group honoured?) the group's store starts afresh, like a reinstall: enrolled again, it reclaims
+# the earlier device (its folders back), the domain "ASync — <server host>" registered; then, as any app reaches a provider (the domain's user-visible URLs and NSFileCoordinator, which make
 # the system call the extension): the root lists the folders; a TwoWay folder lists its files without .async; a 5 MB file
 # fetched through the extension is byte-identical with async-cli's copy; a file written into the TwoWay folder reaches the server
 # and the other device; a Mirror folder refuses writes (nothing reaches the server); a Backup folder lists its snapshot and a
@@ -50,18 +50,24 @@ if [[ -n "$shots" ]]; then
 fi
 folders_before=$(state | jq '.folders | length')
 
-# With the app group (as signed builds have it): the store moves, the device stays enrolled, the domain is registered.
+# With the app group (as signed builds have it) the store is the group's: this installation starts afresh, like a reinstall.
+# Enrolled again and reclaiming the earlier device (the web UI's Reclaim…), it is that device again, with its folders.
 no_app_group=""
 launch 25
 ctl "notifications off" >/dev/null
-wait_state '.page == "DashboardViewModel" and .state == "Connected"' 60 && wait_state ".folders | length == $folders_before" 30 \
-  && pass "launched with the app group: still enrolled, the same $folders_before folders" || fail "enrolled after the move" "$(state)"
+wait_state '.page == "EnrollViewModel"' 60 && pass "launched with the app group: a fresh store, the enrollment form" || fail "fresh store" "$(state)"
+code_fp=$(api POST /api/devices/enrollments '{"reusable":false,"label":"ios app group"}' | jq -r .code)
+ctl "enroll $server $code_fp" >/dev/null
+wait_state '.page == "DashboardViewModel" and .state == "Connected"' 60 || fail "enrolled again" "$(state)"
+reinstall=$(api GET /api/devices | jq -r --arg d "$device" '.[] | select(.revokedAt == null and .platform == "IOS" and .id != $d) | .id' | head -1)
+api POST "/api/devices/$reinstall/reclaim" "{\"deviceId\":\"$device\"}" >/dev/null
+wait_state ".page == \"DashboardViewModel\" and .state == \"Connected\" and (.folders | length == $folders_before)" 90 \
+  && api GET /api/devices | jq -e --arg d "$device" --arg r "$reinstall" 'any(.id == $d and .revokedAt == null) and all(.id != $r or .replacedById == $d)' >/dev/null \
+  && pass "enrolled again and reclaimed the earlier device: the same $folders_before folders" || fail "reclaimed" "$(state)"
 state_fp=$(fps)
 printf '%s\n' "$state_fp" >"$logs/fp-state-1.json"
 if jq -e '.shared' <<<"$state_fp" >/dev/null; then
   pass "the app group is there (ad hoc signing on the simulator honours it): store in $(jq -r .store <<<"$state_fp" | sed "s|$HOME|~|")"
-  jq -e '.migration == "Moved"' <<<"$state_fp" >/dev/null && [[ ! -e "$container/Library/Application Support/async/identity.json" ]] \
-    && pass "task 21's store moved into the group's container (nothing left in the app's)" || fail "store migration" "$state_fp"
   files=$(ctl files)
   jq -e 'map(select(.name == "identity.json")) | length == 1' <<<"$files" >/dev/null && pass "the identity is in the group's store" || fail "identity in the group" "$files"
 else
