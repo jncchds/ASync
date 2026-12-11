@@ -956,7 +956,9 @@ client `GatewayChangeFeed`, `FolderSyncer.ScanRemoteChangedAsync`):
   all in it without the devices reporting anything; `POST .../changed` stays the "wake the others" signal it was. The folder's
   `.async/` is not logged (a move from `.async/incoming` into place logs the place; versions and trash moves log the file).
   Backup folders have no log. Each entry has a sequence (`FolderChange.Id`, growing over all folders, hence within each), the
-  path, the device and the time.
+  path, the device and the time. The paths are the storage's: an encrypted open-layout folder's (Transport, EndToEnd) are its
+  stored names, which the device turns back into plaintext (`EncryptedTreeBackend.ToPlainAsync`; a name it cannot decrypt is
+  not its own and is skipped).
 - **Reading it:** `GET .../changes?since=N&limit=M` (devices only, members only; at most 1,000 per page) answers
   `FolderChangesDto {next, cursor, complete, trimmed, changes}`; without `since`, only where the log is. Sequences are handed out at
   insert and committed a moment later, so concurrent writes can become visible out of order: the `cursor` a device keeps stays
@@ -3955,8 +3957,13 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD` (optional: defaults to the store password, as in a
   PKCS12 keystore) when they exist (`HAS_ANDROID_KEYSTORE`); without
   them the APK is signed with the runner's debug keystore, so each build has another signature and cannot update an
-  installed one. `release` waits for it and attaches the APK and AAB (no Velopack feed: the loop skips them). The emulator
-  smoke test is not in CI (no KVM on the standard runners); it is run by hand.
+  installed one. `release` waits for it and attaches the APK and AAB (no Velopack feed: the loop skips them).
+- **Android smoke test** (`.github/workflows/android.yml`, task P1): `scripts/smoke-android.sh` on an emulator
+  (`reactivecircus/android-emulator-runner`, API 35 `default` x86_64, Pixel 6, KVM on `ubuntu-24.04`) with the server stack
+  in Docker, async-cli and the ntfy app from F-Droid; the x86_64 APK (debug keystore) and async-cli are built before the
+  emulator starts. Uploads `android-screenshots` and `android-logs` (logcat, the server, the script's logs). Runs only when
+  asked for, like iOS: a push to `android-ci/**` (`git push origin HEAD:android-ci/<task>`, deleted afterwards), version
+  tags, and `workflow_dispatch`.
 - **iOS** (`.github/workflows/ios.yml`, task 21): GitHub's macOS runners are the only Mac, and they are slow and few, so the
   Mac job runs **only when asked for**, never on a schedule, and a newer push to the same ref cancels the run before it
   (`concurrency: ios-<ref>`):

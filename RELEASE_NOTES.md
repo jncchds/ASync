@@ -43,6 +43,8 @@ and folders kept as ordinary files on the storage.
   fields nothing read.
 
 **Fixed**
+- Two-way folders with encryption (the server's key or end-to-end) downloaded nothing that other devices changed: "Sync
+  now" said "0 down" (seen on the iPhone). The iOS and Android apps are now tested on GitHub (simulator and emulator).
 - A phone backup no longer stops with "would delete N of N files" after you choose fewer calendars or albums: a Backup run keeps what it removes in the history.
 - The desktop app follows the agent live again (enrolling, folders attached in the web UI, sync progress).
 - A folder whose local folder became unreadable now fails and notifies instead of reporting "up to date".
