@@ -40,6 +40,7 @@ wait_state '(.folders | any(.name == "Phone contacts")) and (.folders | any(.nam
   && pass "both are on the phone's dashboard" || fail "pim folders on the phone" "$(state)"
 
 # The explanation first, then the system's question (reading only).
+front_app # the system asks only an app in front
 p=$(ctl "pim-dialog $cf")
 jq -e '.needsPermission and .kind == "Contacts"' <<<"$p" >/dev/null && pass "without permission the Contacts screen explains why ASync asks" || fail "contacts explanation" "$p"
 shot contacts-permission
