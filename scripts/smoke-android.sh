@@ -672,7 +672,10 @@ shot folder-conditions
 ctl "editconditions $docs" >/dev/null
 adb shell svc data enable
 adb shell svc wifi disable
-wait_bg '.conditions.metered == true' 60 && pass "Wi-Fi off: the phone is on the emulator's (metered) mobile network" || fail "metered network" "$(bgstate | jq -c .conditions)"
+# Some emulators (GitHub's runners) bring no mobile network up at all: then there is nothing metered to test on.
+wait_bg '.conditions.metered == true' 60 || { adb shell svc data enable; wait_bg '.conditions.metered == true' 60; } && cellular=1 || cellular=0
+if [[ $cellular == 1 ]]; then
+pass "Wi-Fi off: the phone is on the emulator's (metered) mobile network"
 unsatisfied() { job_dump "${docs_job#* }" | grep -m1 'Unsatisfied constraints'; }
 unsatisfied_network() { [[ "$(unsatisfied)" == *CONNECTIVITY* ]]; }
 wait_for 30 unsatisfied_network \
@@ -688,6 +691,9 @@ sleep 5
 adb shell ls /sdcard/ASyncSmoke/docs/on-mobile-data-$stamp.txt >/dev/null 2>&1 && fail "the file came down over mobile data" || pass "nothing was downloaded over mobile data"
 wait_state ".folders[] | select(.name == \"Phone docs\") | .waiting | strings | test(\"Wi-Fi\")" 20 && pass "the app shows why it waits" || fail "waiting shown" "$(state)"
 shot folder-waiting
+else
+  note "no mobile network on this emulator with Wi-Fi off ($(bgstate | jq -c .conditions)): the mobile-data checks are left out"
+fi
 adb shell svc wifi enable
 # The emulator's Wi-Fi does not always join its network again by itself.
 sleep 5; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true

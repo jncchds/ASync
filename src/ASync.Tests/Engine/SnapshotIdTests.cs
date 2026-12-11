@@ -21,6 +21,17 @@ public class SnapshotIdTests
     }
 
     [Fact]
+    public void MadeBy_IsTheSource_OrInTheOpenLayout_TheDeviceId()
+    {
+        var device = Guid.NewGuid();
+        Assert.True(Repo.MadeBy(Make("1", device.ToString("N")), device));
+        var open = Make("2", ASync.Engine.Open.OpenFolder.SnapshotSource);
+        Assert.True(Repo.MadeBy(open with { DeviceId = device.ToString() }, device));
+        Assert.False(Repo.MadeBy(open with { DeviceId = Guid.NewGuid().ToString() }, device));
+        Assert.False(Repo.MadeBy(open, device));
+    }
+
+    [Fact]
     public void Short_ids_of_snapshots_made_together_differ()
     {
         var ids = Enumerable.Range(0, 50).Select(_ => Repo.NewSnapshotId()).ToList();
