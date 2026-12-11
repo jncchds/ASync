@@ -50,7 +50,7 @@
 #   (cached, then streamed), a write into it refused.
 #
 # Needs: an Android SDK (ANDROID_HOME or ~/Android/Sdk: platform-tools, emulator), an AVD (AVD=name, default async-smoke)
-# or a running emulator/device, docker, jq, curl, python3, a .NET SDK with the android workload (DOTNET=…) unless APK=… is
+# or a running emulator/device, docker, jq, curl, python3 (with Pillow), a .NET SDK with the android workload (DOTNET=…) unless APK=… is
 # given, and the normal .NET SDK for async-cli.
 #   scripts/smoke-android.sh
 #   APK=artifacts/packages/android/ASync-0.1.4-android.apk CLI=path/to/async-cli scripts/smoke-android.sh   # built ones
@@ -413,6 +413,7 @@ wait_state '.settings | not' 10 && pass "the Back button closes the settings" ||
 has '.page == "DashboardViewModel"' && pass "and the app stays open" || fail "app closed on back"
 
 section "a Backup folder on a SAF tree, restored by async-cli"
+# The app may back the folder up by itself as soon as it is picked (or set up): then Sync now finds nothing new.
 adb shell "echo 'cat picture' > /sdcard/ASyncSmoke/photos/cat.jpg && mkdir -p /sdcard/ASyncSmoke/photos/2026 && dd if=/dev/urandom of=/sdcard/ASyncSmoke/photos/2026/clip.mp4 bs=1024 count=3000 2>/dev/null"
 settle /sdcard/ASyncSmoke/photos/cat.jpg /sdcard/ASyncSmoke/photos/2026/clip.mp4
 photos=$(api POST /api/folders "{\"name\":\"Phone photos\",\"mode\":\"Backup\",\"encryption\":\"Transport\",\"kind\":\"Files\",\"storageBackendId\":$backend,\"rootPath\":\"photos\",\"intervalMinutes\":60,\"retention\":{\"last\":5}}" | jq -r .id)
@@ -423,7 +424,7 @@ sleep 3; dismiss_anr
 tap_text '^use this folder$' 30 && tap_text '^allow$' 20 && pass "picked ASyncSmoke/photos" || fail "photos picker" "$(ui_dump | head -c 600)"
 wait_state '.folders[] | select(.name == "Phone photos") | .path | startswith("content://")' 30 || fail "photos path" "$(state)"
 f=$(sync_phone "$photos" 180)
-jq -e '.ok and (.message | startswith("Snapshot"))' <<<"$f" >/dev/null && pass "backed up: $(jq -r .message <<<"$f")" || fail "backup" "$f"
+jq -e '.ok and (.message | test("^(Snapshot|No changes since snapshot) "))' <<<"$f" >/dev/null && pass "backed up: $(jq -r .message <<<"$f")" || fail "backup" "$f"
 api PUT "/api/folders/$photos/devices" "{\"deviceId\":\"$cli_device\",\"localPath\":\"$work/cli-photos-unused\"}" >/dev/null
 cli snapshots --folder "$photos" | grep -q "files" && pass "async-cli lists the phone's snapshot" || fail "cli snapshots"
 rm -rf "$work/restored"
@@ -451,7 +452,7 @@ wait_for 30 bash -c "curl -fsS -H 'Authorization: Bearer $token' $server/api/fol
   && pass "the server knows the repository is ready" || fail "repository ready" "$(api GET "/api/folders/$secret" | jq -c '{repositoryReady}')"
 wait_state ".folders[] | select(.name == \"Phone secrets\") | (.needsSetup | not) and (.locked | not)" 30 && pass "and the folder is unlocked on the phone" || fail "unlocked" "$(state)"
 f=$(sync_phone "$secret" 180)
-jq -e '.ok and (.message | startswith("Snapshot"))' <<<"$f" >/dev/null && pass "backed up end-to-end encrypted: $(jq -r .message <<<"$f")" || fail "e2e backup" "$f"
+jq -e '.ok and (.message | test("^(Snapshot|No changes since snapshot) "))' <<<"$f" >/dev/null && pass "backed up end-to-end encrypted: $(jq -r .message <<<"$f")" || fail "e2e backup" "$f"
 api PUT "/api/folders/$secret/devices" "{\"deviceId\":\"$cli_device\",\"localPath\":\"$work/cli-secrets-unused\"}" >/dev/null
 printf 'correct horse battery staple' > "$work/passphrase"
 cli unlock --folder "$secret" --passphrase-file "$work/passphrase" >/dev/null 2>&1 && pass "async-cli unlocks it with the passphrase chosen on the phone" || fail "cli unlock"
