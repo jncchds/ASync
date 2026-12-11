@@ -131,10 +131,10 @@ jq -e --arg w "$work_cal" '.format == 1 and .source == "android-calendar" and .i
 
 # The web snapshot browser: an account as one .vcf, a calendar as one .ics.
 sid=$(api GET "/api/folders/$cf/snapshots" | jq -r '.[0].id')
-curl -fsS -H "Authorization: Bearer $token" "$server/api/folders/$cf/snapshots/$sid/merged?path=$(enc "$adir")" -o "$work/account.vcf" \
+snapshot_download "$cf" "$sid" "$adir" true "$work/account.vcf" \
   && [[ $(grep -c '^BEGIN:VCARD' "$work/account.vcf") -eq 2 ]] && pass "the web UI downloads the account as one .vcf (2 cards)" || fail "merged vcf" "$(head -c 300 "$work/account.vcf")"
 sid=$(api GET "/api/folders/$kf/snapshots" | jq -r '.[0].id')
-curl -fsS -H "Authorization: Bearer $token" "$server/api/folders/$kf/snapshots/$sid/merged?path=$(enc "$cdir")" -o "$work/calendar.ics" \
+snapshot_download "$kf" "$sid" "$cdir" true "$work/calendar.ics" \
   && [[ $(grep -c '^BEGIN:VCALENDAR' "$work/calendar.ics") -eq 1 && $(grep -c '^BEGIN:VEVENT' "$work/calendar.ics") -eq 3 && $(grep -c '^BEGIN:VTIMEZONE' "$work/calendar.ics") -eq 1 ]] \
   && grep -q '^X-WR-CALNAME:Smoke Work' "$work/calendar.ics" && pass "and the calendar as one .ics (one VCALENDAR, its zone once, 3 VEVENTs)" || fail "merged ics" "$(head -c 400 "$work/calendar.ics")"
 

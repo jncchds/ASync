@@ -107,8 +107,6 @@ public class FolderService(
             Revision = 1,
             CreatedAt = Now,
             UpdatedAt = Now,
-            CreatedByDeviceId = firstDevice?.Device.Id,
-            CreatedByDeviceName = firstDevice?.Device.Name,
         };
         Apply(folder, req);
         if (firstDevice is { } first)

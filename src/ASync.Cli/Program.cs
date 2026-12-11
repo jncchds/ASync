@@ -370,7 +370,7 @@ Define("snapshots", "List a Backup folder's snapshots (through the server, or of
 
 var snapshotOption = new Option<string>("--snapshot")
 {
-    Description = "Snapshot id (its start, or its last digits as `snapshots` shows them), or `latest` (this device's newest; offline, the newest).",
+    Description = "Snapshot id (its start, or its last digits as `snapshots` shows them), or `latest` (the newest of this device or of the whole folder; offline, the newest).",
     DefaultValueFactory = _ => "latest",
 };
 var targetOption = new Option<string>("--target", "-t") { Description = "Directory to restore into.", Required = true };
@@ -383,7 +383,7 @@ Define("restore", "Restore a snapshot (or part of it) into a directory (through 
     var wanted = p.GetValue(snapshotOption)!;
     Snapshot? snapshot;
     if (wanted == "latest")
-        snapshot = snapshots.LastOrDefault(s => s.Source == deviceSource) ?? snapshots.LastOrDefault();
+        snapshot = Repository.DefaultSnapshot(snapshots, deviceSource);
     else
     {
         var matches = Repository.FindSnapshots(snapshots, wanted);

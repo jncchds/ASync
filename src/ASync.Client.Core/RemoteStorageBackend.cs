@@ -242,6 +242,12 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
         await CheckAsync(response, path, ct);
     }
 
+    public async Task DeleteDirectoryIfEmptyAsync(string path, CancellationToken ct = default)
+    {
+        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Delete, $"{Base}/directory?path={Q(StoragePath.Normalize(path))}"), ct);
+        await CheckAsync(response, path, ct);
+    }
+
     public async Task MoveAsync(string from, string to, CancellationToken ct = default)
     {
         using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Post, $"{Base}/move")

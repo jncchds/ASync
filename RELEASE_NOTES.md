@@ -1,72 +1,55 @@
 # Release notes
 
-## v0.1.10 — 2026-12-08
+## v0.1.10 — 2026-12-11
 
-- feat: **folders are ordinary files on the storage (open layout).** A new folder is kept on its storage as the folder
-  itself, so Nextcloud, an SMB share or a bucket shows it as it is, with ASync's history beside it in `.async/`. Backup
-  folders keep deduplicated whole-folder snapshots there (a replaced file's earlier version is moved into the history, not
-  uploaded twice), a file another app adds to the stored folder is in the next snapshot, and existing files on the storage
-  are taken over without uploading them again. New choice of encryption for every folder: **None** (the default),
-  **encrypted with the server's key** (names and contents unreadable on the storage, recovery key as before; now also for
-  Mirror and two-way folders) or **end-to-end** (backups). Existing Mirror and two-way folders become unencrypted
-  open-layout folders (nothing changes on the storage); existing Backup folders, and photo, contact and calendar backups
-  for now, keep their repository format. `restore --repo` reads open-layout folders, an unencrypted one without a key.
-  Design: `docs/design/open-layout.md`.
-- feat: **Convert…, photos as files, and moving from Nextcloud.** *Convert…* in a folder's ⋯ menu turns a Backup folder
-  of an earlier version into an ordinary folder on the storage, keeping every snapshot, or changes a folder's encryption
-  in place. The server does it in the background, picks up where it stopped after a restart, and shows how far it is on
-  the folder's card. A conversion that involves end-to-end encryption runs on a device: `async-cli convert`. Photos,
-  contacts and calendars are kept as ordinary files too. Photos go to `2026/05/IMG_1234.jpg` by default, or where
-  *Advanced → Where photos go* says, and a photo already there is not uploaded again. End-to-end encryption is now
-  offered for Mirror and two-way folders. Taking over a folder already on the storage (a Nextcloud folder) uploads
-  nothing a device already has: the server compares contents for it. A version replaced after the storage was copied
-  elsewhere (modification times lost) is still kept. WebDAV storage (Nextcloud) now lists names with spaces or other
-  escaped characters correctly on Linux servers; they were seen as new files and uploaded again. README: "Moving from
-  Nextcloud".
-- fix(web): **a removed device in a folder** (removing a computer or phone and adding it again makes a new device) no
-  longer offers an *Edit* that fails with "Choose one of your devices.". It is marked *Removed device*, and **Move to…**
-  gives its folder path, ignore list and settings to another device (the one with the same name first), then takes the
-  removed one out of the folder. The server's message for such an edit now says what happened and what to do.
-- feat: **reclaim a device after a reinstall.** A reinstalled app enrolls as a new device; *Reclaim…* on the Devices page
-  makes it the earlier device again (same system, in use or removed): that device keeps its id, so its folders, settings,
-  backup history and alerts carry on, and it takes the new installation's key, push registration and app version. The new
-  entry is folded in (its folders come along) and the app signs in as the earlier device from then on (new
-  `DeviceTokenDto.DeviceId`/`DeviceName`; the apps and the CLI store the switch). Migration `DeviceReplacedBy`.
-- feat(web): **Sync now** next to each device in a folder: a connected device syncs it at once (new hub event
-  `folder.sync`, run conditions not applying, as the device's own Sync now); an offline phone with wake-ups is woken;
-  otherwise the row says it is offline. Paused devices are not asked.
-- feat(web): **Browse…** on the Devices page looks through an online device's files (the folder picker without *Use this
-  folder*).
-- docs: one folder per place on a device: a phone's internal storage and its SD card are two folders.
-- refactor(server): **server cleanup.** Unused routes are gone (bearer-token snapshot and plain-file downloads: files
-  download only through download links; `GET /api/purges/{id}`: deleting a folder answers with its job), and so are the
-  branches for older apps. Services are split by job (folders, lists phones report, download tickets), errors share one
-  `ServiceResult` with a kind, the periodic jobs share one scheduler base, `Program.cs` is a list of `Add*` groups, and
-  every setting has an options class in `Options/` and a line in `appsettings.Local.example.json` and README.
-- refactor(web): **web UI foundations.** Questions before an action (remove, revoke, restore, empty the trash, a new
-  password, a quota) open an in-page dialog instead of the browser's `confirm()`/`prompt()`; deleting with the stored
-  data asks to type the name there. Pages load through one hook that reloads on live events, the storage and
-  alert-channel forms are one form, and so are the album/account/calendar pickers and the two file browsers' tables.
-  The purge list and the add-device panel follow live events instead of polling (the server now also sends
-  `purge.changed` when a purge is queued and as it progresses), and the Users page takes each quota's state from the
-  server (`AdminUserDto.Quota`). Fixed: a device's alert pill in a folder was red for every alert except *Overdue*.
-- refactor(app): **app code structure.** The apps open settings, the log, the folder forms and every dialog through one
-  overlay stack, and Photos, Contacts and Calendars share one selection dialog; Android and iOS share their in-app agent
-  code, and Android-only code moved into the Android head. `async-cli status` describes the agent in the app's words
-  ("Connected (live updates on)", "Offline: …", "Removed from the account: …"). Removed: the hand-over of an app
-  installed before v0.1.6 on Android (its scheduled work under the old worker names) and of an iOS store kept outside
-  the app group. Fixed: on Android the New folder form gives a document tree's permission back also when a folder from
-  the in-app picker replaces it. Fixed: the desktop app follows the agent live again (enrolling, folders attached
-  in the web UI, sync progress); the agent sent its events only to in-process listeners, not over the control channel.
-- feat: **the apps look and speak like the web UI.** Folder cards use the web's words and pills (*Two-way sync ·
-  🔒 End-to-end*, *Paused*, *⚠ Verify failed*…), keep their main buttons and put the rest (*Pause*, *Change folder…*,
-  *Ignored here…*, *Restore…*, *Conditions…*, *Stop syncing here…*) in a **⋯** menu. Questions such as *Stop syncing
-  here* and *Sign out* open as dialogs in one style. One *Add folder…* button opens a form in the web form's order and
-  words, with an encryption drop-down and *Advanced*. Settings is shorter: updates sit under *This app* on desktops, and
-  the web UI opens from the top bar and the tray. The log's level filter is one drop-down (*Debug*, *Info*, *Warning*,
-  *Error*). Icons come from one set and are the same size.
-- fix: a folder whose local folder became unreadable (for example its permissions removed) now fails and notifies,
-  instead of syncing as up to date when nothing inside it had changed.
+A cleanup release: the same ASync with fewer screens, options and moving parts, one look on the web and in the apps,
+and folders kept as ordinary files on the storage.
+
+**New**
+- **Folders are ordinary files on the storage.** A new folder is the folder itself on its storage, so Nextcloud, an SMB
+  share or a bucket shows it as it is; ASync keeps its history beside it in `.async/`. Backups keep deduplicated
+  snapshots there (a replaced file's old version moves into the history instead of being uploaded twice), a file another
+  app adds is in the next snapshot, and files already on the storage are taken over without uploading them again (the
+  server compares contents). Photos go to `2026/05/IMG_1234.jpg` by default (*Advanced → Where photos go*); contacts and
+  calendars are files too. Design: `docs/design/open-layout.md`; README: "Moving from Nextcloud".
+- **Encryption for every folder and mode:** *None* (the new default), *Encrypted with the server's key* or *End-to-end*.
+- **Convert…** in a folder's ⋯ menu turns a Backup folder of an earlier version into an ordinary folder (every snapshot
+  kept) or changes a folder's encryption in place; it runs in the background and continues after a restart.
+  Conversions that involve end-to-end encryption run on a device: `async-cli convert`.
+- **Reclaim…** a device after a reinstall: the earlier device carries on with its folders, history and alerts.
+- **Sync now** per device in a folder (wakes a phone if it is offline), and **Move to…** for a removed device's place
+  in a folder.
+
+**Changed**
+- **The web UI:** create, edit and delete happen in dialogs; rare actions are in a ⋯ menu and rare settings under
+  *Advanced*; folder cards show at most two pills; one *Add device* dialog (codes, approving a code, open codes); usage
+  only on Storage, problems only on Alerts; questions open in the page instead of the browser's pop-ups. Pages update
+  from live events instead of polling and load faster (split into chunks).
+- **The apps look and speak like the web UI:** the same words and pills, folder cards with their main buttons and a ⋯
+  menu, dialogs in one style, *Add folder…* in the web form's order, one icon set, a shorter Settings page, and one
+  level drop-down in the log.
+- `async-cli status` describes the agent in the app's words; `restore` without `--snapshot` takes the newest snapshot
+  of the device or of the whole folder.
+
+**Removed**
+- Bearer-token download routes for snapshots and plain files (downloads use links), `GET /api/purges/{id}`, and
+  everything kept for older apps, agents and servers, including the one-time move of Android installs from before
+  v0.1.6 and of the iOS store into the app group.
+- Web: the Devices page's separate approve-code and enrollment cards, the folder problems banner and usage card, the
+  Users page's *Sign-in* column, the sidebar credits, the Account identity card, the "added from" note.
+- Apps: the Settings button that opened the web UI (the top bar and the tray have it), the separate Updates card, the
+  pid in the agent line, the inline Restore/Conditions/Stop-syncing panels.
+- Unused data: `Folder.CreatedByDeviceId`/`CreatedByDeviceName` (migration `DropFolderCreatedByDevice`) and three DTO
+  fields nothing read.
+
+**Fixed**
+- A phone backup no longer stops with "would delete N of N files" after you choose fewer calendars or albums: a Backup run keeps what it removes in the history.
+- The desktop app follows the agent live again (enrolling, folders attached in the web UI, sync progress).
+- A folder whose local folder became unreadable now fails and notifies instead of reporting "up to date".
+- WebDAV (Nextcloud) listings with spaces or escaped characters in names on Linux servers.
+- A conversion run on a device left the old repository's empty directories behind.
+- A device's alert pill in a folder was red for every kind but *Overdue*; a removed device in a folder offered an *Edit*
+  that failed.
 
 ## v0.1.9 — 2026-12-07
 

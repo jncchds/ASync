@@ -376,13 +376,6 @@ namespace ASync.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid?>("CreatedByDeviceId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CreatedByDeviceName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
                     b.Property<string>("Encryption")
                         .IsRequired()
                         .HasMaxLength(20)

@@ -975,7 +975,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             chosen = (snapshot is { Length: > 0 }
                     ? ASync.Engine.Repository.Repository.FindSnapshots(snapshots, snapshot) is [var one] ? one
                       : throw new ControlException($"No single snapshot matches \"{snapshot}\".")
-                    : snapshots.LastOrDefault(s => s.Source == source) ?? snapshots.LastOrDefault())
+                    : ASync.Engine.Repository.Repository.DefaultSnapshot(snapshots, source))
                 ?? throw new ControlException($"\"{folder.Name}\" has no snapshots yet.");
         }
         catch (Exception e) when (e is ApiException or HttpRequestException or SyncRefusedException or IOException)
@@ -1124,7 +1124,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             chosen = (snapshot is { Length: > 0 }
                     ? ASync.Engine.Repository.Repository.FindSnapshots(snapshots, snapshot) is [var one] ? one
                       : throw new ControlException($"No single snapshot matches \"{snapshot}\".")
-                    : snapshots.LastOrDefault(s => s.Source == source) ?? snapshots.LastOrDefault())
+                    : ASync.Engine.Repository.Repository.DefaultSnapshot(snapshots, source))
                 ?? throw new ControlException($"\"{folder.Name}\" has no snapshots yet.");
         }
         catch (Exception e) when (e is ApiException or HttpRequestException or SyncRefusedException or IOException)

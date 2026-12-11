@@ -477,7 +477,9 @@ public sealed class FolderSyncer
 
     private void CheckMassDeletion(List<(string Path, Action Action)> plan)
     {
-        if (_options.AllowMassDeletion) return;
+        // A Backup run's deletions go into the history store (Preserve), and an emptied source is refused before (RefuseEmptySource):
+        // a phone choosing fewer calendars or albums drops most of the tree legitimately.
+        if (_options.AllowMassDeletion || _options.Mode == SyncMode.Backup) return;
         var known = _state.Files.Count;
         foreach (var (kind, label) in new[] { (Action.DeleteRemote, "on the storage"), (Action.DeleteLocal, "on this device") })
         {

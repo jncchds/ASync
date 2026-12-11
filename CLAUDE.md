@@ -71,11 +71,17 @@ dotnet run scripts/render-icons.cs           # packaging/icons from the logo (on
 | `src/ASync.Core` | Domain models, repository interfaces, pure logic (`Security/Codes`, `Security/DeviceKeys`) |
 | `src/ASync.Infrastructure` | EF Core `AppDbContext` (PostgreSQL), repositories, migrations, Data Protection key store |
 | `src/ASync.Api` | Controllers, `Auth/` (JWT, OIDC, secrets command), `Services/DeviceProvisioningService`, hosted services |
+| `src/ASync.Client.Core` | Device side: identity and key stores, API client, `RemoteStorageBackend` (the gateway), `FolderSyncer`, backup jobs, conversions |
+| `src/ASync.Agent.Control` | The agent's local control channel (JSON lines over a Unix socket / named pipe), shared with the app |
+| `src/ASync.Agent` | The agent as a process: `AgentRuntime`, `AgentHost`, `ServiceInstaller`; `InAppAgent` for the phones |
+| `src/ASync.Cli` | `async-cli`: enroll, sync, run, restore, convert, service … |
 | `src/ASync.App` | Avalonia shared UI (views, view models, theme); platform services behind interfaces (`Services/`) |
-| `src/ASync.App.iOS.FileProvider` | iOS File Provider extension (task 25): the folders in the Files app, over `DocumentCatalog` |
 | `src/ASync.App.Desktop` | `async-desktop`: window, tray, single instance, start at login; also runs as the agent service |
+| `src/ASync.App.Android`, `src/ASync.App.iOS` | Phone heads, the agent in process (not in `ASync.slnx`: need their workloads; `scripts/check-*.sh` compile them on Linux) |
+| `src/ASync.App.iOS.FileProvider` | iOS File Provider extension: the folders in the Files app, over `DocumentCatalog` |
 | `src/async-ui` | React 19 + TypeScript + Vite SPA, served from the API's `wwwroot` |
 | `src/ASync.Tests` | xUnit with hand-written fakes (`Fakes.cs`) |
+| `src/ASync.App.Tests` | xunit v3: the app's view models with a fake agent, views in Avalonia.Headless |
 
 Key patterns:
 - **People vs devices:** people's endpoints use `[Authorize(Roles = Roles.Users)]`; device endpoints use

@@ -376,6 +376,25 @@ public class UploadTests : IAsyncLifetime
     private const int MB = 1024 * 1024;
 
     [Fact]
+    public async Task EmptyDirectories_AreRemovedThroughTheGateway_ButNotFullOnes()
+    {
+        var client = Client();
+        await client.WriteAsync("docs/2026/plan.txt", new MemoryStream("x"u8.ToArray()));
+        Directory.CreateDirectory(Path.Combine(Root, "empty"));
+
+        await client.DeleteDirectoryIfEmptyAsync("docs/2026");
+        Assert.True(File.Exists(Path.Combine(Root, "docs", "2026", "plan.txt")));
+        await client.DeleteDirectoryIfEmptyAsync("empty");
+        await client.DeleteDirectoryIfEmptyAsync("missing");
+        Assert.False(Directory.Exists(Path.Combine(Root, "empty")));
+
+        await client.DeleteAsync("docs/2026/plan.txt");
+        await client.DeleteDirectoryIfEmptyAsync("docs/2026");
+        await client.DeleteDirectoryIfEmptyAsync("docs");
+        Assert.False(Directory.Exists(Path.Combine(Root, "docs")));
+    }
+
+    [Fact]
     public async Task OverQuota_NewUploadsAreRefused_ButDeletesMovesAndReadsWork()
     {
         _users.Users[0].QuotaBytes = 10 * MB;
@@ -599,6 +618,7 @@ public class UploadTests : IAsyncLifetime
                 (["list"], "GET") => await controller.List(id, query["dir"], query["recursive"] == "true", ct),
                 (["file"], "GET") => await controller.Read(id, query["path"]!, ct),
                 (["file"], "DELETE") => await controller.Delete(id, query["path"]!, ct),
+                (["directory"], "DELETE") => await controller.DeleteDirectoryIfEmpty(id, query["path"]!, ct),
                 (["file"], "PUT") => await controller.Write(id, query["path"]!, query.TryGetValue("mtime", out var m) ? long.Parse(m!) : null, ct),
                 (["move"], "POST") => await controller.Move(id, (await request.Content!.ReadFromJsonAsync<StorageMoveRequest>(AsyncApiClient.Json, ct))!, ct),
                 (["uploads"], "POST") => await controller.StartUpload(id, (await request.Content!.ReadFromJsonAsync<StartUploadRequest>(AsyncApiClient.Json, ct))!, ct),
