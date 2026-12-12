@@ -1212,13 +1212,31 @@ counted, "Count again", which for admins counts everyone's) on the Storage page 
 pill (relative time and error in the tooltip); a Storage column and a Quota button on the Users page, and *⋯ → Quota…*
 on shared back-ends for admins.
 
+## Server log (the Log page)
+
+`ServerLogProvider`, an `ILoggerProvider` in the DI container, copies every line the server's loggers let through (after
+their level filters) into `ServerLog`: a ring of the last 5,000 lines in memory, the server's counterpart of the agent's
+`ActivityLog`. Nothing is stored; the container's log is the full history.
+- **What a line is about** comes from its message arguments: name them exactly `{FolderId}`, `{DeviceId}` and `{UserId}`,
+  written after the words folder, device and user ("Device {DeviceId} finished syncing folder {FolderId}: …"). The source
+  is then the folder, else the device, else the area (`AreaOf`: the logger's class in words). The container's log keeps
+  the ids; `ServerLogService` puts names in their place when the page asks (names cached for a minute).
+- **`GET /api/log`** (`before`, `after`, `minLevel`, `source`, `text`, `limit`), admins only: lines cover every account.
+  The answer carries the sources in memory (`folder:12`, `device:…`, `server:Usage`), the capacity and `startedAt`.
+- **The page** (`pages/ServerLog.tsx`, `/admin/log`) loads the newest 300 and asks for newer ones every 2 seconds while
+  visible and not paused. It starts over when `startedAt` changed (a restart numbers lines from 1 again) or more than a
+  page is new.
+- `appsettings.json` keeps `System.Net.Http.HttpClient` at Warning: its Information lines print request URLs, and webhook
+  and push addresses are secrets.
+- **Never log secrets or codes**, nor the name typed at a failed sign-in (it may be a password).
+
 ## Web UI style
 
 The UI belongs to the owner's app family (abook, nopds, …): same layout and components, its own palette.
 - **Shell:** `layouts/AppLayout.tsx` + `components/Sidebar.tsx`, after abook's sidebar. Top: ☰ toggle, app name,
   version pill (`__APP_VERSION__`, `components/VersionPill.tsx`: a link to the GitHub repository, also on the sign-in
   card; the apps' top bar shows the version as plain text). Middle: emoji `NavLink`s (Folders, Devices, Storage, Alerts with a red count of open
-  problems, Users for admins). Bottom: the user's name, sign-out and the theme switch (light → dark → system). The
+  problems, Users and Log for admins). Bottom: the user's name, sign-out and the theme switch (light → dark → system). The
   credits line ("by CHDS · built with Claude", `components/Credits.tsx`) is only under the sign-in card; in full they are
   the Account page's Credits card and the apps' Settings → About. Collapsed it is a 48 px icon
   rail. Under 768 px it starts collapsed and the expanded sidebar is an overlay drawer with a backdrop. The
@@ -1259,7 +1277,8 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
   change what it loads). `useAction(after?)` runs a call with `busy` / `busyKey` / `error` and returns whether it worked.
   `useDialogs()` gives `confirm(options)` and `prompt(options)` as promises. `useSyncEvents(onEvent?)` returns the live
   state; every caller shares one hub connection, opened while anything listens, and gets a synthetic `reconnected` after
-  a reconnect. Nothing polls: a page that needs fresh data names the event that says so.
+  a reconnect. A page that needs fresh data names the event that says so; only
+  the Log page polls (an event per log line would be many, and sending one can log again).
 - **One panel convention:** create, edit and delete open in a `Dialog` (`wide` for the big forms); the footer has an
   optional `extra` on the left (Test, Copy), then Cancel, then the primary button, labelled *Add …*, *Save* or the verb.
   Rare and destructive actions go in the row's `MoreMenu` (fixed-position, destructive items last after a divider);

@@ -828,3 +828,37 @@ export const deleteAlertChannel = (id: number) => api.delete(`/alerts/channels/$
 export const testAlertSettings = (settings: AlertChannelSettings, channelId?: number) =>
   api.post<AlertTestResult>('/alerts/channels/test', { settings, channelId }).then(r => r.data)
 export const testAlertChannel = (id: number) => api.post<AlertTestResult>(`/alerts/channels/${id}/test`).then(r => r.data)
+
+// ── Server log (admins) ──────────────────────────────────────────────────────
+
+export type LogSeverity = 'Debug' | 'Information' | 'Warning' | 'Error'
+export type LogSourceKind = 'Folder' | 'Device' | 'Server'
+
+export interface LogLine {
+  id: number
+  at: string
+  level: LogSeverity
+  sourceKind: LogSourceKind
+  /** The folder or device the line is about, else the server's part. */
+  source: string
+  message: string
+  /** The exception, if any. */
+  detail: string | null
+}
+
+export interface LogSource { key: string; kind: LogSourceKind; label: string }
+
+export interface LogPage {
+  /** Newest first. */
+  lines: LogLine[]
+  sources: LogSource[]
+  capacity: number
+  /** When the server started; ids begin again with it. */
+  startedAt: string
+}
+
+export interface LogFilter { minLevel: LogSeverity; source?: string; text?: string }
+
+/** Lines before an id (paging back) or after one (following); without either, the newest. */
+export const getServerLog = (filter: LogFilter, range: { before?: number; after?: number; limit: number }) =>
+  api.get<LogPage>('/log', { params: { ...filter, ...range } }).then(r => r.data)

@@ -208,9 +208,6 @@ public sealed record ControlResponse
     public LogPageDto? Logs { get; init; }
 }
 
-/// <summary>How bad a log line is (the agent's log levels, Trace counted as Debug and Critical as Error).</summary>
-public enum LogSeverity { Debug, Information, Warning, Error }
-
 /// <summary>
 /// One line of the agent's log. <paramref name="Source"/>: the folder it is about, or the agent's part ("agent", "control");
 /// <paramref name="Detail"/>: the exception, if any.

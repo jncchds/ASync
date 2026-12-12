@@ -71,7 +71,7 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
         }
         // Counted when accepted, not when complete: parallel uploads cannot each slip under the quota.
         await usage.RecordAcceptedAsync(folder.Id, req.Size);
-        logger.LogInformation("Upload {Id} started: {Path} ({Size} bytes in {Parts} parts) for folder {Folder}",
+        logger.LogInformation("Upload {Id} started: {Path} ({Size} bytes in {Parts} parts) for folder {FolderId}",
             session.Id, path, req.Size, session.PartCount, folder.Id);
         return session;
     }
@@ -149,7 +149,7 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
             throw new UploadGoneException();
         }
         await sessions.DeleteAsync(session.Id);
-        logger.LogInformation("Upload {Id} completed: {Path} ({Size} bytes)", session.Id, session.Path, session.Size);
+        logger.LogInformation("Upload {Id} completed: {Path} ({Size} bytes) for folder {FolderId}", session.Id, session.Path, session.Size, session.FolderId);
         return session.Path;
     }
 
@@ -176,7 +176,7 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    logger.LogWarning("Could not open the storage of folder {Folder} to abort upload {Id}: {Message}", session.FolderId, session.Id, e.Message);
+                    logger.LogWarning("Could not open the storage of folder {FolderId} to abort upload {Id}: {Message}", session.FolderId, session.Id, e.Message);
                 }
             }
             await sessions.DeleteAsync(session.Id);

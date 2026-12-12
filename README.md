@@ -634,6 +634,23 @@ Settings (environment variables of the server):
 | `Health__RetryMinutes` | `5` | How soon a failed test is repeated |
 | `Health__FailuresBeforeAlert` | `2` | Failed tests in a row before the alert. `Health__Enabled=false` turns the checks off |
 
+## The server's log
+
+Admins have a **Log** page in the web UI, the server's counterpart of the apps' Activity log: newest first and following
+live. It shows syncs starting and finishing with their results, devices connecting and disconnecting, sign-ins, large
+uploads, background work (freeing space, verifying, conversions, counting, alerts) and problems, with the error's details
+on demand. Folders, devices and people are shown by name. Filter by level (*Debug*, *Info*, *Warning*, *Error*, each with
+the levels above it), by folder, device or part of the server, or by text; *Pause* stops following; *Older lines* pages back.
+
+The page covers every account on the server, including names of large files being uploaded, so only admins see it. The
+server keeps its last 5,000 lines in memory since it started; the full history is in the container's log
+(`docker compose logs async-server`). Debug lines are written only with `Logging__LogLevel__Default=Debug`.
+
+<p>
+  <img src="docs/screenshots/light-21-log.png" alt="The server's log in the web UI" width="58%">
+  <img src="docs/screenshots/phone-21-log.png" alt="The server's log on a phone, dark" width="24%">
+</p>
+
 ## The desktop app
 
 `async-desktop` is the app for Linux, Windows and macOS: it sets everything up, shows what each folder is doing and

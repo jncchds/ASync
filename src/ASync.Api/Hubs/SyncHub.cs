@@ -13,13 +13,14 @@ namespace ASync.Api.Hubs;
 /// "browse" (<see cref="Services.HubDeviceBrowseChannel"/>).
 /// </summary>
 [Authorize]
-public class SyncHub(DeviceConnections connections, ISyncNotifier notifier) : Hub
+public class SyncHub(DeviceConnections connections, ISyncNotifier notifier, ILogger<SyncHub> logger) : Hub
 {
     public override async Task OnConnectedAsync()
     {
         if (Context.User?.DeviceId() is Guid deviceId)
         {
             connections.Add(deviceId, Context.User.UserId(), Context);
+            logger.LogInformation("Device {DeviceId} connected.", deviceId);
             await Groups.AddToGroupAsync(Context.ConnectionId, SyncNotifier.DeviceGroup(deviceId));
             await notifier.ToUserAsync(Context.User.UserId(), SyncEvents.DeviceStatus, deviceId);
         }
@@ -32,6 +33,7 @@ public class SyncHub(DeviceConnections connections, ISyncNotifier notifier) : Hu
     {
         if (connections.Remove(Context.ConnectionId) is { } gone)
         {
+            logger.LogInformation("Device {DeviceId} disconnected.", gone.DeviceId);
             await notifier.ToUserAsync(gone.UserId, SyncEvents.DeviceStatus, gone.DeviceId);
             foreach (var folderId in connections.ClearChangesWaitingIfOffline(gone.DeviceId))
                 await notifier.ToUserAsync(gone.UserId, SyncEvents.FolderStatus, folderId, gone.DeviceId);

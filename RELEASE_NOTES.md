@@ -1,5 +1,13 @@
 # Release notes
 
+## v0.2.1 — 2026-12-12
+
+- **A Log page in the web UI** (admins): what the server is doing, newest first and following live, like the apps'
+  Activity log: syncs and their results, devices connecting, sign-ins, uploads, background jobs and problems, with
+  filters by level, folder, device, part of the server and text. The server keeps its last 5,000 lines in memory.
+- The server now also logs syncs starting and finishing, devices connecting and disconnecting, sign-ins (refused ones as
+  warnings), and folders created and deleted.
+
 ## v0.2.0 — 2026-12-12
 
 A cleanup release: the same ASync with fewer screens, options and moving parts, one look on the web and in the apps,

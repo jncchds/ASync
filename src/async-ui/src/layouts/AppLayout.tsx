@@ -39,6 +39,7 @@ export default function AppLayout() {
           <>
             <SidebarDivider />
             <SidebarLink to="/admin/users" icon="👥" label="Users" />
+            <SidebarLink to="/admin/log" icon="📜" label="Log" />
           </>
         )}
       </Sidebar>

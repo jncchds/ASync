@@ -34,6 +34,9 @@ public static class ServiceRegistration
     {
         services.AddSingleton(TimeProvider.System);
         services.AddMemoryCache();
+        services.AddSingleton<ServerLog>(); // the Log page: what every logger writes, the last lines in memory
+        services.AddSingleton<ILoggerProvider, ServerLogProvider>();
+        services.AddScoped<ServerLogService>();
         services.AddSingleton<PublicUrl>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();

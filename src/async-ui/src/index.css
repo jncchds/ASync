@@ -466,6 +466,21 @@ details.advanced:not([open]) > summary { margin-bottom: 0; }
   .snapshot-list { max-height: 240px; }
 }
 
+/* ── Server log ── */
+.log-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+.log-filters > * { width: auto; margin: 0; flex: 0 1 auto; min-width: 7.5rem; max-width: 100%; }
+.log-filters select { max-width: min(100%, 16rem); }
+.log-filters input { flex: 1 1 220px; }
+.log-lines { list-style: none; padding: 0.35rem 0.9rem; font-size: 0.85rem; }
+.log-line { display: grid; grid-template-columns: 5.5rem auto auto minmax(0, 1fr); gap: 0.2rem 0.5rem; align-items: start; padding: 0.35rem 0; }
+.log-line + .log-line { border-top: 1px solid var(--border); }
+.log-line time { font-size: 0.78rem; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.log-source { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-message { min-width: 0; overflow-wrap: anywhere; }
+.log-message summary { font-size: 0.78rem; }
+.log-message pre { background: var(--muted-faint); border-radius: 6px; padding: 0.5rem; margin-top: 0.25rem; font-size: 0.75rem; white-space: pre-wrap; }
+.log-older { justify-content: center; margin-top: 0.75rem; }
+
 /* ── Phones ── */
 @media (max-width: 767px) {
   .page { padding: 1rem 1rem 2rem; }
@@ -476,6 +491,10 @@ details.advanced:not([open]) > summary { margin-bottom: 0; }
   .app-sidebar.expanded ~ .app-main { margin-left: 48px; }
   .sidebar-backdrop { display: block; position: absolute; inset: 0; z-index: 50; background: var(--shadow); }
   .inline-form { max-width: none; }
+  /* The message goes under its time, level and source. */
+  .log-line { grid-template-columns: auto auto minmax(0, 1fr); }
+  .log-source { justify-self: start; max-width: 100%; }
+  .log-message { grid-column: 1 / -1; }
   /* The picker's starting points: one row that scrolls sideways, not five rows of buttons. */
   .picker-places { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.2rem; }
   .picker-places button { flex: 0 0 auto; }

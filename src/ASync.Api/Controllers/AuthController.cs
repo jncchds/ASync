@@ -44,11 +44,19 @@ public class AuthController(
     public async Task<ActionResult<SessionDto>> Login([FromBody] LoginRequest req)
     {
         var user = await users.GetByUsernameAsync(req.Username.Trim());
-        if (user?.PasswordHash is null) return Unauthorized(new { message = "Invalid credentials." });
+        if (user?.PasswordHash is null)
+        {
+            // Not the name that was typed: people sometimes type their password there.
+            logger.LogWarning("Sign-in refused from {Address}: no such user, or one without a password.", HttpContext.Connection.RemoteIpAddress);
+            return Unauthorized(new { message = "Invalid credentials." });
+        }
 
         var result = hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password);
         if (result == PasswordVerificationResult.Failed)
+        {
+            logger.LogWarning("Sign-in refused for user {UserId} from {Address}: wrong password.", user.Id, HttpContext.Connection.RemoteIpAddress);
             return Unauthorized(new { message = "Invalid credentials." });
+        }
 
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
         {
@@ -57,6 +65,7 @@ public class AuthController(
         }
 
         await tokens.IssueRefreshTokenAsync(user, HttpContext);
+        logger.LogInformation("User {UserId} signed in.", user.Id);
         return Session(user, tokens.CreateAccessToken(user));
     }
 
@@ -163,6 +172,7 @@ public class AuthController(
         }
 
         await tokens.IssueRefreshTokenAsync(user, HttpContext);
+        logger.LogInformation("User {UserId} signed in with single sign-on.", user.Id);
         return Redirect("/");
     }
 

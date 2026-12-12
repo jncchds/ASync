@@ -61,9 +61,9 @@ public class AlertMonitor(
         alerts.AddIncidents(changes.Opened);
         await alerts.SaveAsync(); // the new incidents get their ids (they are in the message)
         foreach (var i in changes.Opened)
-            logger.LogInformation("Alert opened for user {UserId}: {Kind} \"{Folder}\" {Device}: {Detail}", user.Id, i.Kind, i.FolderName, i.DeviceName, i.Detail);
+            logger.LogInformation("Alert opened for user {UserId}: {Kind}{About}: {Detail}", user.Id, i.Kind, About(i), i.Detail);
         foreach (var i in changes.Resolved)
-            logger.LogInformation("Alert resolved for user {UserId}: {Kind} \"{Folder}\" {Device}.", user.Id, i.Kind, i.FolderName, i.DeviceName);
+            logger.LogInformation("Alert resolved for user {UserId}: {Kind}{About}.", user.Id, i.Kind, About(i));
         incidents.AddRange(changes.Opened);
 
         // Overdue devices that registered a push endpoint are woken (at most every Push__OverdueHours): a phone whose
@@ -100,4 +100,8 @@ public class AlertMonitor(
         if (changes.Opened.Count + changes.Updated.Count + changes.Resolved.Count > 0)
             await notifier.ToUserAsync(user.Id, SyncEvents.AlertsChanged);
     }
+
+    /// <summary>For the log: the folder and device the incident is about, if any ( "Docs" on laptop).</summary>
+    private static string About(AlertIncident i) =>
+        (string.IsNullOrEmpty(i.FolderName) ? "" : $" \"{i.FolderName}\"") + (string.IsNullOrEmpty(i.DeviceName) ? "" : $" on {i.DeviceName}");
 }

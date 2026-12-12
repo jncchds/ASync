@@ -14,6 +14,7 @@ const Storage = lazy(() => import('./pages/Storage'))
 const Alerts = lazy(() => import('./pages/Alerts'))
 const Account = lazy(() => import('./pages/Account'))
 const AdminUsers = lazy(() => import('./pages/AdminUsers'))
+const ServerLog = lazy(() => import('./pages/ServerLog'))
 
 function ProtectedRoutes() {
   const { user, loading } = useAuth()
@@ -34,6 +35,7 @@ function ProtectedRoutes() {
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/account" element={<Account />} />
         {user.isAdmin && <Route path="/admin/users" element={<AdminUsers />} />}
+        {user.isAdmin && <Route path="/admin/log" element={<ServerLog />} />}
         <Route path="*" element={<Navigate to="/folders" replace />} />
       </Route>
     </Routes>
