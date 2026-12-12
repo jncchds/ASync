@@ -762,7 +762,11 @@ public sealed class SyncAgent : IAsyncDisposable
         };
         _hub.Closed += e =>
         {
-            if (!ct.IsCancellationRequested) SetConnection(AgentConnection.Offline, e?.Message);
+            if (ct.IsCancellationRequested) return Task.CompletedTask;
+            SetConnection(AgentConnection.Offline, e?.Message);
+            // Closed by the server (a reclaim ends both installations' connections; SignalR does not reconnect then): connect
+            // again unless the device was removed.
+            if (_revoked is null) _ = KeepConnectingAsync(ct);
             return Task.CompletedTask;
         };
         if (!await TryStartHubAsync(ct, logFailure: true))
@@ -925,7 +929,11 @@ public sealed class SyncAgent : IAsyncDisposable
     {
         foreach (var worker in _workers.Values) await worker.DisposeAsync();
         _workers.Clear();
-        if (_hub is not null) await _hub.DisposeAsync();
+        if (_hub is { } hub)
+        {
+            _hub = null; // its Closed event must not connect again
+            await hub.DisposeAsync();
+        }
         _reloadGate.Dispose();
         _stop.Dispose();
     }
