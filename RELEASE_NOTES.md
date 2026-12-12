@@ -1,6 +1,6 @@
 # Release notes
 
-## v0.2.0 — 2026-12-11
+## v0.2.0 — 2026-12-12
 
 A cleanup release: the same ASync with fewer screens, options and moving parts, one look on the web and in the apps,
 and folders kept as ordinary files on the storage.
