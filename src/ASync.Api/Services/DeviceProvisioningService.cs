@@ -47,12 +47,8 @@ public class DeviceProvisioningService(
             CreatedAt = Now,
             ExpiresAt = Now.Add(lifetime),
         });
-        return new EnrollmentCreatedDto(token.Id, code, PairUri(publicUrl, code), token.ExpiresAt, token.Reusable);
+        return new EnrollmentCreatedDto(token.Id, code, PairingLink.Create(publicUrl, code), token.ExpiresAt, token.Reusable);
     }
-
-    /// <summary>What the QR code holds. Apps register the <c>async:</c> scheme, so scanning it with the phone's camera opens the app.</summary>
-    public static string PairUri(string publicUrl, string code) =>
-        $"async://pair?s={Uri.EscapeDataString(publicUrl)}&c={Uri.EscapeDataString(code)}";
 
     public async Task<ServiceResult<EnrolledDto>> EnrollAsync(EnrollRequest req)
     {

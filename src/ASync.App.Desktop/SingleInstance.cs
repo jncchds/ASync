@@ -15,6 +15,7 @@ namespace ASync.App.Desktop;
 internal sealed class SingleInstance : IDisposable
 {
     private const string ShowCommand = "show";
+    private const string OpenCommand = "open ";
     private readonly FileStream _lock;
     private readonly CancellationTokenSource _stop = new();
     private Socket? _socket;
@@ -22,8 +23,8 @@ internal sealed class SingleInstance : IDisposable
 
     private SingleInstance(FileStream held) => _lock = held;
 
-    /// <summary>Raised (on a background thread) when another start asked for the window.</summary>
-    public event Action? ShowRequested;
+    /// <summary>Raised (on a background thread) when another start asked for the window, with the link it was started to open, if any.</summary>
+    public event Action<string?>? ShowRequested;
 
     public static SingleInstance? TryAcquire(string configDirectory)
     {
@@ -51,7 +52,7 @@ internal sealed class SingleInstance : IDisposable
         return Path.Combine(Path.GetDirectoryName(agentSocket)!, $"app-{Hash(configDirectory)}.sock");
     }
 
-    /// <summary>Starts listening for "show" from later starts.</summary>
+    /// <summary>Starts listening for "show" and "open &lt;link&gt;" from later starts.</summary>
     public void Listen()
     {
         if (OperatingSystem.IsWindows())
@@ -80,6 +81,12 @@ internal sealed class SingleInstance : IDisposable
         }
     }
 
+    private void Handle(string? line)
+    {
+        if (line == ShowCommand) ShowRequested?.Invoke(null);
+        else if (line?.StartsWith(OpenCommand, StringComparison.Ordinal) == true) ShowRequested?.Invoke(line[OpenCommand.Length..]);
+    }
+
     private async Task ListenSocketAsync()
     {
         while (!_stop.IsCancellationRequested)
@@ -88,7 +95,7 @@ internal sealed class SingleInstance : IDisposable
             {
                 using var client = await _socket!.AcceptAsync(_stop.Token);
                 using var reader = new StreamReader(new NetworkStream(client));
-                if (await reader.ReadLineAsync(_stop.Token) == ShowCommand) ShowRequested?.Invoke();
+                Handle(await reader.ReadLineAsync(_stop.Token));
             }
             catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { return; }
             catch (Exception e) when (e is IOException or SocketException) { }
@@ -106,16 +113,17 @@ internal sealed class SingleInstance : IDisposable
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(_stop.Token);
                 using var reader = new StreamReader(pipe);
-                if (await reader.ReadLineAsync(_stop.Token) == ShowCommand) ShowRequested?.Invoke();
+                Handle(await reader.ReadLineAsync(_stop.Token));
             }
             catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { return; }
             catch (IOException) { await Task.Delay(500); }
         }
     }
 
-    /// <summary>Asks the running app to show its window (best effort).</summary>
-    public static void SignalShow(string configDirectory)
+    /// <summary>Asks the running app to show its window, and to open the link (best effort).</summary>
+    public static void SignalShow(string configDirectory, string? link = null)
     {
+        var command = link is null ? ShowCommand : $"{OpenCommand}{link.ReplaceLineEndings("")}";
         try
         {
             if (OperatingSystem.IsWindows())
@@ -123,14 +131,14 @@ internal sealed class SingleInstance : IDisposable
                 using var pipe = new NamedPipeClientStream(".", PipeName(configDirectory), PipeDirection.Out, PipeOptions.CurrentUserOnly);
                 pipe.Connect(2000);
                 using var writer = new StreamWriter(pipe);
-                writer.WriteLine(ShowCommand);
+                writer.WriteLine(command);
                 return;
             }
             using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             socket.Connect(new UnixDomainSocketEndPoint(SocketPath(configDirectory)));
             using var stream = new NetworkStream(socket);
             using var w = new StreamWriter(stream);
-            w.WriteLine(ShowCommand);
+            w.WriteLine(command);
         }
         catch (Exception e) when (e is IOException or SocketException or TimeoutException or UnauthorizedAccessException) { }
     }

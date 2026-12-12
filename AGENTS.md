@@ -331,7 +331,9 @@ code lives in `Services/DeviceProvisioningService.cs` (API: `DevicesController` 
 1. **Enrollment code (QR code):**
    1. The user clicks *Add device*: `POST /api/devices/enrollments`.
    2. They get a code like `K7QD-M2XP-9RWA`, shown as text and as a QR code holding
-      `async://pair?s=<PublicUrl>&c=<code>`.
+      `async://pair?s=<PublicUrl>&c=<code>`, which the dialog also offers as *Open in the ASync app* and *Copy link*.
+      `PairingLink` (Contracts) makes and reads it for the server, the apps and `async-cli enroll <link>`. An opened link
+      only fills in the form: the person sees the server and presses Enroll, since any web page can open one.
    3. The app sends `POST /api/device-auth/enroll {code, name, platform, publicKey}`.
    - Codes are single-use, last 10 minutes and are stored hashed.
    - `Reusable` codes (validity up to 30 days, use counted) are meant for scripted installs of CLI agents. Devices
@@ -2010,7 +2012,15 @@ locator), so it shows under "ASync"; a copy not installed by Setup.exe falls bac
 
 **Single instance** (`SingleInstance`): `app.lock` in the config directory (`FileShare.None`, dropped by the OS with
 the process); a second start sends `show` to the first over `app-<hash>.sock` next to the agent's socket (0600, in the
-0700 runtime directory) or the pipe `ASync.App.<hash>` (current user only) and exits.
+0700 runtime directory) or the pipe `ASync.App.<hash>` (current user only) and exits; started with a link, it sends
+`open <link>`.
+
+**Pairing links** (`async://pair`): the OS starts `async-desktop <link>` (macOS: a protocol activation of the running app);
+`PairingLinkInbox` keeps it until the enrollment form shows, as on phones. `DesktopOptions.Parse` stops at the link: it
+comes from outside, so nothing after it may count as an argument. Who registers the scheme: the .deb/.rpm desktop entry
+(`MimeType`), the macOS `Info.plist`, and for Setup.exe and the AppImage the app itself at start (`LinkHandler`:
+`HKCU\Software\Classes\async`, or a hidden entry in `~/.local/share/applications` plus `xdg-mime default`), only for an
+installed copy with the default config directory. `Uninstaller` removes it.
 
 **Start at login** (`StartAtLogin`, only the app; the agent service starts by itself): `~/.config/autostart/
 ua.pp.chds.async.desktop`, the LaunchAgent `ua.pp.chds.async.app`, or `HKCU\…\Run\ASync`, each starting
@@ -2135,7 +2145,7 @@ start at login and the update's restart all run the AppImage file, which Velopac
 A stopped agent cancels a running transfer; uploads and downloads resume from their parts on the next start.
 
 **Uninstall** (`Uninstaller`): removes the agent service only when its definition runs this program
-(`ServiceInstaller.DefinitionAsync` + `Runs`), and start at login; with `--remove-data` it first signs the device out
+(`ServiceInstaller.DefinitionAsync` + `Runs`), start at login and the `async://` link handler; with `--remove-data` it first signs the device out
 through the agent (which alone can delete its Keychain items and DPAPI blobs), then deletes the config directory and the
 agent's log folder. Windows runs it from Velopack's uninstall hook (`OnBeforeUninstallFastCallback`, data kept). macOS and
 the AppImage have no uninstaller: `async-desktop uninstall [--remove-data]`, then delete the app (README). The .deb/.rpm

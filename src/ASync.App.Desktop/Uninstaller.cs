@@ -5,7 +5,7 @@ namespace ASync.App.Desktop;
 
 /// <summary>
 /// Removes what the app set up outside its own files: the agent service (only when it runs this program, so an
-/// <c>async-cli</c> agent stays) and start at login, and with <c>--remove-data</c> also the device's identity, keys,
+/// <c>async-cli</c> agent stays), start at login and the link handler, and with <c>--remove-data</c> also the device's identity, keys,
 /// settings and logs. Run by Windows' uninstaller (Velopack's uninstall hook) and by <c>async-desktop uninstall</c>
 /// (macOS and the AppImage have no uninstaller: run it, then delete the app). The .deb and .rpm do the same in their
 /// pre-removal script (packaging/linux/prerm-desktop.sh).
@@ -48,10 +48,11 @@ internal static class Uninstaller
                 StartAtLogin.Set(false, []);
                 output.WriteLine("ASync no longer starts at login.");
             }
+            if (LinkHandler.Unregister(ServiceInstaller.CurrentProgram())) output.WriteLine("ASync no longer opens async:// links.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            output.WriteLine($"Could not turn off start at login: {e.Message}");
+            output.WriteLine($"Could not turn off start at login and async:// links: {e.Message}");
             failed = true;
         }
 

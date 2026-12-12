@@ -54,21 +54,22 @@ internal static class StartAtLogin
     /// <summary>An XDG desktop entry; Exec quoting per the Desktop Entry Specification.</summary>
     public static string DesktopEntry(IReadOnlyList<string> command)
     {
-        static string Quote(string arg) =>
-            arg.Length > 0 && arg.All(c => char.IsLetterOrDigit(c) || "-_./=:,+@".Contains(c))
-                ? arg.Replace("%", "%%")
-                : "\"" + arg.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("`", "\\`").Replace("$", "\\$").Replace("%", "%%") + "\"";
         return new StringBuilder()
             .Append("[Desktop Entry]\n")
             .Append("Type=Application\n")
             .Append("Name=ASync\n")
             .Append("Comment=Sync and back up this computer's folders\n")
-            .Append("Exec=").Append(string.Join(' ', command.Select(Quote))).Append('\n')
+            .Append("Exec=").Append(string.Join(' ', command.Select(QuoteExec))).Append('\n')
             .Append("Icon=folder-sync\n")
             .Append("Terminal=false\n")
             .Append("X-GNOME-Autostart-enabled=true\n")
             .ToString();
     }
+
+    internal static string QuoteExec(string arg) =>
+        arg.Length > 0 && arg.All(c => char.IsLetterOrDigit(c) || "-_./=:,+@".Contains(c))
+            ? arg
+            : "\"" + arg.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("`", "\\`").Replace("$", "\\$").Replace("%", "%%") + "\"";
 
     public static string LaunchAgent(IReadOnlyList<string> command)
     {

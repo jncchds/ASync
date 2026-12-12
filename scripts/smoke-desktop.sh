@@ -5,8 +5,8 @@
 # (ASYNC_APP_AUTOMATION, see src/ASync.App.Desktop/Automation.cs): typing into its text boxes, clicking its buttons and
 # tray menu items. It checks:
 #   no agent → "Install and start the agent" → the user unit runs `async-desktop service run`; the device-code flow
-#   (code shown, approval page opened, cancel); enrolling by code; a folder attached in the web UI appears live; choosing
-#   a local folder (the picker's answer is the only thing the test supplies); sync with live progress; pause/resume per
+#   (code shown, approval page opened, cancel); enrolling by an opened async://pair link; a folder attached in the web UI appears
+#   live; choosing a local folder (the picker's answer is the only thing the test supplies); sync with live progress; pause/resume per
 #   folder and from the tray; a failing folder raises a desktop notification; unlocking an end-to-end folder (initialised
 #   by a second device, async-cli) with its passphrase; open folder / web UI; start at login; one instance only; closing
 #   the window keeps the app in the tray, Quit ends the app but not the agent; signing out, then enrolling again with the
@@ -170,8 +170,13 @@ ctl "click CancelPending" >/dev/null
 wait_state '.userCode == null' 10 && pass "Cancel gives up the request" || fail "cancel device code" "$(state)"
 # Now with a code from the web UI (Devices → Add device).
 code=$(api POST /api/devices/enrollments '{"reusable":false,"label":"desktop smoke"}' | jq -r .code)
-ctl "click UseCode" "type Code $code" "click Enroll" >/dev/null
-wait_state '.page == "DashboardViewModel" and .device == "desktop-smoke"' 30 && pass "enrolled by code: the dashboard shows desktop-smoke" || fail "enroll by code" "$(state)"
+link="async://pair?s=$(jq -rn --arg s "$server" '$s | @uri')&c=$code"
+ctl "type Server http://elsewhere.invalid" >/dev/null
+# Clicking the web UI's link starts the program with it; the running app gets it.
+DISPLAY=":$display" DBUS_SESSION_BUS_ADDRESS="$bus" "$work/app/async-desktop" --config "$cfg" "$link" >>"$work/app.log" 2>&1
+sleep 1
+ctl "click Enroll" >/dev/null
+wait_state '.page == "DashboardViewModel" and .device == "desktop-smoke"' 30 && pass "an opened async://pair link filled in the server and the code; enrolled: the dashboard shows desktop-smoke" || fail "enroll by code" "$(state)"
 device=$(api GET /api/devices | jq -r '.[] | select(.name == "desktop-smoke" and .revokedAt == null) | .id' | head -1)
 [[ -n "$device" ]] && pass "the server lists the device ($device, platform $(api GET /api/devices | jq -r --arg d "$device" '.[] | select(.id == $d) | .platform'))" || fail "device on the server"
 wait_state '.agentState == "Connected"' 30 && pass "connected" || fail "connected" "$(state)"
@@ -224,7 +229,7 @@ wait_for 10 grep -qxE "$work/docs/?" "$work/xdg-open.log" && pass "Open folder o
 section "end-to-end folder: unlock"
 vault=$(api POST /api/folders "{\"name\":\"Vault\",\"mode\":\"Backup\",\"encryption\":\"EndToEnd\",\"kind\":\"Files\",\"storageBackendId\":$backend,\"rootPath\":\"vault\",\"intervalMinutes\":60,\"retention\":{\"last\":5}}" | jq -r .id)
 code2=$(api POST /api/devices/enrollments '{"reusable":false,"label":"second"}' | jq -r .code)
-"$work/cli/async-cli" --config "$work/cli2" enroll --server "$server" --code "$code2" --name smoke-cli >/dev/null
+"$work/cli/async-cli" --config "$work/cli2" enroll "async://pair?s=$(jq -rn --arg s "$server" '$s | @uri')&c=$code2" --name smoke-cli >/dev/null
 cli_device=$(jq -r .deviceId "$work/cli2/identity.json")
 mkdir -p "$work/cli-vault"; echo "secret" > "$work/cli-vault/a.txt"
 api PUT "/api/folders/$vault/devices" "{\"deviceId\":\"$cli_device\",\"localPath\":\"$work/cli-vault\"}" >/dev/null

@@ -5,34 +5,6 @@ using ASync.Contracts;
 
 namespace ASync.App.Services;
 
-/// <summary>
-/// The pairing link of the web UI's QR code: <c>async://pair?s=&lt;server&gt;&amp;c=&lt;code&gt;</c> (see AGENTS.md
-/// "Device provisioning"). People may paste it into the code field.
-/// </summary>
-public static class PairingLink
-{
-    public static bool TryParse(string? text, out string server, out string code)
-    {
-        server = code = "";
-        if (string.IsNullOrWhiteSpace(text)) return false;
-        var trimmed = text.Trim();
-        if (!trimmed.StartsWith("async://pair", StringComparison.OrdinalIgnoreCase)) return false;
-        var query = trimmed.IndexOf('?') is var q and >= 0 ? trimmed[(q + 1)..] : "";
-        foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var eq = part.IndexOf('=');
-            if (eq <= 0) continue;
-            var value = Uri.UnescapeDataString(part[(eq + 1)..].Replace('+', ' '));
-            switch (part[..eq].ToLowerInvariant())
-            {
-                case "s": server = value.Trim(); break;
-                case "c": code = value.Trim(); break;
-            }
-        }
-        return server.Length > 0 && code.Length > 0;
-    }
-}
-
 /// <summary>How the UI writes sizes, times and states (invariant digits, English text like the web UI).</summary>
 public static class Format
 {

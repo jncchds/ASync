@@ -59,8 +59,8 @@ public record UpdateDeviceRequest(string? Name = null, bool? MayAddFolders = nul
 public record CreateEnrollmentRequest(bool Reusable = false, int? ValidMinutes = null, string? Label = null);
 
 /// <summary>
-/// <paramref name="Code"/> is shown once. <paramref name="PairUri"/> is what the QR code holds:
-/// <c>async://pair?s=&lt;server&gt;&amp;c=&lt;code&gt;</c>.
+/// <paramref name="Code"/> is shown once. <paramref name="PairUri"/> is what the QR code holds and
+/// the apps open: see <see cref="PairingLink"/>.
 /// </summary>
 public record EnrollmentCreatedDto(int Id, string Code, string PairUri, DateTime ExpiresAt, bool Reusable);
 

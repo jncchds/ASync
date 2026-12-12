@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using ASync.Agent;
 using ASync.App.Services;
 using ASync.App.ViewModels;
+using ASync.Client.Core;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
@@ -10,13 +12,14 @@ namespace ASync.App.Desktop;
 
 /// <summary>
 /// The desktop lifetime around the shared <see cref="App"/>: the window, the tray icon and its menu, the single-instance
-/// "show" signal, and (for the smoke test only) the automation channel.
+/// "show" signal, opened pairing links, and (for the smoke test only) the automation channel.
 /// </summary>
 internal sealed class DesktopApp : App
 {
     public static DesktopOptions Options { get; set; } = new();
     public static SingleInstance? Instance { get; set; }
 
+    private readonly PairingLinkInbox _links = new();
     private ShellViewModel? _shell;
     private TrayIcon? _tray;
     private NativeMenuItem? _pauseItem;
@@ -30,8 +33,9 @@ internal sealed class DesktopApp : App
             var window = new MainWindow();
             var platform = new DesktopPlatform(() => window, options);
             var settings = new JsonSettingsStore(Path.Combine(options.ConfigDirectory, "app-settings.json"));
+            var updates = new VelopackUpdates(settings.Load().UpdateFeed, options);
             var shell = new ShellViewModel(new ControlAgentConnector(options.ConfigDirectory), new DesktopAgentService(options), platform,
-                settings, updates: new VelopackUpdates(settings.Load().UpdateFeed, options)) { StartedAfterUpdate = options.AfterUpdate };
+                settings, updates: updates) { StartedAfterUpdate = options.AfterUpdate };
             _shell = shell;
             window.DataContext = shell;
             window.Icon = TrayIcons.For(null);
@@ -45,9 +49,24 @@ internal sealed class DesktopApp : App
 
             if (Instance is { } instance)
             {
-                instance.ShowRequested += () => Dispatcher.UIThread.Post(() => ShowWindow(window));
+                instance.ShowRequested += link => Dispatcher.UIThread.Post(() =>
+                {
+                    ShowWindow(window);
+                    OpenLink(link);
+                });
                 instance.Listen();
             }
+            // macOS hands links to the running app this way; elsewhere they are an argument (of this start or a later one).
+            if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
+                activatable.Activated += (_, e) =>
+                {
+                    if (e is not ProtocolActivatedEventArgs { Uri: var uri }) return;
+                    ShowWindow(window);
+                    OpenLink(uri.OriginalString);
+                };
+            _links.Attach(shell);
+            OpenLink(options.Link);
+            if (updates.IsInstalled && options.ConfigDirectory == Path.GetFullPath(FileClientStore.DefaultRoot())) RegisterLinks();
             if (!options.Minimized || !trayAvailable) window.Show();
             // The updater waits for this process to exit before it replaces the program.
             shell.ExitRequested += () => Dispatcher.UIThread.Post(() => Quit(window, desktop));
@@ -61,6 +80,21 @@ internal sealed class DesktopApp : App
         }
         base.OnFrameworkInitializationCompleted();
     }
+
+    /// <summary>A pairing link fills in the enrollment form (kept until the form shows).</summary>
+    private void OpenLink(string? link)
+    {
+        if (link is not null && _links.Offer(link)) _links.Deliver(_shell);
+    }
+
+    private static void RegisterLinks() => Task.Run(() =>
+    {
+        try { LinkHandler.Register(ServiceInstaller.CurrentProgram()); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Console.Error.WriteLine($"Could not register for async:// links: {e.Message}");
+        }
+    });
 
     internal static void ShowWindow(Window window)
     {

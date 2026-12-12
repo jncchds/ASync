@@ -39,6 +39,9 @@ internal sealed class VelopackUpdates : IUpdateService
 
     public string? UnavailableReason { get; }
 
+    /// <summary>One of Velopack's installers put this copy here (not a development build or a .deb/.rpm).</summary>
+    public bool IsInstalled => _manager is not null;
+
     internal static string Feed(string? environment, string? configured) =>
         environment is { Length: > 0 } e ? e : configured is { Length: > 0 } c ? c : DefaultFeed;
 

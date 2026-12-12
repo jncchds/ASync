@@ -173,6 +173,21 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     - Either waits while a backup or a download is using the folder, and tries again later.
   - **Mirror and two-way folders:** stored as normal files, with old versions and a trash.
 
+### Links that add a device
+
+*Devices → Add device → Make code* also gives the code as a link, the same one the QR code holds:
+
+```
+async://pair?s=https%3A%2F%2Fsync.example.com&c=K7QD-M2XP-9RWA
+```
+
+`s` is the server's address and `c` the code, both percent-encoded. Opening it (*Open in the ASync app*, or *Copy link*
+and a tap on the other device) brings up the app with the server and code filled in; check them and press *Enroll*.
+It works in the Android and iOS apps and in the installed desktop app: on Windows and with the AppImage after the app
+was started once, with the .deb, .rpm and macOS app right away. On a server: `async-cli enroll "async://pair?s=…&c=…"`
+(in quotes). Treat the link like the code in it: until it is used or expires, whoever has it can add a device to your
+account. A device that is already added says so and ignores the link.
+
 ### Choosing a device's folder from the web
 
 <p>
@@ -664,7 +679,7 @@ same one as `async-cli service install`), so it carries on with the window close
 
 - **First start:** without an agent the app offers *Install and start the agent* (a systemd user unit on Linux, a
   LaunchAgent on macOS, a logon task on Windows; a stopped one is started by itself). Then enter the server's address
-  and either the code from *Devices → Add device* (pasting the `async://pair…` link of its QR code fills in both), or
+  and either the code from *Devices → Add device* (opening or pasting its [link](#links-that-add-a-device) fills in both), or
   choose *Approve in the browser*: the app shows a code and opens the server's approval page.
 - **Folders:** create one, or add the computer to one of yours, with *Add folder…* (see
   [Adding folders from the apps](#adding-folders-from-the-apps)), or attach folders to the device in the web UI: they
@@ -1140,7 +1155,7 @@ Identities made by earlier versions keep working and are moved to the new form t
 
 | Command | What it does |
 |---|---|
-| `enroll` | Adds this machine to your account: with `--code`, or by showing a link and code to approve in the web UI. |
+| `enroll` | Adds this machine to your account: with `--code`, with the web UI's [link](#links-that-add-a-device), or by showing a link and code to approve in the web UI. |
 | `status`, `folders` | This device, and the folders assigned to it. With a running agent, `status` also shows what each folder is doing. |
 | `sync [--folder N] [--progress]` | Syncs (or backs up) every folder, or one, once. `--progress` prints a line for every part of a large upload the server has stored. An interrupted upload or download continues on the next sync. |
 | `run` | Keeps syncing: on schedule, when files change, and as soon as another device changes a folder. The default in Docker. Refused while another agent (the service) runs for the same config directory. |

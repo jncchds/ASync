@@ -1,6 +1,7 @@
 using System.Reflection;
 using ASync.Agent;
 using ASync.Client.Core;
+using ASync.Contracts;
 using Avalonia;
 using Velopack;
 
@@ -24,11 +25,14 @@ internal sealed record DesktopOptions
     /// <summary>The updater restarted the app after installing a new version.</summary>
     public bool AfterUpdate { get; init; }
 
+    /// <summary>The <c>async://pair</c> link the program was started to open (a click in a browser).</summary>
+    public string? Link { get; init; }
+
     public static string Version =>
         typeof(DesktopOptions).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     /// <summary>
-    /// <c>[--config dir] [--minimized]</c> for the app; <c>[--config dir] service run [--system] [--verbose] [--log-file f]</c>
+    /// <c>[--config dir] [--minimized] [link]</c> for the app; <c>[--config dir] service run [--system] [--verbose] [--log-file f]</c>
     /// for the agent service (what <see cref="ServiceInstaller"/> writes into the unit, plist or task).
     /// </summary>
     public static DesktopOptions Parse(string[] args)
@@ -36,6 +40,12 @@ internal sealed record DesktopOptions
         var o = new DesktopOptions();
         for (var i = 0; i < args.Length; i++)
         {
+            // A link comes from outside (any web page): nothing after it is read, so it cannot smuggle in arguments.
+            if (args[i].StartsWith(PairingLink.Scheme + ":", StringComparison.OrdinalIgnoreCase))
+            {
+                o = o with { Link = args[i] };
+                break;
+            }
             string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value.");
             o = args[i] switch
             {
@@ -84,8 +94,8 @@ internal static class Program
         using var instance = SingleInstance.TryAcquire(options.ConfigDirectory);
         if (instance is null)
         {
-            // Already running for this config directory: bring its window up instead.
-            SingleInstance.SignalShow(options.ConfigDirectory);
+            // Already running for this config directory: bring its window up instead (and give it the link).
+            SingleInstance.SignalShow(options.ConfigDirectory, options.Link);
             return 0;
         }
         DesktopApp.Options = options;
