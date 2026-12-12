@@ -16,7 +16,8 @@ namespace ASync.Api.Controllers;
 [Route("api/sync/folders")]
 [Authorize(Roles = Roles.Device)]
 public class SyncController(IFolderRepository folders, IDeviceRepository devices, FolderService service, FolderMembershipService memberships,
-    BackupRepositoryService repositories, FolderMaintenanceService maintenance, FolderLeaseService leases, IAlertRepository alerts) : ControllerBase
+    BackupRepositoryService repositories, FolderMaintenanceService maintenance, FolderLeaseService leases, IAlertRepository alerts,
+    ILogger<SyncController> logger) : ControllerBase
 {
 
     private Guid DeviceId => User.DeviceId() ?? throw new InvalidOperationException("Not a device token.");
@@ -139,9 +140,10 @@ public class SyncController(IFolderRepository folders, IDeviceRepository devices
     public async Task<ActionResult<LeaseDto>> Acquire(int id)
     {
         if (await MembershipAsync(id) is null) return NotFound();
-        return leases.TryAcquire(id, DeviceId, out _) is { } lease
-            ? lease
-            : Conflict(new { message = "Another device is syncing this folder right now. Try again in a moment." });
+        if (leases.TryAcquire(id, DeviceId, out _) is not { } lease)
+            return Conflict(new { message = "Another device is syncing this folder right now. Try again in a moment." });
+        logger.LogInformation("Device {DeviceId} started syncing folder {FolderId}.", DeviceId, id);
+        return lease;
     }
 
     [HttpPost("{id:int}/lease/{leaseId}/renew")]

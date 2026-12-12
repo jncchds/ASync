@@ -1,5 +1,6 @@
 using ASync.Agent.Control;
 using ASync.App.Services;
+using ASync.Contracts;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 

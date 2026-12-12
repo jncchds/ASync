@@ -329,7 +329,8 @@ public class ShellViewModelTests
         await ShellFixture.Until(() => enrolled.Shell.Page is DashboardViewModel);
         Assert.True(inbox.Offer("ASYNC://pair?s=https%3A%2F%2Fother&c=QQQQ-RRRR-SSSS"));
         Assert.False(inbox.Deliver(enrolled.Shell));
-        Assert.False(inbox.HasPending); // of no use when enrolled: dropped
+        Assert.False(inbox.HasPending); // of no use when enrolled: dropped, and the person is told
+        Assert.Contains("already added", enrolled.Shell.Message);
     }
 
     [Fact]

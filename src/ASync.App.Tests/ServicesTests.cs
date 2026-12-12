@@ -1,5 +1,6 @@
 using ASync.App.Desktop;
 using ASync.App.Services;
+using ASync.Contracts;
 
 namespace ASync.App.Tests;
 
@@ -9,6 +10,7 @@ public class ServicesTests
     [Theory]
     [InlineData("async://pair?s=https://sync.example.com&c=K7QD-M2XP-9RWA", "https://sync.example.com", "K7QD-M2XP-9RWA")]
     [InlineData("  async://pair?c=K7QD-M2XP-9RWA&s=http%3A%2F%2F10.0.0.5%3A5100  ", "http://10.0.0.5:5100", "K7QD-M2XP-9RWA")]
+    [InlineData("async://pair/?s=https%3A%2F%2Fsync.example.com&c=K7QD-M2XP-9RWA", "https://sync.example.com", "K7QD-M2XP-9RWA")]
     public void PairingLinks_AreParsed(string link, string server, string code)
     {
         Assert.True(PairingLink.TryParse(link, out var s, out var c));
@@ -18,6 +20,8 @@ public class ServicesTests
     [Theory]
     [InlineData("K7QD-M2XP-9RWA")]
     [InlineData("async://pair?s=https://x")]
+    [InlineData("async://pairs?s=https://x&c=K7QD")]
+    [InlineData("async://sync")]
     [InlineData("https://sync.example.com/?c=K7QD")]
     [InlineData("")]
     public void NotPairingLinks(string text) => Assert.False(PairingLink.TryParse(text, out _, out _));
@@ -64,6 +68,47 @@ public class ServicesTests
         var service = DesktopOptions.Parse(["--config", "/tmp/cfg", "service", "run", "--verbose", "--log-file", "/tmp/a.log"]);
         Assert.Equal((true, true, "/tmp/a.log"), (service.ServiceRun, service.Verbose, service.LogFile));
         Assert.False(DesktopOptions.Parse(["run"]).ServiceRun);
+    }
+
+    [Fact]
+    public void APairingLink_IsAnArgument_AndNothingAfterItCounts()
+    {
+        const string link = "async://pair?s=https%3A%2F%2Fx&c=K7QD";
+        var opened = DesktopOptions.Parse(["--config", "/tmp/cfg", link]);
+        Assert.Equal((Path.GetFullPath("/tmp/cfg"), link), (opened.ConfigDirectory, opened.Link));
+        // A link from a web page that breaks out of its quotes must not become commands of this program.
+        var hostile = DesktopOptions.Parse(["async://pair?s=x", "uninstall", "--remove-data", "service", "run", "--config", "/elsewhere"]);
+        Assert.Equal((false, false, false), (hostile.Uninstall, hostile.RemoveData, hostile.ServiceRun));
+        Assert.NotEqual(Path.GetFullPath("/elsewhere"), hostile.ConfigDirectory);
+    }
+
+    [Fact]
+    public void LinkHandler_TheDesktopEntry_AndTheWindowsCommand()
+    {
+        var entry = LinkHandler.DesktopEntry(["/home/a/My Apps/ASync.AppImage"]);
+        Assert.Contains("Exec=\"/home/a/My Apps/ASync.AppImage\" %u\n", entry);
+        Assert.Contains("MimeType=x-scheme-handler/async;\n", entry);
+        Assert.Equal("\"C:\\ASync\\async-desktop.exe\" \"%1\"", LinkHandler.WindowsCommand([@"C:\ASync\async-desktop.exe"]));
+    }
+
+    [Fact]
+    public async Task ASecondStart_HandsItsLinkToTheFirst()
+    {
+        var dir = Directory.CreateTempSubdirectory("async-app-");
+        try
+        {
+            using var first = SingleInstance.TryAcquire(dir.FullName);
+            Assert.Null(SingleInstance.TryAcquire(dir.FullName));
+            var asked = System.Threading.Channels.Channel.CreateUnbounded<string?>();
+            first!.ShowRequested += link => asked.Writer.TryWrite(link);
+            first.Listen();
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            SingleInstance.SignalShow(dir.FullName, "async://pair?s=x&c=y");
+            Assert.Equal("async://pair?s=x&c=y", await asked.Reader.ReadAsync(limit.Token));
+            SingleInstance.SignalShow(dir.FullName);
+            Assert.Null(await asked.Reader.ReadAsync(limit.Token));
+        }
+        finally { dir.Delete(true); }
     }
 
     [Fact]

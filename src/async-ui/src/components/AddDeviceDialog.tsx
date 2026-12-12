@@ -40,12 +40,22 @@ export default function AddDeviceDialog({ devices, enrollments, onChanged, onClo
   const [created, setCreated] = useState<EnrollmentCreated | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [known] = useState(() => new Set(devices.map(d => d.id)))
+  const [copied, setCopied] = useState(false)
   const action = useAction(onChanged)
   const navigate = useNavigate()
   const joined = devices.filter(d => !known.has(d.id)).map(d => d.name)
 
   const create = () => action.run(async () => setCreated(await createEnrollment({ reusable, validMinutes, label: label.trim() || undefined })),
     { fallback: 'Could not create a code.' })
+
+  const copyLink = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopied(true)
+    } catch {
+      action.setError('Copying is not allowed here: right-click the button that opens the app and copy its link.')
+    }
+  }
 
   // The expiry countdown.
   useEffect(() => {
@@ -76,6 +86,12 @@ export default function AddDeviceDialog({ devices, enrollments, onChanged, onClo
               <dt>Server</dt><dd><code>{server}</code></dd>
               <dt>Code</dt><dd><code className="big-code">{created.code}</code></dd>
             </dl>
+            <p className="hint">Is the app on this device? Open it with the code filled in, or send the link to the other one:</p>
+            <div className="actions link-actions">
+              <a className="button secondary" href={created.pairUri}>Open in the ASync app</a>
+              <button type="button" className="secondary" onClick={() => void copyLink(created.pairUri)}>{copied ? 'Copied' : 'Copy link'}</button>
+            </div>
+            <ErrorMessage error={action.error} />
             <p className="hint">On a server or in Docker:</p>
             <pre className="command">async-cli enroll --server {server} --code {created.code}</pre>
             {expired ? <ErrorMessage error="This code has expired. Close and make a new one." /> : (

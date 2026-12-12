@@ -331,7 +331,9 @@ code lives in `Services/DeviceProvisioningService.cs` (API: `DevicesController` 
 1. **Enrollment code (QR code):**
    1. The user clicks *Add device*: `POST /api/devices/enrollments`.
    2. They get a code like `K7QD-M2XP-9RWA`, shown as text and as a QR code holding
-      `async://pair?s=<PublicUrl>&c=<code>`.
+      `async://pair?s=<PublicUrl>&c=<code>`, which the dialog also offers as *Open in the ASync app* and *Copy link*.
+      `PairingLink` (Contracts) makes and reads it for the server, the apps and `async-cli enroll <link>`. An opened link
+      only fills in the form: the person sees the server and presses Enroll, since any web page can open one.
    3. The app sends `POST /api/device-auth/enroll {code, name, platform, publicKey}`.
    - Codes are single-use, last 10 minutes and are stored hashed.
    - `Reusable` codes (validity up to 30 days, use counted) are meant for scripted installs of CLI agents. Devices
@@ -1212,13 +1214,31 @@ counted, "Count again", which for admins counts everyone's) on the Storage page 
 pill (relative time and error in the tooltip); a Storage column and a Quota button on the Users page, and *⋯ → Quota…*
 on shared back-ends for admins.
 
+## Server log (the Log page)
+
+`ServerLogProvider`, an `ILoggerProvider` in the DI container, copies every line the server's loggers let through (after
+their level filters) into `ServerLog`: a ring of the last 5,000 lines in memory, the server's counterpart of the agent's
+`ActivityLog`. Nothing is stored; the container's log is the full history.
+- **What a line is about** comes from its message arguments: name them exactly `{FolderId}`, `{DeviceId}` and `{UserId}`,
+  written after the words folder, device and user ("Device {DeviceId} finished syncing folder {FolderId}: …"). The source
+  is then the folder, else the device, else the area (`AreaOf`: the logger's class in words). The container's log keeps
+  the ids; `ServerLogService` puts names in their place when the page asks (names cached for a minute).
+- **`GET /api/log`** (`before`, `after`, `minLevel`, `source`, `text`, `limit`), admins only: lines cover every account.
+  The answer carries the sources in memory (`folder:12`, `device:…`, `server:Usage`), the capacity and `startedAt`.
+- **The page** (`pages/ServerLog.tsx`, `/admin/log`) loads the newest 300 and asks for newer ones every 2 seconds while
+  visible and not paused. It starts over when `startedAt` changed (a restart numbers lines from 1 again) or more than a
+  page is new.
+- `appsettings.json` keeps `System.Net.Http.HttpClient` at Warning: its Information lines print request URLs, and webhook
+  and push addresses are secrets.
+- **Never log secrets or codes**, nor the name typed at a failed sign-in (it may be a password).
+
 ## Web UI style
 
 The UI belongs to the owner's app family (abook, nopds, …): same layout and components, its own palette.
 - **Shell:** `layouts/AppLayout.tsx` + `components/Sidebar.tsx`, after abook's sidebar. Top: ☰ toggle, app name,
   version pill (`__APP_VERSION__`, `components/VersionPill.tsx`: a link to the GitHub repository, also on the sign-in
   card; the apps' top bar shows the version as plain text). Middle: emoji `NavLink`s (Folders, Devices, Storage, Alerts with a red count of open
-  problems, Users for admins). Bottom: the user's name, sign-out and the theme switch (light → dark → system). The
+  problems, Users and Log for admins). Bottom: the user's name, sign-out and the theme switch (light → dark → system). The
   credits line ("by CHDS · built with Claude", `components/Credits.tsx`) is only under the sign-in card; in full they are
   the Account page's Credits card and the apps' Settings → About. Collapsed it is a 48 px icon
   rail. Under 768 px it starts collapsed and the expanded sidebar is an overlay drawer with a backdrop. The
@@ -1259,7 +1279,8 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
   change what it loads). `useAction(after?)` runs a call with `busy` / `busyKey` / `error` and returns whether it worked.
   `useDialogs()` gives `confirm(options)` and `prompt(options)` as promises. `useSyncEvents(onEvent?)` returns the live
   state; every caller shares one hub connection, opened while anything listens, and gets a synthetic `reconnected` after
-  a reconnect. Nothing polls: a page that needs fresh data names the event that says so.
+  a reconnect. A page that needs fresh data names the event that says so; only
+  the Log page polls (an event per log line would be many, and sending one can log again).
 - **One panel convention:** create, edit and delete open in a `Dialog` (`wide` for the big forms); the footer has an
   optional `extra` on the left (Test, Copy), then Cancel, then the primary button, labelled *Add …*, *Save* or the verb.
   Rare and destructive actions go in the row's `MoreMenu` (fixed-position, destructive items last after a divider);
@@ -1991,7 +2012,15 @@ locator), so it shows under "ASync"; a copy not installed by Setup.exe falls bac
 
 **Single instance** (`SingleInstance`): `app.lock` in the config directory (`FileShare.None`, dropped by the OS with
 the process); a second start sends `show` to the first over `app-<hash>.sock` next to the agent's socket (0600, in the
-0700 runtime directory) or the pipe `ASync.App.<hash>` (current user only) and exits.
+0700 runtime directory) or the pipe `ASync.App.<hash>` (current user only) and exits; started with a link, it sends
+`open <link>`.
+
+**Pairing links** (`async://pair`): the OS starts `async-desktop <link>` (macOS: a protocol activation of the running app);
+`PairingLinkInbox` keeps it until the enrollment form shows, as on phones. `DesktopOptions.Parse` stops at the link: it
+comes from outside, so nothing after it may count as an argument. Who registers the scheme: the .deb/.rpm desktop entry
+(`MimeType`), the macOS `Info.plist`, and for Setup.exe and the AppImage the app itself at start (`LinkHandler`:
+`HKCU\Software\Classes\async`, or a hidden entry in `~/.local/share/applications` plus `xdg-mime default`), only for an
+installed copy with the default config directory. `Uninstaller` removes it.
 
 **Start at login** (`StartAtLogin`, only the app; the agent service starts by itself): `~/.config/autostart/
 ua.pp.chds.async.desktop`, the LaunchAgent `ua.pp.chds.async.app`, or `HKCU\…\Run\ASync`, each starting
@@ -2116,7 +2145,7 @@ start at login and the update's restart all run the AppImage file, which Velopac
 A stopped agent cancels a running transfer; uploads and downloads resume from their parts on the next start.
 
 **Uninstall** (`Uninstaller`): removes the agent service only when its definition runs this program
-(`ServiceInstaller.DefinitionAsync` + `Runs`), and start at login; with `--remove-data` it first signs the device out
+(`ServiceInstaller.DefinitionAsync` + `Runs`), start at login and the `async://` link handler; with `--remove-data` it first signs the device out
 through the agent (which alone can delete its Keychain items and DPAPI blobs), then deletes the config directory and the
 agent's log folder. Windows runs it from Velopack's uninstall hook (`OnBeforeUninstallFastCallback`, data kept). macOS and
 the AppImage have no uninstaller: `async-desktop uninstall [--remove-data]`, then delete the app (README). The .deb/.rpm

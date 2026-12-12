@@ -73,11 +73,23 @@ var serverOption = new Option<string?>("--server", "-s") { Description = "The se
 var codeOption = new Option<string?>("--code", "-c") { Description = "An add-device code from the web UI (else ASYNC_ENROLL_CODE; without one, a code to approve is shown)." };
 var nameOption = new Option<string?>("--name", "-n") { Description = "This device's name (default: ASYNC_DEVICE_NAME or the host name)." };
 
+var linkArgument = new Argument<string?>("link")
+{
+    Description = "The web UI's link, instead of --server and --code: \"async://pair?s=…&c=…\" (in quotes).", Arity = ArgumentArity.ZeroOrOne,
+};
+
 Define("enroll", "Add this device to your account.", async (ctx, p, ct) =>
 {
-    await EnrollAsync(ctx, p.GetValue(serverOption), p.GetValue(codeOption), p.GetValue(nameOption), ct);
+    var (server, code) = (p.GetValue(serverOption), p.GetValue(codeOption));
+    if (p.GetValue(linkArgument) is { } link)
+    {
+        if (server is not null || code is not null) throw new CliException("Pass the link, or --server and --code, not both.");
+        if (!PairingLink.TryParse(link, out server, out code))
+            throw new CliException("That is not an ASync link with a server and a code. Put it in quotes: the shell cuts it at the &.");
+    }
+    await EnrollAsync(ctx, server, code, p.GetValue(nameOption), ct);
     return 0;
-}, serverOption, codeOption, nameOption);
+}, serverOption, codeOption, nameOption).Arguments.Add(linkArgument);
 
 async Task<DeviceIdentity> EnrollAsync(CliContext ctx, string? server, string? code, string? name, CancellationToken ct)
 {

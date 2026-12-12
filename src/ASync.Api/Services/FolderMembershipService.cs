@@ -12,7 +12,7 @@ namespace ASync.Api.Services;
 /// device whose "May add folders" is on joins and leaves folders itself, and changes its own settings.
 /// </summary>
 public class FolderMembershipService(IFolderRepository folders, IStorageBackendRepository backends, IDeviceRepository devices,
-    FolderService folderService, ISyncNotifier notifier, TimeProvider clock)
+    FolderService folderService, ISyncNotifier notifier, TimeProvider clock, ILogger<FolderMembershipService> logger)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -148,6 +148,8 @@ public class FolderMembershipService(IFolderRepository folders, IStorageBackendR
         if (report is { Ok: true, Collections: { } items } && membership.Folder?.Kind is FolderKind.Contacts or FolderKind.Calendars)
             (membership.MediaPhotos, membership.MediaVideos, membership.MediaBytes) = (Math.Max(0, items.Items), Math.Max(0, items.Collections), Math.Max(0, items.Bytes));
         await folders.SaveAsync();
+        if (report.Ok) logger.LogInformation("Device {DeviceId} finished syncing folder {FolderId}: {Message}", membership.DeviceId, membership.FolderId, membership.LastSyncMessage);
+        else logger.LogWarning("Device {DeviceId} could not sync folder {FolderId}: {Message}", membership.DeviceId, membership.FolderId, membership.LastSyncMessage);
         await notifier.ToUserAsync(membership.Folder!.UserId, SyncEvents.FolderStatus, membership.FolderId, membership.DeviceId);
     }
 

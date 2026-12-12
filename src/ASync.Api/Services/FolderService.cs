@@ -153,6 +153,8 @@ public class FolderService(
         if (firstDevice is not null)
             logger.LogInformation("Folder {FolderId} ({Mode}) was created by device {DeviceId} for user {UserId}.",
                 folder.Id, folder.Mode, firstDevice.Device.Id, userId);
+        else
+            logger.LogInformation("Folder {FolderId} ({Mode}) was created by user {UserId}.", folder.Id, folder.Mode, userId);
         // The owner's other pages, and the device that made it (its agent loads the new folder).
         await notifier.ToDevicesAsync(folder.Devices.Select(d => d.DeviceId), SyncEvents.ConfigChanged);
         await notifier.ToUserAsync(userId, SyncEvents.ConfigChanged);
@@ -182,6 +184,7 @@ public class FolderService(
         var deviceIds = folder.Devices.Select(d => d.DeviceId).ToList();
         await folders.DeleteAsync(folder, purge);
         await backendCache.ForgetAsync(folder.Id);
+        logger.LogInformation("Folder {FolderId} ({Name}) was deleted.", folder.Id, folder.Name);
         await notifier.ToDevicesAsync(deviceIds, SyncEvents.ConfigChanged);
     }
 

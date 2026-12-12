@@ -1,4 +1,5 @@
 using ASync.Agent.Control;
+using ASync.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace ASync.Agent;

@@ -1,4 +1,5 @@
 using ASync.Agent.Control;
+using ASync.Contracts;
 using ASync.App.ViewModels;
 using ASync.App.Views;
 using Avalonia.Controls;
