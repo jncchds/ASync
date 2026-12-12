@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using ASync.Contracts;
 using ASync.Engine.Backup;
 using ASync.Engine.Local;
+using ASync.Engine.Open;
 using ASync.Engine.Plain;
 using ASync.Engine.Storage;
 
@@ -242,7 +243,13 @@ public sealed class FolderSyncer
         Dictionary<string, RemoteFile> remote;
         if (remoteFull is null)
         {
-            var changed = new HashSet<string>(feed!.Paths!, StringComparer.Ordinal);
+            // The log has the storage's names: an encrypted folder's are turned back into the plaintext ones this run works with.
+            var changed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var stored in feed!.Paths!)
+            {
+                var plain = _remote.Backend is EncryptedTreeBackend tree ? await tree.ToPlainAsync(stored, ct) : stored;
+                if (plain is not null) changed.Add(plain);
+            }
             changed.UnionWith(_state.RemoteRetry);
             Progress?.Step($"Looking at {Count(changed.Count, "remote change")}");
             remote = await ScanRemoteChangedAsync(changed, ct);

@@ -396,6 +396,13 @@ sleep 3
 in_front
 task_reported() { local t; t=$(bg | jq -r '.lastTask // ""'); [[ "$t" == "Refresh at "* && "$t" != "$task_before" ]]; }
 wait_for 90 task_reported || true
+# A slow runner can use up the background time before the folders ran: iOS ends the task, as it may. Once more, in front.
+if [[ "$(bg | jq -r .lastTask)" == *"ended by iOS"* ]]; then
+  note "iOS ended the task ($(bg | jq -r .lastTask)): run once more"
+  task_before=$(bg | jq -r .lastTask)
+  ctl "bg-run refresh 0 $sync_id" >/dev/null
+  wait_for 90 task_reported || true
+fi
 jq -e '.lastTask | test("^Refresh at .*: done .*Phone docs")' <<<"$(bg)" >/dev/null && pass "the task reported done: $(bg | jq -r .lastTask)" || fail "task result" "$(bg | jq -r .lastTask)"
 
 # A real (simulated) push to the suspended app: xcrun simctl push, a change waiting on the server.
@@ -440,6 +447,9 @@ wait_state '.folders | length == 4' 30 && pass "the four folders are back" || fa
 
 section "a pairing link opened through iOS"
 # Last: if iOS asked "Open in ASync?" here, the question would cover the screens after it (simctl cannot tap it).
+# iOS confirms a domain a while after the launch; the sign-out checks its removal, so it has to be there first.
+domain_registered() { ctl fp-state | jq -e '.registered != null'; }
+wait_for 90 domain_registered || note "the domain is not registered yet: $(ctl fp-state | jq -c '{registered, domains, problem}')"
 ctl signout >/dev/null
 wait_state '.page == "EnrollViewModel"' 30 || fail "signed out again" "$(state)"
 no_domains() { ctl fp-state | jq -e '.domains | length == 0'; }

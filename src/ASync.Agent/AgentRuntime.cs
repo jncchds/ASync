@@ -945,9 +945,9 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         try
         {
             var repo = await RepositoryAccess.OpenAsync(api, _store, folder, new RemoteStorageBackend(api, folder.FolderId), ct);
-            var mine = api.Identity!.DeviceId.ToString("N");
+            var me = api.Identity!.DeviceId;
             return [.. (await repo.ListSnapshotsAsync(ct)).OrderByDescending(s => s.Time).Take(100)
-                .Select(s => new MediaSnapshotDto(s.Id, ASync.Engine.Repository.Repository.ShortSnapshotId(s.Id), s.Time, s.Hostname, s.Source == mine,
+                .Select(s => new MediaSnapshotDto(s.Id, ASync.Engine.Repository.Repository.ShortSnapshotId(s.Id), s.Time, s.Hostname, ASync.Engine.Repository.Repository.MadeBy(s, me),
                     s.Stats.FilesNew + s.Stats.FilesChanged + s.Stats.FilesUnmodified))];
         }
         catch (Exception e) when (e is ApiException or HttpRequestException or SyncRefusedException or IOException)
@@ -1092,9 +1092,9 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         try
         {
             var repo = await RepositoryAccess.OpenAsync(api, _store, folder, new RemoteStorageBackend(api, folder.FolderId), ct);
-            var mine = api.Identity!.DeviceId.ToString("N");
+            var me = api.Identity!.DeviceId;
             return [.. (await repo.ListSnapshotsAsync(ct)).OrderByDescending(s => s.Time).Take(100)
-                .Select(s => new MediaSnapshotDto(s.Id, ASync.Engine.Repository.Repository.ShortSnapshotId(s.Id), s.Time, s.Hostname, s.Source == mine,
+                .Select(s => new MediaSnapshotDto(s.Id, ASync.Engine.Repository.Repository.ShortSnapshotId(s.Id), s.Time, s.Hostname, ASync.Engine.Repository.Repository.MadeBy(s, me),
                     s.Stats.FilesNew + s.Stats.FilesChanged + s.Stats.FilesUnmodified))];
         }
         catch (Exception e) when (e is ApiException or HttpRequestException or SyncRefusedException or IOException)

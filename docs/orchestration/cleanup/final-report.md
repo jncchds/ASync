@@ -107,17 +107,17 @@ API tests, and D1/D2 brought conformance, conversion and media tests.
   needs: new keys mid-job with old and new stores side by side for resuming, new server/recovery key files, dropping or
   re-encrypting the old history, and a choice in the web dialog, the API and `async-cli convert`. Not small; decide
   whether it is wanted.
-- **The Android smoke test** was not run since C5 (no emulator here). C7 updated its photo and collection parts for the
-  open layout and download links (they used routes removed in C1); a run on a machine with the workload would confirm.
-- **Phone screenshots** of the photos, contacts and calendars folder forms in `docs/screenshots` still show the old forms
-  (C4's open item; needs a phone or emulator).
 - **`Uploads__MaxSinglePutMB`** only caps single PUTs now (devices send files over 32 MB in parts); it could become a
   constant if no one sets it.
 - Snapshot cache invalidation on device deletes looks at `index/`/`data/` (repository layout); the open layout's history
   is at `.async/history/…`, but the server, not devices, prunes the folders it browses, so nothing is stale today.
-- **iOS two-way downloads (from C7's iOS CI run 48193400006).** On the simulator, "Sync now" of a two-way folder said
-  `0 down` although another device had uploaded a file; edits and deletes from the computer didn't arrive either. Uploads
-  from the iPhone worked. The Linux e2e run (two-way between CLI agents) passed, so this is either iOS-specific or in the
-  change-log path the phone takes. Not diagnosed (to save tokens before the release). The last iOS run that passed
-  was ios-ci/25. The v0.1.9 tag's iOS smoke test failed too, so this may predate the series. It needs an `ios-ci` run to
-  check after a fix.
+
+## Phones (task P1)
+
+- **iOS two-way downloads: fixed.** An encrypted open-layout folder (Transport, EndToEnd) read the server's change log, which
+  holds stored (encrypted) names, as plaintext paths: every remote change looked absent, so "Sync now" said `0 down`.
+  `FolderSyncer` now decrypts the logged names (`EncryptedTreeBackend.ToPlainAsync`); regression test
+  `RemoteChangeFeedTests.AnEncryptedFolder_ReadsTheLogsStoredNames`. The Linux e2e only covered TwoWay with no encryption.
+- **Android on GitHub:** `.github/workflows/android.yml` runs `scripts/smoke-android.sh` on an API 35 emulator
+  (`android-ci/**`, tags, `workflow_dispatch`). See `reports/task-p01.md` for the runs and what else they found.
+- **Phone screenshots** of the photos, contacts and calendars forms refreshed in `docs/screenshots` from the CI runs.

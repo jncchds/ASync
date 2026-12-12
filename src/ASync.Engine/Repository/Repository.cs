@@ -318,6 +318,13 @@ public sealed partial class Repository
     public static Snapshot? DefaultSnapshot(IReadOnlyList<Snapshot> snapshots, string? source) =>
         snapshots.LastOrDefault(s => s.Source == source || s.Source == Open.OpenFolder.SnapshotSource) ?? snapshots.LastOrDefault();
 
+    /// <summary>
+    /// Whether <paramref name="device"/> made the snapshot: its source (the repository layout) or, as open-layout snapshots all
+    /// have the folder as their source, the device id it records.
+    /// </summary>
+    public static bool MadeBy(Snapshot snapshot, Guid device) =>
+        snapshot.Source == device.ToString("N") || (Guid.TryParse(snapshot.DeviceId, out var id) && id == device);
+
     public Task SaveSnapshotAsync(Snapshot snapshot, CancellationToken ct = default) =>
         WriteEncryptedAsync($"snapshots/{snapshot.Id}", snapshot, EngineJson.Default.Snapshot, "snapshot", ct);
 

@@ -58,6 +58,7 @@ XVFB=/path/to/Xvfb scripts/smoke-update.sh   # AppImage A → B self-update with
 scripts/check-ios.sh                         # the iOS head's C# compiled on Linux (iOS reference assemblies; no app built)
 scripts/check-android.sh                     # the Android head's C# compiled on Linux (Android reference assemblies; no app built)
 git push origin HEAD:ios-ci/<task>           # asks ios.yml for a macOS run (simulator smoke test, .ipa); delete the branch after
+git push origin HEAD:android-ci/<task>       # asks android.yml for an emulator run (scripts/smoke-android.sh); delete the branch after
 dotnet run scripts/render-icons.cs           # packaging/icons from the logo (only when it changes)
 ```
 

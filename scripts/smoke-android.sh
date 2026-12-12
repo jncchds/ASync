@@ -50,7 +50,7 @@
 #   (cached, then streamed), a write into it refused.
 #
 # Needs: an Android SDK (ANDROID_HOME or ~/Android/Sdk: platform-tools, emulator), an AVD (AVD=name, default async-smoke)
-# or a running emulator/device, docker, jq, curl, python3, a .NET SDK with the android workload (DOTNET=…) unless APK=… is
+# or a running emulator/device, docker, jq, curl, python3 (with Pillow), a .NET SDK with the android workload (DOTNET=…) unless APK=… is
 # given, and the normal .NET SDK for async-cli.
 #   scripts/smoke-android.sh
 #   APK=artifacts/packages/android/ASync-0.1.4-android.apk CLI=path/to/async-cli scripts/smoke-android.sh   # built ones
@@ -93,6 +93,9 @@ compose() { docker compose -p "$project" -f docker-compose.yml -f "$compose_over
 started_emulator=0
 cleanup() {
   local status=$?
+  # The app's and the server's logs, for a look afterwards (CI uploads them).
+  adb logcat -d >"$work/logcat.log" 2>/dev/null || true
+  compose logs --no-color async-server >"$work/server.log" 2>&1 || true
   if [[ -z "${KEEP:-}" ]]; then
     compose down -v --remove-orphans >/dev/null 2>&1 || true
     [[ $started_emulator == 1 ]] && adb emu kill >/dev/null 2>&1 || true
@@ -410,6 +413,7 @@ wait_state '.settings | not' 10 && pass "the Back button closes the settings" ||
 has '.page == "DashboardViewModel"' && pass "and the app stays open" || fail "app closed on back"
 
 section "a Backup folder on a SAF tree, restored by async-cli"
+# The app may back the folder up by itself as soon as it is picked (or set up): then Sync now finds nothing new.
 adb shell "echo 'cat picture' > /sdcard/ASyncSmoke/photos/cat.jpg && mkdir -p /sdcard/ASyncSmoke/photos/2026 && dd if=/dev/urandom of=/sdcard/ASyncSmoke/photos/2026/clip.mp4 bs=1024 count=3000 2>/dev/null"
 settle /sdcard/ASyncSmoke/photos/cat.jpg /sdcard/ASyncSmoke/photos/2026/clip.mp4
 photos=$(api POST /api/folders "{\"name\":\"Phone photos\",\"mode\":\"Backup\",\"encryption\":\"Transport\",\"kind\":\"Files\",\"storageBackendId\":$backend,\"rootPath\":\"photos\",\"intervalMinutes\":60,\"retention\":{\"last\":5}}" | jq -r .id)
@@ -420,7 +424,7 @@ sleep 3; dismiss_anr
 tap_text '^use this folder$' 30 && tap_text '^allow$' 20 && pass "picked ASyncSmoke/photos" || fail "photos picker" "$(ui_dump | head -c 600)"
 wait_state '.folders[] | select(.name == "Phone photos") | .path | startswith("content://")' 30 || fail "photos path" "$(state)"
 f=$(sync_phone "$photos" 180)
-jq -e '.ok and (.message | startswith("Snapshot"))' <<<"$f" >/dev/null && pass "backed up: $(jq -r .message <<<"$f")" || fail "backup" "$f"
+jq -e '.ok and (.message | test("^(Snapshot|No changes since snapshot) "))' <<<"$f" >/dev/null && pass "backed up: $(jq -r .message <<<"$f")" || fail "backup" "$f"
 api PUT "/api/folders/$photos/devices" "{\"deviceId\":\"$cli_device\",\"localPath\":\"$work/cli-photos-unused\"}" >/dev/null
 cli snapshots --folder "$photos" | grep -q "files" && pass "async-cli lists the phone's snapshot" || fail "cli snapshots"
 rm -rf "$work/restored"
@@ -448,7 +452,7 @@ wait_for 30 bash -c "curl -fsS -H 'Authorization: Bearer $token' $server/api/fol
   && pass "the server knows the repository is ready" || fail "repository ready" "$(api GET "/api/folders/$secret" | jq -c '{repositoryReady}')"
 wait_state ".folders[] | select(.name == \"Phone secrets\") | (.needsSetup | not) and (.locked | not)" 30 && pass "and the folder is unlocked on the phone" || fail "unlocked" "$(state)"
 f=$(sync_phone "$secret" 180)
-jq -e '.ok and (.message | startswith("Snapshot"))' <<<"$f" >/dev/null && pass "backed up end-to-end encrypted: $(jq -r .message <<<"$f")" || fail "e2e backup" "$f"
+jq -e '.ok and (.message | test("^(Snapshot|No changes since snapshot) "))' <<<"$f" >/dev/null && pass "backed up end-to-end encrypted: $(jq -r .message <<<"$f")" || fail "e2e backup" "$f"
 api PUT "/api/folders/$secret/devices" "{\"deviceId\":\"$cli_device\",\"localPath\":\"$work/cli-secrets-unused\"}" >/dev/null
 printf 'correct horse battery staple' > "$work/passphrase"
 cli unlock --folder "$secret" --passphrase-file "$work/passphrase" >/dev/null 2>&1 && pass "async-cli unlocks it with the passphrase chosen on the phone" || fail "cli unlock"
@@ -668,7 +672,10 @@ shot folder-conditions
 ctl "editconditions $docs" >/dev/null
 adb shell svc data enable
 adb shell svc wifi disable
-wait_bg '.conditions.metered == true' 60 && pass "Wi-Fi off: the phone is on the emulator's (metered) mobile network" || fail "metered network" "$(bgstate | jq -c .conditions)"
+# Some emulators (GitHub's runners) bring no mobile network up at all: then there is nothing metered to test on.
+wait_bg '.conditions.metered == true' 60 || { adb shell svc data enable; wait_bg '.conditions.metered == true' 60; } && cellular=1 || cellular=0
+if [[ $cellular == 1 ]]; then
+pass "Wi-Fi off: the phone is on the emulator's (metered) mobile network"
 unsatisfied() { job_dump "${docs_job#* }" | grep -m1 'Unsatisfied constraints'; }
 unsatisfied_network() { [[ "$(unsatisfied)" == *CONNECTIVITY* ]]; }
 wait_for 30 unsatisfied_network \
@@ -684,6 +691,9 @@ sleep 5
 adb shell ls /sdcard/ASyncSmoke/docs/on-mobile-data-$stamp.txt >/dev/null 2>&1 && fail "the file came down over mobile data" || pass "nothing was downloaded over mobile data"
 wait_state ".folders[] | select(.name == \"Phone docs\") | .waiting | strings | test(\"Wi-Fi\")" 20 && pass "the app shows why it waits" || fail "waiting shown" "$(state)"
 shot folder-waiting
+else
+  note "no mobile network on this emulator with Wi-Fi off ($(bgstate | jq -c .conditions)): the mobile-data checks are left out"
+fi
 adb shell svc wifi enable
 # The emulator's Wi-Fi does not always join its network again by itself.
 sleep 5; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true

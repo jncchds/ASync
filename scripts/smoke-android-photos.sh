@@ -55,6 +55,7 @@ pf=$(jq -r .id <<<"$created"); photo_key=$(jq -r .recoveryKey <<<"$created")
 [[ "$pf" =~ ^[0-9]+$ && "$photo_key" != null ]] && pass "a Photos folder made in the web UI (folder $pf, with its recovery key)" || fail "photos folder" "$created"
 api PUT "/api/folders/$pf/devices" "{\"deviceId\":\"$device\",\"localPath\":\"\"}" >/dev/null
 wait_state '.folders | any(.name == "Phone library")' 30 && pass "it is on the phone's dashboard" || fail "photos folder on the phone" "$(state)"
+front_app # the system asks only an app in front
 p=$(ctl "photos-dialog $pf")
 jq -e '.needsPermission and .access == "None"' <<<"$p" >/dev/null && pass "without permission the Photos screen explains why ASync asks" || fail "photos explanation" "$p"
 shot photos-permission
