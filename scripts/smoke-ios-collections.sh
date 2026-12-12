@@ -10,7 +10,6 @@
 # shellcheck shell=bash disable=SC2015,SC2154
 
 section "contacts and calendars (task 24)"
-note() { printf '  \033[33m·\033[0m %s\n' "$1"; }
 pim() { ctl "pim $1"; }
 pim_access() { pim "$1" | jq -r .access; }
 access_full() { [[ "$(pim_access contacts)" == Full && "$(pim_access calendars)" == Full ]]; }

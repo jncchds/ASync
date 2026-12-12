@@ -1,3 +1,7 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
+
 namespace ASync.Api;
 
 public static class RateLimits
@@ -23,4 +27,22 @@ public static class RateLimits
     /// </summary>
     public const string Browse = "browse";
     public const int BrowsePermitsPerMinute = 120;
+
+    /// <summary>The three policies above; a rejected request gets 429 with <c>{ message }</c>.</summary>
+    public static IServiceCollection AddRateLimits(this IServiceCollection services) => services.AddRateLimiter(o =>
+    {
+        o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        PerMinute(o, Auth, AuthPermitsPerMinute, ClientIp);
+        PerMinute(o, DeviceSignIn, DeviceSignInPermitsPerMinute, ClientIp);
+        PerMinute(o, Browse, BrowsePermitsPerMinute, http => http.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? ClientIp(http));
+        o.OnRejected = (context, ct) => new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Too many requests: wait a minute and try again." }, cancellationToken: ct));
+    });
+
+    private static string ClientIp(HttpContext http) => http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    /// <summary>A fixed one-minute window of <paramref name="permits"/> requests per <paramref name="partition"/>.</summary>
+    private static void PerMinute(RateLimiterOptions o, string policy, int permits, Func<HttpContext, string> partition) =>
+        o.AddPolicy(policy, http => RateLimitPartition.GetFixedWindowLimiter(partition(http),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1) }));
 }

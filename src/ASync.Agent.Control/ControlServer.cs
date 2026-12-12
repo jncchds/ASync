@@ -42,7 +42,7 @@ public interface IControlHandler
     /// <summary>Allows or forbids browsing this device's folders from the web UI.</summary>
     Task<string> SetBrowsingAsync(bool enabled, CancellationToken ct) => throw new ControlException("This agent cannot change browsing.");
 
-    /// <summary>What this device may do about folders (task 18).</summary>
+    /// <summary>What this device may do about folders.</summary>
     Task<DeviceFolderOptionsDto> FolderOptionsAsync(CancellationToken ct) => throw new ControlException(NoFolders);
 
     /// <summary>Creates a folder of the owner with this device attached.</summary>
@@ -52,7 +52,7 @@ public interface IControlHandler
     Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct) =>
         throw new ControlException(NoFolders);
 
-    /// <summary>Sets what this device ignores in a folder (task 27; stored on the server).</summary>
+    /// <summary>Sets what this device ignores in a folder (stored on the server).</summary>
     Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct) => throw new ControlException(NoFolders);
 
     /// <summary>The agent's recent log lines (the app's Log page).</summary>
@@ -61,7 +61,7 @@ public interface IControlHandler
     /// <summary>Detaches this device from a folder.</summary>
     Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => throw new ControlException(NoFolders);
 
-    /// <summary>The device's photo library (task 19).</summary>
+    /// <summary>The device's photo library.</summary>
     Task<MediaLibraryDto> MediaLibraryAsync(CancellationToken ct) => throw new ControlException(NoPhotos);
 
     /// <summary>Which photos and videos a Photos folder backs up here.</summary>
@@ -78,7 +78,7 @@ public interface IControlHandler
 
     const string NoPhotos = "This agent cannot back up photos: update it.";
 
-    /// <summary>The device's contact accounts or calendars (task 20).</summary>
+    /// <summary>The device's contact accounts or calendars.</summary>
     Task<CollectionListDto> CollectionListAsync(FolderKind kind, CancellationToken ct) => throw new ControlException(NoCollections);
 
     /// <summary>Which accounts or calendars a Contacts or Calendars folder backs up here.</summary>
@@ -99,7 +99,11 @@ public interface IControlHandler
 }
 
 /// <summary>An error the agent reports to the client as it is (no stack trace).</summary>
-public sealed class ControlException(string message) : Exception(message);
+/// <summary>An error to show as it is. <paramref name="refused"/>: the server refused it for this device (403), not a failure.</summary>
+public sealed class ControlException(string message, bool refused = false) : Exception(message)
+{
+    public bool Refused { get; } = refused;
+}
 
 /// <summary>
 /// Listens on a <see cref="ControlEndpoint"/>, answers requests with an <see cref="IControlHandler"/> and fans
@@ -309,7 +313,7 @@ public sealed class ControlServer : IAsyncDisposable
         {
             // Every error goes back to the client as a message; the agent keeps running.
             if (e is not ControlException) _log?.Invoke($"Control channel: \"{r.Op}\" failed: {e.GetType().Name}: {e.Message}");
-            return new ControlResponse { Id = r.Id, Error = e.Message };
+            return new ControlResponse { Id = r.Id, Error = e.Message, Refused = e is ControlException { Refused: true } };
         }
     }
 

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using ASync.Contracts;
 using ASync.Engine.Backup;
 using ASync.Engine.Local;
+using ASync.Engine.Open;
 using ASync.Engine.Plain;
 using ASync.Engine.Storage;
 
@@ -62,6 +63,12 @@ public sealed record SyncOptions
     public IRemoteChangeFeed? RemoteFeed { get; init; }
     /// <summary>List the storage in full this run, for this reason (the full-rescan schedule), whatever the change log says.</summary>
     public string? RemoteFullReason { get; init; }
+    /// <summary>
+    /// Backup folders of the open layout: called before the storage's file at a path is replaced or deleted, to keep it in the
+    /// history store (<see cref="ASync.Engine.Open.OpenFolder.PreserveAsync"/>); true when it moved the file away. Such folders
+    /// keep no versions or trash: their snapshots are the history.
+    /// </summary>
+    public Func<string, CancellationToken, Task<bool>>? Preserve { get; init; }
 }
 
 public sealed record SyncResult
@@ -125,12 +132,12 @@ public sealed class FolderSyncer
     /// <param name="local">The device's side: a directory (<see cref="FileSystemTree"/>) or another <see cref="ILocalTree"/>.</param>
     public FolderSyncer(IStorageBackend remote, ILocalTree local, string stateDirectory, SyncOptions options)
     {
-        _remote = new PlainStore(remote);
+        _remote = new PlainStore(remote, options.Preserve);
         _tree = local;
         _statePath = Path.Combine(stateDirectory, "sync-state.json");
         _options = options;
         _excludes = new Glob(options.Excludes);
-        if (options.Mode == SyncMode.Backup) throw new ArgumentException("Backup folders are not synced file by file.");
+        if (options.Mode == SyncMode.Backup && options.Preserve is null) throw new ArgumentException("A Backup folder's sync needs its history store.");
         if (options.Mode == SyncMode.Mirror && options.Direction is null) throw new ArgumentException("A Mirror folder needs a direction.");
     }
 
@@ -206,6 +213,8 @@ public sealed class FolderSyncer
         Dictionary<string, LocalFile> local;
         if (full is null)
         {
+            // The watcher reports no event for the root's own permissions: a root made unreadable must not pass as "no changes".
+            ListOrRefuse("");
             Progress?.Step($"Checking {Count(changes!.Count, "changed local path")}");
             local = ScanChanged(changes!, result, unknown);
             result.Scan = $"{changes!.Count} changed path{(changes.Count == 1 ? "" : "s")}";
@@ -234,7 +243,13 @@ public sealed class FolderSyncer
         Dictionary<string, RemoteFile> remote;
         if (remoteFull is null)
         {
-            var changed = new HashSet<string>(feed!.Paths!, StringComparer.Ordinal);
+            // The log has the storage's names: an encrypted folder's are turned back into the plaintext ones this run works with.
+            var changed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var stored in feed!.Paths!)
+            {
+                var plain = _remote.Backend is EncryptedTreeBackend tree ? await tree.ToPlainAsync(stored, ct) : stored;
+                if (plain is not null) changed.Add(plain);
+            }
             changed.UnionWith(_state.RemoteRetry);
             Progress?.Step($"Looking at {Count(changed.Count, "remote change")}");
             remote = await ScanRemoteChangedAsync(changed, ct);
@@ -271,6 +286,9 @@ public sealed class FolderSyncer
             _state.Files.TryGetValue(path, out var b);
             if (b is not null && _excludes.Matches(path)) { plan.Add((path, Action.Forget)); continue; }
             var action = Decide(l, r, b);
+            // Generated files (contacts without a version, sidecars) can change without a new size or time: their content decides.
+            if (action == Action.None && _options.Mode == SyncMode.Backup && l is not null && _tree.AlwaysRead(path) && GeneratedHash(path) != b?.Hash)
+                action = Action.Upload;
             if (action is not (Action.None or Action.Forget) && l is not null && Unsettled(path, l) is { } settlesAt)
             {
                 result.Unsettled++;
@@ -434,11 +452,22 @@ public sealed class FolderSyncer
         {
             case (SyncMode.Mirror, MirrorDirection.Upload):
                 if (l is null) return r is not null ? Action.DeleteRemote : Action.Forget;
+                if (b is null && r is not null && l.Size == r.Size) return Action.Compare; // adopting a tree that is already there
                 return localChanged || remoteChanged || r is null ? Action.Upload : Action.None;
 
             case (SyncMode.Mirror, MirrorDirection.Download):
                 if (r is null) return l is not null ? Action.DeleteLocal : Action.Forget;
                 return localChanged || remoteChanged || l is null ? Action.Download : Action.None;
+
+            // Backup (open layout): this device's files go up; the storage keeps files other devices or programs put there, and
+            // a file someone else changed there stays theirs until this device changes its own copy.
+            case (SyncMode.Backup, _):
+                if (l is null)
+                    return b is null ? Action.None
+                        : r is not null && !remoteChanged ? Action.DeleteRemote : Action.Forget;
+                if (r is null) return Action.Upload;
+                if (b is null) return l.Size == r.Size ? Action.Compare : Action.Upload; // adopting a tree that is already there
+                return localChanged ? Action.Upload : Action.None;
         }
 
         // TwoWay
@@ -455,7 +484,9 @@ public sealed class FolderSyncer
 
     private void CheckMassDeletion(List<(string Path, Action Action)> plan)
     {
-        if (_options.AllowMassDeletion) return;
+        // A Backup run's deletions go into the history store (Preserve), and an emptied source is refused before (RefuseEmptySource):
+        // a phone choosing fewer calendars or albums drops most of the tree legitimately.
+        if (_options.AllowMassDeletion || _options.Mode == SyncMode.Backup) return;
         var known = _state.Files.Count;
         foreach (var (kind, label) in new[] { (Action.DeleteRemote, "on the storage"), (Action.DeleteLocal, "on this device") })
         {
@@ -493,13 +524,15 @@ public sealed class FolderSyncer
                 result.DeletedLocal++;
                 return;
             case Action.Compare:
-                if (await SameContentAsync(path, ct))
+                // The same size and time, or the same content: one file in both places (a tree adopted with its first sync).
+                if ((Adopting && l!.Modified == r!.Modified) || await SameContentAsync(path, ct))
                 {
                     // Same file on both sides (e.g. the first sync of a folder that already existed in both places).
-                    _state.Set(path, new BaseEntry(l!.Size, l.Modified, r!.Size, r.Modified));
+                    _state.Set(path, new BaseEntry(l!.Size, l.Modified, r!.Size, r.Modified, GeneratedHash(path)));
                     return;
                 }
-                await ResolveConflictAsync(path, r!, result, ct);
+                if (Adopting) await UploadAsync(path, l!, result, ct);
+                else await ResolveConflictAsync(path, r!, result, ct);
                 return;
             case Action.Conflict:
                 await ResolveConflictAsync(path, r!, result, ct);
@@ -516,12 +549,13 @@ public sealed class FolderSyncer
 
     private async Task UploadAsync(string path, LocalFile l, SyncResult result, CancellationToken ct)
     {
+        var hash = GeneratedHash(path); // a generated file's new content may have the old size and time: not the old upload's key
         await using (var stream = OpenLocal(path))
             await _remote.PutAsync(path, stream, DateTimeOffset.FromUnixTimeMilliseconds(l.Modified), ct: ct,
-                uploadKey: TransferKey(path, l.Size, l.Modified));
+                uploadKey: TransferKey(hash is null ? path : $"{path}\n{hash}", l.Size, l.Modified));
         var stat = await _remote.Backend.StatAsync(path, ct) ?? throw new IOException("The uploaded file is not on the storage.");
         // The local values from the scan: if the file changed during the upload, the next run sees it as changed.
-        _state.Set(path, new BaseEntry(l.Size, l.Modified, stat.Size, stat.LastModified?.ToUnixTimeMilliseconds() ?? 0));
+        _state.Set(path, new BaseEntry(l.Size, l.Modified, stat.Size, stat.LastModified?.ToUnixTimeMilliseconds() ?? 0, hash));
         result.Uploaded++;
         result.Bytes += l.Size;
     }
@@ -625,12 +659,20 @@ public sealed class FolderSyncer
         }
     }
 
+    /// <summary>Only this device's files go up (Backup, Mirror Upload): a storage file that differs is replaced, not a conflict.</summary>
+    private bool Adopting => _options.Mode == SyncMode.Backup || _options is { Mode: SyncMode.Mirror, Direction: MirrorDirection.Upload };
+
+    /// <summary>The storage file's hash comes from the gateway when it can tell it (the server reads the file), else from reading it.</summary>
     private async Task<bool> SameContentAsync(string path, CancellationToken ct)
     {
         byte[] localHash;
         await using (var stream = OpenLocal(path)) localHash = await SHA256.HashDataAsync(stream, ct);
-        await using var remote = await _remote.OpenReadAsync(path, ct);
-        var remoteHash = await SHA256.HashDataAsync(remote, ct);
+        var remoteHash = _remote.Backend is IContentHashing hashing ? await hashing.Sha256Async(path, ct) : null;
+        if (remoteHash is null)
+        {
+            await using var remote = await _remote.OpenReadAsync(path, ct);
+            remoteHash = await SHA256.HashDataAsync(remote, ct);
+        }
         return localHash.AsSpan().SequenceEqual(remoteHash);
     }
 
@@ -911,6 +953,18 @@ public sealed class FolderSyncer
     private long? SizeOf(string path) => _tree.Stat(path) is { IsFile: true } e ? e.Size : null;
 
     private Stream OpenLocal(string path) => _tree.OpenRead(StoragePath.Normalize(path));
+
+    /// <summary>Backup mode, a file the local tree generates (<see cref="ILocalTree.AlwaysRead"/>): the SHA-256 of its content; else null.</summary>
+    private string? GeneratedHash(string path)
+    {
+        if (_options.Mode != SyncMode.Backup || !_tree.AlwaysRead(path)) return null;
+        try
+        {
+            using var stream = OpenLocal(path);
+            return Convert.ToHexStringLower(SHA256.HashData(stream));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } // the upload reports it
+    }
 
     /// <summary>
     /// The folder now reaches the same files another way (Android: the real path of a document tree). Its sync state stays:

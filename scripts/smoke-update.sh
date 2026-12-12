@@ -16,6 +16,7 @@
 # Refuses to run when the user already has an async-agent.service (it would replace it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/smoke-common.sh
 
 a="${A_VERSION:-0.1.900}"
 b="${B_VERSION:-0.1.901}"
@@ -28,10 +29,6 @@ unit_file="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit"
 shots="${SCREENSHOTS:-}"
 [[ -n "$shots" ]] && shots="$(cd "$shots" && pwd)"
 
-failures=0
-pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }
-section() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
 
 if [[ -e "$unit_file" ]] || systemctl --user is-enabled "$unit" >/dev/null 2>&1; then
   echo "error: the user already has $unit (a real agent?). Uninstall it first." >&2
@@ -58,11 +55,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for() {
-  local seconds="$1"; shift
-  for _ in $(seq 1 $((seconds * 4))); do "$@" >/dev/null 2>&1 && return 0; sleep 0.25; done
-  return 1
-}
 
 ctl() {
   python3 - "$auto" "$@" <<'PY'
@@ -82,9 +74,6 @@ for cmd in sys.argv[2:]:
     print(json.dumps(v) if v is not None else "")
 PY
 }
-state() { ctl state; }
-has() { state | jq -e "$1" >/dev/null; }
-wait_state() { wait_for "${2:-30}" has "$1"; }
 
 shot() {
   [[ -z "$shots" ]] && return 0

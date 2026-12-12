@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Folders</title>
+<link rel="stylesheet" href="../web-shared/index.css">
+<link rel="stylesheet" href="../web-shared/mock.css">
+</head>
+<body data-active="folders" data-alerts="2">
+<div id="page">
+  <div class="header">
+    <h1>Folders</h1>
+    <div class="header-actions">
+      <span class="live live-live" title="Updates from your devices appear here as they happen.">● Live</span>
+      <button>Add folder</button>
+    </div>
+  </div>
+
+  <div class="card-list">
+    <!-- Two-way sync -->
+    <div class="card folder">
+      <div class="item-head">
+        <div class="item-main">
+          <div class="item-title"><strong>Documents</strong><span class="pill pill-accent">Two-way sync</span></div>
+          <div class="item-meta"><span>Home NAS</span><code>documents</code><span>every 5 min</span><span>4.2 GB on storage (3,412 files)</span></div>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small">Files</button>
+          <button class="secondary small">Edit</button>
+          <span class="more"><button class="secondary small" title="More">⋯</button></span>
+        </div>
+      </div>
+      <div class="folder-devices">
+        <div class="table-wrap inset">
+          <table class="stack">
+            <thead><tr><th>Device</th><th>Folder on the device</th><th>Last sync</th><th></th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="title-cell"><span>Alice's laptop</span></td>
+                <td data-label="Folder" class="wrap"><code>/home/alice/Documents</code></td>
+                <td data-label="Last sync" class="wrap"><span><span class="status-line success-text"><span class="dot">●</span>3 minutes ago</span><span class="hint">2 up, 0 down, 0 deleted</span></span></td>
+                <td class="actions-cell"><div class="row-actions"><button class="secondary small">Sync now</button><button class="secondary small">Edit</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+              </tr>
+              <tr>
+                <td class="title-cell"><span>Pixel 8 <span class="pill" title="Runs by itself only on Wi-Fi and while charging">Wi-Fi · charging</span></span></td>
+                <td data-label="Folder" class="wrap"><code>/storage/emulated/0/Documents</code></td>
+                <td data-label="Last sync" class="wrap"><span><span class="status-line success-text"><span class="dot">●</span>1 hour ago</span><span class="hint">0 up, 2 down, 0 deleted</span></span></td>
+                <td class="actions-cell"><div class="row-actions"><button class="secondary small">Sync now</button><button class="secondary small">Edit</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="secondary small">Add device</button>
+      </div>
+    </div>
+
+    <!-- Backup with the More menu open -->
+    <div class="card folder">
+      <div class="item-head">
+        <div class="item-main">
+          <div class="item-title"><strong>Laptop backup</strong><span class="pill pill-accent">Backup</span><span class="pill pill-danger" title="3 days ago by the server: 2 pack files could not be read. Some backups in this folder may not restore.">⚠ Verify failed</span></div>
+          <div class="item-meta"><span>Backblaze B2</span><code>laptop</code><span>every 1 h</span><span>61 GB on storage (148 GB of data in 214 snapshots)</span></div>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small">Snapshots</button>
+          <button class="secondary small">Edit</button>
+          <span class="more"><button class="secondary small active" title="More" aria-expanded="true">⋯</button>
+            <div class="menu">
+              <button>Recovery key…</button>
+              <hr>
+              <button class="danger-item">Delete folder…</button>
+            </div>
+          </span>
+        </div>
+      </div>
+      <div class="folder-devices">
+        <div class="table-wrap inset">
+          <table class="stack">
+            <thead><tr><th>Device</th><th>Folder on the device</th><th>Last sync</th><th></th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="title-cell"><span>Alice's laptop <span class="pill pill-warning" title="Has not backed up for 26 hours">⚠ Overdue</span></span></td>
+                <td data-label="Folder" class="wrap"><code>/home/alice</code></td>
+                <td data-label="Last sync" class="wrap"><span><span class="status-line success-text"><span class="dot">●</span>26 hours ago</span><span class="hint">Snapshot a48f4ed2: 41 new, 12 changed, 3.1 MB added</span></span></td>
+                <td class="actions-cell"><div class="row-actions"><button class="secondary small">Sync now</button><button class="secondary small">Edit</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="secondary small">Add device</button>
+      </div>
+    </div>
+
+    <!-- Photos -->
+    <div class="card folder">
+      <div class="item-head">
+        <div class="item-main">
+          <div class="item-title"><strong>Photos</strong><span class="pill pill-accent">Backup · Photos &amp; videos</span><span class="pill pill-success" title="Verified 2 days ago by the server. Space freed 5 days ago.">✓ Verified 2 days ago</span></div>
+          <div class="item-meta"><span>Home NAS</span><code>photos</code><span>every 1 h</span><span>212 GB on storage (214 GB of data in 96 snapshots)</span></div>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small">Snapshots</button>
+          <button class="secondary small">Edit</button>
+          <span class="more"><button class="secondary small" title="More">⋯</button></span>
+        </div>
+      </div>
+      <div class="folder-devices">
+        <div class="table-wrap inset">
+          <table class="stack">
+            <thead><tr><th>Device</th><th>Backs up</th><th>Last sync</th><th></th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="title-cell"><span>Pixel 8 <span class="pill" title="Runs by itself only on Wi-Fi, while charging">Wi-Fi · charging</span></span></td>
+                <td data-label="Backs up" class="wrap"><span>All photos and videos<span class="hint">8,412 photos, 233 videos · 198 GB in the last snapshot</span></span></td>
+                <td data-label="Last sync" class="wrap"><span><span class="status-line success-text"><span class="dot">●</span>40 minutes ago</span><span class="hint">Snapshot 6d206dde: 3 new, 0 changed</span></span></td>
+                <td class="actions-cell"><div class="row-actions"><button class="secondary small">Sync now</button><button class="secondary small">Edit</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+              </tr>
+              <tr>
+                <td class="title-cell"><span>Old iPhone <span class="pill pill-danger" title="Removed from your account. Reclaim it on Devices after a reinstall, move its settings to another device, or remove it here.">Removed device</span></span></td>
+                <td data-label="Backs up" class="wrap"><span>2 albums: Camera, Holidays</span></td>
+                <td data-label="Last sync" class="wrap"><span><span class="status-line success-text"><span class="dot">●</span>3 weeks ago</span></span></td>
+                <td class="actions-cell"><div class="row-actions"><button class="secondary small">Move to…</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="secondary small">Add device</button>
+      </div>
+    </div>
+
+    <!-- Mirror -->
+    <div class="card folder">
+      <div class="item-head">
+        <div class="item-main">
+          <div class="item-title"><strong>Music library</strong><span class="pill pill-accent">Mirror</span></div>
+          <div class="item-meta"><span>Home NAS</span><code>music</code><span>every 30 min</span><span>88 GB on storage (11,204 files)</span></div>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small">Files</button>
+          <button class="secondary small">Edit</button>
+          <span class="more"><button class="secondary small" title="More">⋯</button></span>
+        </div>
+      </div>
+      <div class="folder-devices">
+        <div class="table-wrap inset">
+          <table class="stack">
+            <thead><tr><th>Device</th><th>Folder on the device</th><th>Direction</th><th>Last sync</th><th></th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="title-cell"><span>Home server</span></td>
+                <td data-label="Folder" class="wrap"><code>/srv/music</code></td>
+                <td data-label="Direction" class="nowrap"><span>⬆ Upload</span></td>
+                <td data-label="Last sync" class="wrap"><span><span class="status-line success-text"><span class="dot">●</span>12 minutes ago</span><span class="hint">0 up, 0 down, 0 deleted</span></span></td>
+                <td class="actions-cell"><div class="row-actions"><button class="secondary small">Sync now</button><button class="secondary small">Edit</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+              </tr>
+              <tr>
+                <td class="title-cell"><span>Alice's laptop <span class="pill pill-warning">Paused</span></span></td>
+                <td data-label="Folder" class="wrap"><code>/home/alice/Music</code></td>
+                <td data-label="Direction" class="nowrap"><span>⬇ Download</span></td>
+                <td data-label="Last sync" class="wrap"><span><span class="status-line error-text"><span class="dot">●</span>2 days ago</span><span class="hint">The folder /home/alice/Music does not exist (is the disk mounted?).</span></span></td>
+                <td class="actions-cell"><div class="row-actions"><button class="secondary small" disabled>Sync now</button><button class="secondary small">Edit</button><span class="more"><button class="secondary small" title="More">⋯</button></span></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="secondary small">Add device</button>
+      </div>
+    </div>
+
+    <!-- End-to-end, not set up -->
+    <div class="card folder">
+      <div class="item-head">
+        <div class="item-main">
+          <div class="item-title"><strong>Tax papers</strong><span class="pill pill-accent">Backup · 🔒 End-to-end</span><span class="pill pill-warning" title="Set it up on one of its devices: the app asks for a passphrase (or async-cli init-encryption). See the README.">Not set up yet</span></div>
+          <div class="item-meta"><span>Offsite SFTP</span><code>vault</code><span>every 1 day</span><span>size not counted yet</span></div>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small">Edit</button>
+          <span class="more"><button class="secondary small" title="More">⋯</button></span>
+        </div>
+      </div>
+      <div class="folder-devices">
+        <p class="hint">No devices yet: nothing syncs until you add one.</p>
+        <button class="secondary small">Add device</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="../web-shared/shell.js"></script>
+</body>
+</html>

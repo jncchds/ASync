@@ -99,8 +99,6 @@ internal sealed class DesktopPlatform(Func<TopLevel?> topLevel, DesktopOptions o
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { /* no such tool here */ }
     }
 
-    public void ApplyTheme(ThemeChoice theme) => App.ApplyTheme(theme);
-
     // ── Start at login ────────────────────────────────────────────────────────
 
     public bool SupportsStartAtLogin => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsWindows();

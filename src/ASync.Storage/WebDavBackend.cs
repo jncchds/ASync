@@ -206,7 +206,9 @@ public sealed class WebDavBackend : IStorageBackend
         {
             var href = r.Element(Dav + "href")?.Value;
             if (href is null) continue;
-            var hrefPath = Uri.UnescapeDataString(Uri.TryCreate(href, UriKind.Absolute, out var abs) ? abs.AbsolutePath : href);
+            // Only a full http(s) URL is absolute: on Unix "/dir/a%20b" also parses as a file URI, whose path escapes "%" again.
+            var hrefPath = Uri.UnescapeDataString(Uri.TryCreate(href, UriKind.Absolute, out var abs) && abs.Scheme is "http" or "https"
+                ? abs.AbsolutePath : href);
             if (!hrefPath.StartsWith(basePath, StringComparison.Ordinal)) continue;
             var relative = hrefPath[basePath.Length..].Trim('/');
 

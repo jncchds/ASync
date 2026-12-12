@@ -1,6 +1,6 @@
 namespace ASync.Contracts;
 
-// ── Browsing a device's folders from the web UI (task 17) ─────────────────────
+// ── Browsing a device's folders from the web UI ──────────────────────────────
 //
 // The server asks an online device to list one of its directories over the live-updates hub: a SignalR client result
 // (the hub's "browse" method on the device's connection; the device answers a BrowseReply). Nothing is stored.
@@ -43,7 +43,7 @@ public sealed record BrowseEntry(string Name, BrowseEntryKind Kind, string? Path
 public enum BrowsePlaceKind { Home, Desktop, Documents, Downloads, Pictures, Music, Videos, Drive, Volume, Storage, Root }
 
 /// <summary>A starting point: home, Documents…, a drive (Windows), a mounted volume, a phone's storage.
-/// <paramref name="Removable"/>: a phone's SD card or USB drive (task 27, for presets; older devices leave it false).</summary>
+/// <paramref name="Removable"/>: a phone's SD card or USB drive (for presets).</summary>
 public sealed record BrowsePlace(string Label, string Path, BrowsePlaceKind Kind, bool Removable = false);
 
 /// <summary>One step of the breadcrumbs, from the top (a drive, "/", a phone's volume) down to the directory itself.</summary>
@@ -82,12 +82,12 @@ public sealed record BrowseReply(BrowseListing? Listing = null, DeviceBrowseRefu
 /// <summary>
 /// What a device tells the server about browsing when its hub connection opens and whenever it changes (the hub's
 /// <c>ReportBrowse</c>). <paramref name="Allowed"/>: the device's setting; <paramref name="NeedsAllFilesAccess"/>: a phone
-/// that could browse once All files access is on. <paramref name="Media"/> (task 19): what the device can read of its photo
-/// library (null: an agent from before, or none); its albums are listed under the same <paramref name="Allowed"/>.
-/// <paramref name="Contacts"/> and <paramref name="Calendars"/> (task 20): the same for its address book and calendars.
+/// that could browse once All files access is on. <paramref name="Media"/>: what the device can read of its photo library;
+/// its albums are listed under the same <paramref name="Allowed"/>. <paramref name="Contacts"/> and <paramref name="Calendars"/>:
+/// the same for its address book and calendars.
 /// </summary>
-public sealed record DeviceBrowseState(bool Allowed, bool NeedsAllFilesAccess = false, MediaAccess? Media = null,
-    MediaAccess? Contacts = null, MediaAccess? Calendars = null);
+public sealed record DeviceBrowseState(bool Allowed, bool NeedsAllFilesAccess = false, MediaAccess Media = MediaAccess.Unsupported,
+    MediaAccess Contacts = MediaAccess.Unsupported, MediaAccess Calendars = MediaAccess.Unsupported);
 
 /// <summary>Whether the web UI can browse a device's folders now, and if not, why.</summary>
 public enum BrowseAvailability
@@ -99,8 +99,6 @@ public enum BrowseAvailability
     Wakeable,
     TurnedOff,
     NoAllFilesAccess,
-    /// <summary>Its app or agent predates browsing (it never reported a state).</summary>
-    Unsupported,
     Revoked,
 }
 

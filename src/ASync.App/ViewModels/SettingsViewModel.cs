@@ -5,8 +5,8 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace ASync.App.ViewModels;
 
-/// <summary>Start at login, theme, notifications, the web UI, versions, and signing this device out.</summary>
-public sealed partial class SettingsViewModel : ObservableObject
+/// <summary>Start at login, theme, notifications, updates, browsing from the web, versions, and signing this device out.</summary>
+public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
 
@@ -45,11 +45,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public BackgroundViewModel? Background => _shell.Background;
 
-    public bool OffersWebUi => _shell.OffersWebUi;
-
     /// <summary>Signing out: what is left to do elsewhere.</summary>
     public string SignOutText =>
-        "Sign out of this device? It stops syncing and forgets its identity here. Your files stay where they are. " +
+        "It stops syncing and forgets its identity here. Your files stay where they are. " +
         (_shell.OffersWebUi ? "Remove the device in the web UI too" : "Remove the device in the web UI on your computer too") +
         "; to use it again, enroll it again.";
     public bool HasBackground => Background is not null;
@@ -78,6 +76,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>"Sign out of this device" was pressed: the confirmation is showing.</summary>
     [ObservableProperty] public partial bool ConfirmingSignOut { get; private set; }
 
+    private PanelDialog? _signOutDialog;
+
+    partial void OnConfirmingSignOutChanged(bool value) =>
+        _signOutDialog = PanelDialog.Toggle(_shell, _signOutDialog, value, this, DialogPanel.SignOut, () =>
+        {
+            _signOutDialog = null;
+            ConfirmingSignOut = false;
+        });
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
     public partial string? Error { get; private set; }
@@ -86,7 +93,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     // ── Browsing this device's folders from the web UI ────────────────────────
 
-    /// <summary>The agent offers browsing (an older agent reports nothing, and the setting is hidden).</summary>
+    /// <summary>The browsing setting shows once the device is enrolled.</summary>
     [ObservableProperty] public partial bool SupportsBrowsing { get; private set; }
 
     [ObservableProperty] public partial bool AllowBrowsing { get; set; }
@@ -103,7 +110,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _updatingBrowsing = true;
         try
         {
-            SupportsBrowsing = browsing is not null && _enrolled;
+            SupportsBrowsing = _enrolled;
             AllowBrowsing = browsing?.Allowed == true;
             BrowsingLocked = browsing?.Locked == true;
             var where = _shell.OffersWebUi ? "the web UI" : "the web UI on your computer";
@@ -130,14 +137,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private async Task SetBrowsingAsync(bool value)
     {
-        if (!await _shell.RunAsync(async (s, ct) => await s.SetBrowsingAsync(value, ct)))
-        {
-            Error = _shell.Message;
-            _updatingBrowsing = true;
-            AllowBrowsing = !value;
-            _updatingBrowsing = false;
-        }
-        else Error = null;
+        Error = await _shell.TryAsync(async (s, ct) => await s.SetBrowsingAsync(value, ct));
+        if (Error is null) return;
+        _updatingBrowsing = true;
+        AllowBrowsing = !value;
+        _updatingBrowsing = false;
     }
 
     public void Update(AgentStatusDto status)
@@ -148,8 +152,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         AgentText = status.Mode switch
         {
             AgentMode.InApp => $"Agent {status.AgentVersion} (inside this app)",
-            AgentMode.Service => $"Agent {status.AgentVersion} (background service, pid {status.ProcessId})",
-            _ => $"Agent {status.AgentVersion} (in a terminal, pid {status.ProcessId})",
+            AgentMode.Service => $"Agent {status.AgentVersion} (background service)",
+            _ => $"Agent {status.AgentVersion} (in a terminal)",
         };
     }
 
@@ -196,14 +200,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     private async Task ConfirmSignOut()
     {
         ConfirmingSignOut = false;
-        var ok = await _shell.RunAsync((s, ct) => s.ForgetAsync(ct)!);
-        if (ok) _shell.CloseSettings();
-        else if (_shell.MessageIsError) Error = _shell.Message;
+        Error = await _shell.TryAsync((s, ct) => s.ForgetAsync(ct)!);
+        if (Error is null) _shell.Close(this);
     }
 
     [RelayCommand]
-    private Task OpenWebUi() => _shell.OpenWebUiCommand.ExecuteAsync(null);
-
-    [RelayCommand]
-    private void Close() => _shell.CloseSettings();
+    private void Close() => _shell.Close(this);
 }

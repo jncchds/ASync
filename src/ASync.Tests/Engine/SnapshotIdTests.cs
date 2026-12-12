@@ -5,7 +5,31 @@ namespace ASync.Tests.Engine;
 
 public class SnapshotIdTests
 {
-    private static Snapshot Make(string id) => new() { Id = id, Time = DateTimeOffset.UtcNow, Tree = default, Source = "test" };
+    private static Snapshot Make(string id, string source = "test") => new() { Id = id, Time = DateTimeOffset.UtcNow, Tree = default, Source = source };
+
+    [Fact]
+    public void ARestore_TakesTheNewestOfThisDeviceOrTheFolder()
+    {
+        var mine = Make("1", "device-a");
+        var other = Make("2", "device-b");
+        Assert.Equal(mine, Repo.DefaultSnapshot([mine, other], "device-a"));
+        Assert.Equal(other, Repo.DefaultSnapshot([mine, other], "device-c")); // none of its own: the newest
+        // A converted folder: its devices' older snapshots, then the folder's own since the conversion.
+        var folder = Make("3", ASync.Engine.Open.OpenFolder.SnapshotSource);
+        Assert.Equal(folder, Repo.DefaultSnapshot([mine, other, folder], "device-a"));
+        Assert.Null(Repo.DefaultSnapshot([], "device-a"));
+    }
+
+    [Fact]
+    public void MadeBy_IsTheSource_OrInTheOpenLayout_TheDeviceId()
+    {
+        var device = Guid.NewGuid();
+        Assert.True(Repo.MadeBy(Make("1", device.ToString("N")), device));
+        var open = Make("2", ASync.Engine.Open.OpenFolder.SnapshotSource);
+        Assert.True(Repo.MadeBy(open with { DeviceId = device.ToString() }, device));
+        Assert.False(Repo.MadeBy(open with { DeviceId = Guid.NewGuid().ToString() }, device));
+        Assert.False(Repo.MadeBy(open, device));
+    }
 
     [Fact]
     public void Short_ids_of_snapshots_made_together_differ()

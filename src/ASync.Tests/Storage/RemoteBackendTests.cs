@@ -1,3 +1,6 @@
+using Amazon.Runtime;
+using Amazon.S3;
+using Amazon.S3.Model;
 using ASync.Contracts;
 using ASync.Engine.Storage;
 using ASync.Storage;
@@ -22,11 +25,17 @@ public sealed class S3BackendTests : BackendConformanceTests
     private static async Task<IStorageBackend?> CreateS3Async(Func<S3StorageSettings, S3Backend> create)
     {
         if (TestServers.Env("ASYNC_TEST_S3") is not { } endpoint) return null;
-        var settings = new S3StorageSettings(endpoint, "us-east-1", "async-test", null, "asynctest", "asynctest-secret");
-        var s3 = create(settings);
-        await s3.EnsureBucketAsync();
-        return new PrefixedBackend(s3, TestServers.RunPrefix());
+        var settings = Settings(endpoint);
+        try { await Client(settings).PutBucketAsync(new PutBucketRequest { BucketName = settings.Bucket }); }
+        catch (AmazonS3Exception e) when (e.ErrorCode is "BucketAlreadyOwnedByYou" or "BucketAlreadyExists") { }
+        return new PrefixedBackend(create(settings), TestServers.RunPrefix());
     }
+
+    private static S3StorageSettings Settings(string endpoint) => new(endpoint, "us-east-1", "async-test", null, "asynctest", "asynctest-secret");
+
+    /// <summary>A plain SDK client on the test server, for what the backend does not expose (buckets, raw metadata).</summary>
+    private static AmazonS3Client Client(S3StorageSettings s) =>
+        new(new BasicAWSCredentials(s.AccessKeyId, s.SecretAccessKey), new AmazonS3Config { ServiceURL = s.Endpoint, AuthenticationRegion = s.Region, ForcePathStyle = true });
 
     /// <summary>Moves past CopyObject's 5 GB limit take the multipart copy; here with a threshold small enough for CI.</summary>
     [SkippableFact]
@@ -42,10 +51,22 @@ public sealed class S3BackendTests : BackendConformanceTests
         Assert.Equal(size, (await backend.StatAsync("c/dst.bin"))!.Size);
         await using (var read = await backend.OpenReadAsync("c/dst.bin"))
             Assert.Equal(GeneratedStream.Hash(size, 11), await GeneratedStream.HashAsync(read));
-        var inner = (S3Backend)((PrefixedBackend)backend).Inner;
-        Assert.Equal(mtime.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture),
-            await inner.GetMetadataAsync(((PrefixedBackend)backend).Prefix + "/c/dst.bin", "x-amz-meta-mtime"));
+        var meta = await Client(Settings(TestServers.Env("ASYNC_TEST_S3")!)).GetObjectMetadataAsync("async-test", ((PrefixedBackend)backend).Prefix + "/c/dst.bin");
+        Assert.Equal(mtime.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture), meta.Metadata["x-amz-meta-mtime"]);
         await backend.DeleteAsync("c/dst.bin");
+    }
+
+    /// <summary>ASync never creates buckets; a connection test names a missing one instead of S3's vague answer.</summary>
+    [SkippableFact]
+    public async Task ConnectionTest_NamesAMissingBucket()
+    {
+        await using var backend = await CreateS3Async(s => new S3Backend(s)); // makes sure the test bucket exists
+        Skip.If(backend is null, "S3 test server not configured.");
+        var settings = Settings(TestServers.Env("ASYNC_TEST_S3")!) with { Bucket = "async-missing-" + Guid.NewGuid().ToString("N")[..8] };
+        var result = await StorageBackendFactory.TestAsync(settings);
+        Assert.False(result.Ok);
+        Assert.Contains($"The bucket '{settings.Bucket}' does not exist", result.Error);
+        Assert.True((await StorageBackendFactory.TestAsync(Settings(TestServers.Env("ASYNC_TEST_S3")!))).Ok, "the existing test bucket passes");
     }
 
     /// <summary>Unfinished multipart uploads never show in a listing; clean-up aborts them by age.</summary>
@@ -126,3 +147,17 @@ public sealed class RepositoryOnRemoteBackendTests
         Assert.True(check.Ok, string.Join("; ", check.Errors));
     }
 }
+
+/// <summary>An encrypted open-layout tree on each remote back-end passes the same conformance suite.</summary>
+public abstract class EncryptedRemoteBackendTests(Func<BackendConformanceTests> plain) : BackendConformanceTests
+{
+    protected override async Task<IStorageBackend?> CreateAsync() =>
+        await plain().CreateForRepositoryAsync() is { } inner
+            ? new ASync.Engine.Open.EncryptedTreeBackend(inner, new ASync.Engine.Open.OpenKeys(ASync.Engine.Crypto.RepositoryKeys.Generate()))
+            : null;
+}
+
+public sealed class EncryptedS3BackendTests() : EncryptedRemoteBackendTests(() => new S3BackendTests());
+public sealed class EncryptedWebDavBackendTests() : EncryptedRemoteBackendTests(() => new WebDavBackendTests());
+public sealed class EncryptedSftpBackendTests() : EncryptedRemoteBackendTests(() => new SftpBackendTests());
+public sealed class EncryptedSmbBackendTests() : EncryptedRemoteBackendTests(() => new SmbBackendTests());

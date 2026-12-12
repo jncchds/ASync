@@ -21,7 +21,7 @@ namespace ASync.Engine.Repository;
 /// </code>
 /// Not thread-safe for writers: one backup or prune per instance at a time. Reads may run concurrently.
 /// </summary>
-public sealed class Repository
+public sealed partial class Repository
 {
     /// <summary>Packs are flushed once they reach this size.</summary>
     public const int TargetPackSize = 16 * 1024 * 1024;
@@ -44,7 +44,7 @@ public sealed class Repository
         Chunker = new FastCdc(config.Chunker);
     }
 
-    // ── Create and open ───────────────────────────────────────────────────────
+    // ── Create and open ──────────────────────────────────────────────────────
 
     public static async Task<bool> ExistsAsync(IStorageBackend backend, CancellationToken ct = default) =>
         await backend.ExistsAsync("config", ct);
@@ -103,12 +103,12 @@ public sealed class Repository
     {
         var config = await ReadConfigAsync(backend, ct);
         foreach (var (_, keyFile) in await ListKeyFilesAsync(backend, ct))
-            if (open(keyFile) is { } keys)
+            if ((keyFile.Kind == KeyKind.Open ? keyFile.TryOpen(KeyFile.OpenWrappingKey) : open(keyFile)) is { } keys)
                 return new Repository(backend, config, keys);
         throw new WrongKeyException();
     }
 
-    // ── Key files ─────────────────────────────────────────────────────────────
+    // ── Key files ────────────────────────────────────────────────────────────
 
     public static async Task<string> AddKeyFileAsync(IStorageBackend backend, KeyFile keyFile, CancellationToken ct = default)
     {
@@ -140,9 +140,7 @@ public sealed class Repository
         await Backend.DeleteAsync($"keys/{id}", ct);
     }
 
-    // ── Index ─────────────────────────────────────────────────────────────────
-
-    public int BlobCount { get { lock (_gate) return _index.Count; } }
+    // ── Index ────────────────────────────────────────────────────────────────
 
     public async Task LoadIndexAsync(CancellationToken ct = default)
     {
@@ -156,6 +154,7 @@ public sealed class Repository
             _index.Clear();
             foreach (var (id, location) in loaded) _index[id] = location;
         }
+        await LoadContentsAsync(ct);
     }
 
     internal async Task<List<(string Id, IndexFile File)>> ReadIndexFilesAsync(CancellationToken ct = default)
@@ -192,7 +191,7 @@ public sealed class Repository
 
     internal IReadOnlyDictionary<BlobId, BlobLocation> IndexSnapshot() { lock (_gate) return new Dictionary<BlobId, BlobLocation>(_index); }
 
-    // ── Blobs ─────────────────────────────────────────────────────────────────
+    // ── Blobs ────────────────────────────────────────────────────────────────
 
     /// <summary>
     /// Stores a blob unless one with the same content already exists (deduplication). Returns its id and the number
@@ -277,7 +276,7 @@ public sealed class Repository
         return id;
     }
 
-    // ── Trees ─────────────────────────────────────────────────────────────────
+    // ── Trees ────────────────────────────────────────────────────────────────
 
     public async Task<BlobId> SaveTreeAsync(Tree tree, CancellationToken ct = default)
     {
@@ -289,7 +288,7 @@ public sealed class Repository
         JsonSerializer.Deserialize(await ReadBlobAsync(id, ct), EngineJson.Default.Tree)
         ?? throw new InvalidDataException($"Tree {id.Short} is empty.");
 
-    // ── Snapshots ─────────────────────────────────────────────────────────────
+    // ── Snapshots ────────────────────────────────────────────────────────────
 
     public static string NewSnapshotId() => Guid.CreateVersion7().ToString("N");
 
@@ -311,6 +310,21 @@ public sealed class Repository
                                      || s.Id.EndsWith(wanted, StringComparison.OrdinalIgnoreCase))];
     }
 
+    /// <summary>
+    /// The snapshot a restore takes when none is named: the newest of <paramref name="source"/> (the device) or of the whole
+    /// folder (open-layout snapshots, which every device's runs share), else the newest. A converted folder keeps its older
+    /// snapshots under their devices' sources, so "this device's newest" alone would skip every run since the conversion.
+    /// </summary>
+    public static Snapshot? DefaultSnapshot(IReadOnlyList<Snapshot> snapshots, string? source) =>
+        snapshots.LastOrDefault(s => s.Source == source || s.Source == Open.OpenFolder.SnapshotSource) ?? snapshots.LastOrDefault();
+
+    /// <summary>
+    /// Whether <paramref name="device"/> made the snapshot: its source (the repository layout) or, as open-layout snapshots all
+    /// have the folder as their source, the device id it records.
+    /// </summary>
+    public static bool MadeBy(Snapshot snapshot, Guid device) =>
+        snapshot.Source == device.ToString("N") || (Guid.TryParse(snapshot.DeviceId, out var id) && id == device);
+
     public Task SaveSnapshotAsync(Snapshot snapshot, CancellationToken ct = default) =>
         WriteEncryptedAsync($"snapshots/{snapshot.Id}", snapshot, EngineJson.Default.Snapshot, "snapshot", ct);
 
@@ -330,7 +344,7 @@ public sealed class Repository
     /// <summary>Forgets a snapshot. Its data stays until a prune removes what no other snapshot uses.</summary>
     public Task DeleteSnapshotAsync(string id, CancellationToken ct = default) => Backend.DeleteAsync($"snapshots/{id}", ct);
 
-    // ── Locks ─────────────────────────────────────────────────────────────────
+    // ── Locks ────────────────────────────────────────────────────────────────
 
     /// <summary>Locks not refreshed for this long belong to crashed processes and are ignored.</summary>
     public static readonly TimeSpan LockStaleAfter = TimeSpan.FromMinutes(30);
@@ -363,10 +377,17 @@ public sealed class Repository
         return new RepositoryLock(this, path, new LockFile(exclusive, owner, now, now));
     }
 
+    /// <summary>Removes every lock: only for a job that knows nobody else can hold one (a conversion resumed after a crash).</summary>
+    public async Task BreakLocksAsync(CancellationToken ct = default)
+    {
+        await foreach (var entry in Backend.ListAsync("locks", ct: ct))
+            if (!entry.IsDirectory) await Backend.DeleteAsync(entry.Path, ct);
+    }
+
     internal Task WriteLockAsync(string path, LockFile file, CancellationToken ct) =>
         WriteEncryptedAsync(path, file, EngineJson.Default.LockFile, "lock", ct);
 
-    // ── Encrypted JSON objects ────────────────────────────────────────────────
+    // ── Encrypted JSON objects ───────────────────────────────────────────────
 
     private async Task WriteEncryptedAsync<T>(string path, T value, JsonTypeInfo<T> type, string kind, CancellationToken ct)
     {

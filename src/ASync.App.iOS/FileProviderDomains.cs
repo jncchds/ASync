@@ -8,9 +8,8 @@ using System.Runtime.Versioning;
 namespace ASync.App.iOS;
 
 /// <summary>
-/// The app's side of the File Provider extension (task 25). At start it decides whether this build has the app group
-/// (<see cref="AppGroupSupport"/>): with it, the store lives in the group's container (task 21's store moved there once,
-/// <see cref="StoreMigration"/>) and the app keeps one <see cref="NSFileProviderDomain"/> per enrolled account, "ASync —
+/// The app's side of the File Provider extension. At start it decides whether this build has the app group
+/// (<see cref="AppGroupSupport"/>): with it, the store lives in the group's container and the app keeps one <see cref="NSFileProviderDomain"/> per enrolled account, "ASync —
 /// &lt;server host&gt;"; without it (the unsigned .ipa, a sideloader that strips the entitlements) the store stays where it was,
 /// no domain is registered and Settings says "The Files app location needs a signed build". Nothing else changes either way.
 /// <para>
@@ -27,6 +26,8 @@ public static class FileProviderDomains
     private static readonly Lock Gate = new();
     private static AgentRuntime? _runtime;
     private static string _signature = "";
+    /// <summary>The domain of the account signed in now (null: signed out); adding one takes iOS a while.</summary>
+    private static volatile string? _wanted;
     private static string? _registered;
     private static NSFileProviderDomain? _domain;
     private static Timer? _signal;
@@ -49,8 +50,7 @@ public static class FileProviderDomains
     [UnsupportedOSPlatformGuard("maccatalyst")]
     internal static bool Replicated => OperatingSystem.IsIOSVersionAtLeast(16) && !OperatingSystem.IsMacCatalyst();
 
-    /// <summary>What happened at start and since (the automation's <c>fp-state</c>, the log).</summary>
-    public static string Migration { get; private set; } = "";
+    /// <summary>What went wrong at start or since (the automation's <c>fp-state</c>, the log).</summary>
     public static string? LastProblem { get; private set; }
     public static string? Registered => _registered;
     public static int Signals { get; private set; }
@@ -84,21 +84,7 @@ public static class FileProviderDomains
             LastProblem = $"app group: {e.Message}";
         }
         var decision = AppGroupSupport.Decide(home, group, writable, OperatingSystem.IsIOSVersionAtLeast(16));
-        if (!decision.Shared)
-        {
-            Migration = "not shared";
-            Console.WriteLine($"ASync: {decision.Why}");
-            return (decision, decision.StoreDirectory);
-        }
-        var (result, problem) = StoreMigration.Run(IosAppGroup.StoreIn(home), decision.StoreDirectory);
-        Migration = problem is null ? result.ToString() : $"{result}: {problem}";
-        Console.WriteLine($"ASync: store in the app group ({Migration})");
-        if (result == StoreMigrationResult.Failed)
-        {
-            // The old store stays in use: the extension could not read it, so no domain this time.
-            var fallback = decision with { Shared = false, Note = IosAppGroup.NeedsSignedBuild, Why = $"The store could not be moved: {problem}" };
-            return (fallback, IosAppGroup.StoreIn(home));
-        }
+        Console.WriteLine($"ASync: {decision.Why}");
         return (decision, decision.StoreDirectory);
     }
 
@@ -108,7 +94,7 @@ public static class FileProviderDomains
         _runtime = runtime;
         if (!Enabled || SharedDirectory is not { } shared) return;
         runtime.FoldersChanged += () => FoldersMaybeChanged(runtime, shared);
-        // Signing out raises no FoldersChanged after the identity is gone (task 25's eighth Mac run: the domain stayed).
+        // Signing out raises no FoldersChanged after the identity is gone (seen on a Mac run: the domain stayed).
         runtime.IdentityChanged += () => FoldersMaybeChanged(runtime, shared);
         runtime.RemoteFolderChanged += id => Changed(id == 0 ? null : id);
         runtime.FolderRan += r => { if (!r.Skipped) Changed(r.FolderId); };
@@ -121,7 +107,7 @@ public static class FileProviderDomains
     private static void FoldersMaybeChanged(AgentRuntime runtime, string shared)
     {
         // The store says whether the device is enrolled (as on Android): the signed-in client may still hold the identity for
-        // a moment after a sign-out (task 25's seventh Mac run: the domain stayed).
+        // a moment after a sign-out (seen on a Mac run: the domain stayed).
         DeviceIdentity? stored;
         try { stored = runtime.Store.LoadIdentity(); }
         catch (Exception e)
@@ -150,6 +136,7 @@ public static class FileProviderDomains
                 SharedAccount.Delete(shared);
                 FileProviderSignals.Reset(shared);
                 TryDelete(Path.Combine(shared, "known.json"));
+                _wanted = null;
                 if (Replicated) RemoveDomains(keep: null);
                 return;
             }
@@ -172,6 +159,7 @@ public static class FileProviderDomains
     private static void AddDomain(DeviceIdentity identity)
     {
         var id = SharedAccount.DomainId(identity.DeviceId);
+        _wanted = id;
         if (_registered == id) return;
         var domain = new NSFileProviderDomain(id, SharedAccount.DomainTitle(identity.ServerUrl));
         // Tests only: iOS adds a new location switched off until the person turns it on in Files (Browse → ⋯ → Edit); the smoke
@@ -182,6 +170,11 @@ public static class FileProviderDomains
             if (error is not null)
             {
                 Problem($"addDomain: {error.LocalizedDescription} ({error.Domain} {error.Code})");
+                return;
+            }
+            if (_wanted != id)
+            {
+                RemoveDomains(keep: _wanted); // signed out (or enrolled again) while iOS was still adding it
                 return;
             }
             _registered = id;

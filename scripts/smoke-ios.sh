@@ -14,7 +14,7 @@
 #   device (async-cli), an edit and a delete included; the web UI's browsing listing the app's Documents and refusing
 #   the rest; a folder chosen as a security-scoped bookmark (as the document picker makes one) synced, its location on the
 #   server a bookmark: path; the local tree contract on bookmarked directories (selftest); the real document picker shown
-#   (and cancelled); a new folder added from the app ("added from" the device on the server) synced up; background work
+#   (and cancelled); a new folder added from the app (with the device attached on the server) synced up; background work
 #   (task 22): the folders' BGTask requests (the simulator refuses BGTaskScheduler requests, so the task's own code path is
 #   run with the app in the background, and a server change arrives), the reminders pending in the notification center
 #   (moved by the setting, off with Never), no APNs registration without the entitlement, the conditions from iOS and the
@@ -40,6 +40,7 @@
 # Logs (server, app, PostgreSQL) end up in artifacts/ios-smoke/logs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/smoke-common.sh
 [[ "$(uname -s)" == Darwin ]] || { echo "error: this needs a Mac (the iOS simulator)" >&2; exit 2; }
 
 root=$PWD
@@ -51,13 +52,8 @@ server="http://127.0.0.1:$port"
 bundle=ua.pp.chds.async
 shots="${SCREENSHOTS:-}"
 [[ -n "$shots" ]] && { mkdir -p "$shots"; shots=$(cd "$shots" && pwd); }
-failures=0
 auto_port="${ASYNC_SMOKE_AUTOMATION_PORT:-47821}"
 
-pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }
-section() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
-need() { command -v "$1" >/dev/null || { echo "error: $1 not found" >&2; exit 2; }; }
 need jq; need python3; need xcrun; need dotnet
 
 server_pid=""
@@ -81,24 +77,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for() {
-  local seconds="$1"; shift
-  for _ in $(seq 1 $((seconds * 2))); do "$@" >/dev/null 2>&1 && return 0; sleep 0.5; done
-  return 1
-}
 
-api() {
-  # The admin's token lasts 15 minutes: sign in again every 10.
-  if [[ -n "${token:-}" && $((SECONDS - ${token_at:-0})) -gt 600 ]]; then
-    token=$(curl -fsS -X POST "$server/api/auth/login" -H "Content-Type: application/json" \
-      --data '{"username":"admin","password":"smoke-password-1"}' | jq -r .accessToken)
-    token_at=$SECONDS
-  fi
-  local args=(-fsS -X "$1" "$server$2" -H "Content-Type: application/json")
-  [[ -n "${token:-}" ]] && args+=(-H "Authorization: Bearer $token")
-  [[ -n "${3:-}" ]] && args+=(--data "$3")
-  curl "${args[@]}"
-}
 
 # ctl COMMAND: one automation command; prints the app's one-line answer.
 ctl() {
@@ -115,11 +94,6 @@ while not data.endswith(b"\n"):
 print(data.decode().rstrip("\n"))
 EOF
 }
-state() { ctl state; }
-has() { state | jq -e "$1" >/dev/null; }
-wait_state() { wait_for "${2:-30}" has "$1"; }
-folder_json() { state | jq -c --arg n "$1" '.folders[] | select(.name == $n)'; }
-server_has() { api GET "/api/folders/$1/files" | jq -e --arg n "$2" '.entries | any(.name == $n)'; }
 
 # shot NAME: ios-NAME-light.png and -dark.png (only with SCREENSHOTS): the app's theme and the simulator's appearance.
 shot() {
@@ -189,7 +163,8 @@ dotnet publish src/ASync.Cli/ASync.Cli.csproj -c Release -o "$work/cli" --nologo
 ) >"$logs/server.log" 2>&1 &
 server_pid=$!
 wait_for 120 curl -fsS "$server/api/auth/setup" || { tail -50 "$logs/server.log"; echo "the server did not come up" >&2; exit 1; }
-token=$(api POST /api/auth/register '{"username":"admin","password":"smoke-password-1"}' | jq -r .accessToken)
+relogin='{"username":"admin","password":"smoke-password-1"}'
+token=$(api POST /api/auth/register "$relogin" | jq -r .accessToken)
 token_at=$SECONDS
 backend=$(api POST /api/storage-backends "{\"name\":\"smoke\",\"settings\":{\"type\":\"Local\",\"path\":\"$work/data/ios\"}}" | jq -r .id)
 pass "server on $server, account admin, storage $backend"
@@ -349,15 +324,14 @@ shot add-folder
 answer=$(ctl add-folder-submit)
 jq -e '.open | not' <<<"$answer" >/dev/null && pass "New folder… created Notes ($(jq -r .message <<<"$answer"))" || fail "add folder" "$answer"
 notes=$(api GET /api/folders | jq -r '.[] | select(.name == "Notes") | .id')
-api GET "/api/folders/$notes" | jq -e '.addedFromDevice != null' >/dev/null \
-  && pass "the server shows it added from the iPhone ($(api GET "/api/folders/$notes" | jq -r .addedFromDevice))" || fail "added from" "$(api GET "/api/folders/$notes")"
+api GET "/api/folders/$notes" | jq -e '.devices | length == 1' >/dev/null \
+  && pass "the server shows it with the iPhone ($(api GET "/api/folders/$notes" | jq -r '.devices[0].deviceName'))" || fail "added from" "$(api GET "/api/folders/$notes")"
 wait_state '.folders | any(.name == "Notes")' 30 || fail "notes appears" "$(state)"
 last=$(sync_phone "$notes")
 server_has "$notes" note.txt >/dev/null && pass "synced up: note.txt is on the server" || fail "notes sync" "$last"
 shot folders
 
 section "background work (task 22)"
-note() { printf '  \033[33m·\033[0m %s\n' "$1"; }
 bg() { ctl bg; }
 in_front() { xcrun simctl launch "$udid" "$bundle" >/dev/null; wait_for 30 ctl state; } # the running app back to the front
 to_back() { xcrun simctl launch "$udid" com.apple.Preferences >/dev/null; } # Settings in front: ASync in the background
@@ -387,7 +361,7 @@ wait_state ".folders[] | select(.name == \"Notes\") | .conditions == \"True|True
 processing_needs_power() { bg | jq -e '.requests[] | select(.id == "ua.pp.chds.async.processing") | .power'; }
 wait_for 20 processing_needs_power \
   && pass "a charging-only folder: the processing task requires external power" || fail "processing power" "$(bg | jq -c .requests)"
-ctl "show EditConditions" >/dev/null || true
+ctl "show Conditions" >/dev/null || true
 shot folder-conditions
 ctl "editconditions $notes" >/dev/null
 sleep 1
@@ -422,6 +396,13 @@ sleep 3
 in_front
 task_reported() { local t; t=$(bg | jq -r '.lastTask // ""'); [[ "$t" == "Refresh at "* && "$t" != "$task_before" ]]; }
 wait_for 90 task_reported || true
+# A slow runner can use up the background time before the folders ran: iOS ends the task, as it may. Once more, in front.
+if [[ "$(bg | jq -r .lastTask)" == *"ended by iOS"* ]]; then
+  note "iOS ended the task ($(bg | jq -r .lastTask)): run once more"
+  task_before=$(bg | jq -r .lastTask)
+  ctl "bg-run refresh 0 $sync_id" >/dev/null
+  wait_for 90 task_reported || true
+fi
 jq -e '.lastTask | test("^Refresh at .*: done .*Phone docs")' <<<"$(bg)" >/dev/null && pass "the task reported done: $(bg | jq -r .lastTask)" || fail "task result" "$(bg | jq -r .lastTask)"
 
 # A real (simulated) push to the suspended app: xcrun simctl push, a change waiting on the server.
@@ -466,6 +447,9 @@ wait_state '.folders | length == 4' 30 && pass "the four folders are back" || fa
 
 section "a pairing link opened through iOS"
 # Last: if iOS asked "Open in ASync?" here, the question would cover the screens after it (simctl cannot tap it).
+# iOS confirms a domain a while after the launch; the sign-out checks its removal, so it has to be there first.
+domain_registered() { ctl fp-state | jq -e '.registered != null'; }
+wait_for 90 domain_registered || note "the domain is not registered yet: $(ctl fp-state | jq -c '{registered, domains, problem}')"
 ctl signout >/dev/null
 wait_state '.page == "EnrollViewModel"' 30 || fail "signed out again" "$(state)"
 no_domains() { ctl fp-state | jq -e '.domains | length == 0'; }

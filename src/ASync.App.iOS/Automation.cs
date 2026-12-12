@@ -28,14 +28,14 @@ namespace ASync.App.iOS;
 /// <c>secret &lt;text&gt;</c>, <c>settings</c>, <c>notifications on|off</c>, <c>back</c>, <c>theme light|dark|system</c>, <c>show &lt;control&gt;</c>,
 /// <c>signout</c>, <c>keyinfo</c>, <c>haskey &lt;reference&gt;</c>, <c>files</c> (the store's files: names, prefixes, sizes), <c>selftest</c> (the local tree contract on
 /// bookmarked directories), <c>home</c> (the container's path).</para>
-/// <para>Background work (task 22): <c>bg</c> (pending BGTask requests, reminders, conditions, permissions, push, the store),
+/// <para>Background work: <c>bg</c> (pending BGTask requests, reminders, conditions, permissions, push, the store),
 /// <c>bg-simulate refresh|processing</c> (iOS's own launch of a pending task; private API), <c>bg-run refresh|processing [seconds [folder due]]</c>
 /// (the task's code path after a delay, so the app can be sent to the background first), <c>bg-due &lt;folder&gt;</c> (counts as never run),
 /// <c>bg-wake &lt;reason&gt;</c> (a silent
 /// push handled in the app), <c>bg-reminder &lt;days&gt;</c>, <c>notify-permission</c> (the system's question), <c>editconditions
 /// &lt;folder&gt;</c>.</para>
-/// <para>Photos (task 23): <c>photos…</c>, see <see cref="PhotosAutomation"/>. Contacts and calendars (task 24): <c>pim…</c>, see
-/// <see cref="CollectionsAutomation"/>. The File Provider (task 25): <c>fp…</c>, see <see cref="FileProviderAutomation"/>.</para>
+/// <para>Photos: <c>photos…</c>, see <see cref="PhotosAutomation"/>. Contacts and calendars: <c>pim…</c>, see
+/// <see cref="CollectionsAutomation"/>. The File Provider: <c>fp…</c>, see <see cref="FileProviderAutomation"/>.</para>
 /// </summary>
 internal static class Automation
 {
@@ -85,7 +85,7 @@ internal static class Automation
         shell.Dashboard.Folders.FirstOrDefault(f => f.Id.ToString(CultureInfo.InvariantCulture) == id)
         ?? throw new InvalidOperationException($"No folder {id} on the dashboard.");
 
-    private static AddFolderViewModel AddFolder(ShellViewModel shell) => shell.AddFolderPage ?? throw new InvalidOperationException("The add-folder page is not open.");
+    private static AddFolderViewModel AddFolder(ShellViewModel shell) => shell.Open<AddFolderViewModel>() ?? throw new InvalidOperationException("The add-folder page is not open.");
 
     private static async Task<string> RunAsync(string line, ShellViewModel shell, IosPlatform platform)
     {
@@ -178,9 +178,10 @@ internal static class Automation
                 {
                     case "name": page.Name = value; break;
                     case "root": page.RootPath = value; break;
-                    case "mode": page.Mode = Enum.Parse<ASync.Contracts.SyncMode>(value); break;
+                    case "mode": page.Choose(ASync.Contracts.FolderKind.Files, Enum.Parse<ASync.Contracts.SyncMode>(value)); break;
                     case "direction": page.Direction = Enum.Parse<ASync.Contracts.MirrorDirection>(value); break;
-                    case "e2e": page.EndToEnd = bool.Parse(value); break;
+                    case "e2e": page.Encryption = bool.Parse(value) ? ASync.Contracts.FolderEncryption.EndToEnd : ASync.Contracts.FolderEncryption.None; break;
+                    case "encryption": page.Encryption = Enum.Parse<ASync.Contracts.FolderEncryption>(value); break;
                     case "storage": page.SelectedStorage = page.Storages.First(s => s.Id.ToString(CultureInfo.InvariantCulture) == value); break;
                     case "interval": page.SelectedInterval = AddFolderViewModel.Intervals.First(i => i.Minutes.ToString(CultureInfo.InvariantCulture) == value); break;
                     case "folder": page.SelectedFolder = page.JoinableFolders.First(f => f.Id.ToString(CultureInfo.InvariantCulture) == value); break;
@@ -201,28 +202,28 @@ internal static class Automation
                 return AddFolderState(shell);
             }
             case "add-folder-close":
-                shell.AddFolderPage?.Close();
+                shell.Open<AddFolderViewModel>()?.Close();
                 return "ok";
             case "unlock":
                 Folder(shell, arg).UnlockCommand.Execute(null);
                 return "dialog open";
             case "setup":
                 Folder(shell, arg).SetUpEncryptionCommand.Execute(null);
-                return shell.Dialog is { IsSetup: true } ? "dialog open" : "no setup dialog";
+                return shell.Open<UnlockViewModel>() is { IsSetup: true } ? "dialog open" : "no setup dialog";
             case "setup-passphrase":
             {
-                if (shell.Dialog is not { IsSetup: true } setup) return "no setup dialog";
+                if (shell.Open<UnlockViewModel>() is not { IsSetup: true } setup) return "no setup dialog";
                 setup.Secret = arg;
                 setup.Confirm = arg;
                 await setup.SetUpCommand.ExecuteAsync(null);
                 return setup.RecoveryKey ?? $"error: {setup.Error}";
             }
             case "setup-done":
-                if (shell.Dialog is not { HasRecoveryKey: true } done) return "no recovery key shown";
-                done.DoneCommand.Execute(null);
+                if (shell.Open<UnlockViewModel>() is not { HasRecoveryKey: true } done) return "no recovery key shown";
+                done.CloseCommand.Execute(null);
                 return shell.Message ?? "ok";
             case "secret":
-                if (shell.Dialog is not { } dialog) return "no dialog";
+                if (shell.Open<UnlockViewModel>() is not { } dialog) return "no dialog";
                 dialog.Secret = arg;
                 await dialog.UnlockCommand.ExecuteAsync(null);
                 return shell.Message ?? dialog.Error ?? "ok";
@@ -240,7 +241,7 @@ internal static class Automation
             {
                 var theme = arg switch { "light" => Services.ThemeChoice.Light, "dark" => Services.ThemeChoice.Dark, _ => Services.ThemeChoice.System };
                 shell.SaveSettings(shell.Settings with { Theme = theme });
-                platform.ApplyTheme(theme);
+                shell.Platform.ApplyTheme(theme);
                 return "ok";
             }
             case "show":
@@ -258,7 +259,7 @@ internal static class Automation
             {
                 // Settings → Sign out → confirm, as a person does (the agent forgets the identity and deletes the key).
                 shell.OpenSettingsCommand.Execute(null);
-                if (shell.SettingsPage is not { } settings) return "no settings";
+                if (shell.Open<SettingsViewModel>() is not { } settings) return "no settings";
                 settings.SignOutCommand.Execute(null);
                 await settings.ConfirmSignOutCommand.ExecuteAsync(null);
                 return shell.Message ?? settings.Error ?? "ok";
@@ -272,7 +273,7 @@ internal static class Automation
                 return await Task.Run(StoreFiles);
             case "selftest":
                 return await Task.Run(SelfTest);
-            // ── Background work (task 22) ──
+            // ── Background work ──
             case "bg":
                 return await BackgroundState();
             case "bg-simulate":
@@ -343,7 +344,7 @@ internal static class Automation
                 Folder(shell, arg).EditConditionsCommand.Execute(null);
                 return "ok";
             default:
-                // Photos (task 23): PhotosAutomation; contacts and calendars (task 24): CollectionsAutomation; the File Provider (task
+                // Photos: PhotosAutomation; contacts and calendars: CollectionsAutomation; the File Provider (task
                 // 25): FileProviderAutomation.
                 return await PhotosAutomation.RunAsync(op, arg, shell) ?? await CollectionsAutomation.RunAsync(op, arg, shell)
                     ?? await FileProviderAutomation.RunAsync(op, arg, shell) ?? $"unknown command \"{op}\"";
@@ -464,8 +465,8 @@ internal static class Automation
 
     private static string AddFolderState(ShellViewModel shell)
     {
-        if (shell.AddFolderPage is not { } p)
-            return new JsonObject { ["open"] = false, ["message"] = shell.Message, ["dialog"] = shell.Dialog is { } d ? d.IsSetup ? "setup" : "unlock" : null }.ToJsonString();
+        if (shell.Open<AddFolderViewModel>() is not { } p)
+            return new JsonObject { ["open"] = false, ["message"] = shell.Message, ["dialog"] = shell.Open<UnlockViewModel>() is { } d ? d.IsSetup ? "setup" : "unlock" : null }.ToJsonString();
         return new JsonObject
         {
             ["open"] = true,
@@ -501,9 +502,9 @@ internal static class Automation
             ["useCode"] = shell.Enroll.UseCode,
             ["pendingCode"] = shell.Enroll.Pending?.UserCode,
             ["canScan"] = platform.CanScanQrCode,
-            ["dialog"] = shell.Dialog is not null,
-            ["settings"] = shell.SettingsPage is not null,
-            ["addFolder"] = shell.AddFolderPage is { } addFolder ? addFolder.IsJoining ? "join" : "new" : null,
+            ["dialog"] = shell.Open<UnlockViewModel>() is not null,
+            ["settings"] = shell.Open<SettingsViewModel>() is not null,
+            ["addFolder"] = shell.Open<AddFolderViewModel>() is { } addFolder ? addFolder.IsJoining ? "join" : "new" : null,
             ["picker"] = IosPlatform.OpenPicker is not null,
         };
         var folders = new JsonArray();

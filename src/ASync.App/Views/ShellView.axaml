@@ -5,7 +5,7 @@
              x:DataType="vm:ShellViewModel"
              Background="{DynamicResource Bg}">
   <Grid RowDefinitions="Auto,Auto,Auto,*">
-    <!-- Top bar: app name and version pill (like the web UI's sidebar head), web UI and settings. -->
+    <!-- Top bar: app name and version pill (like the web UI's sidebar head), web UI, log and settings. -->
     <Border Grid.Row="0" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
             Padding="14,8" Container.Name="TopBar" Container.Sizing="Width">
       <Border.Styles>
@@ -22,30 +22,27 @@
             <PathIcon Data="{StaticResource SyncGlyph}" Width="16" Height="16" Foreground="{DynamicResource AccentContrast}" />
           </Border>
           <TextBlock Text="ASync" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" TextWrapping="NoWrap" />
-          <Button Classes="link" Name="VersionPill" Command="{Binding OpenRepositoryCommand}" Cursor="Hand"
-                  ToolTip.Tip="ASync on GitHub" VerticalAlignment="Center">
-            <Border Classes="pill accent">
-              <TextBlock Text="{Binding AppVersion}" />
-            </Border>
-          </Button>
+          <Border Classes="pill accent" Name="VersionPill">
+            <TextBlock Text="{Binding AppVersion}" />
+          </Border>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
           <Button Classes="icon" Name="WebUiButton" Command="{Binding OpenWebUiCommand}" ToolTip.Tip="Open the web UI in the browser"
                   IsVisible="{Binding OffersWebUi}">
             <StackPanel Orientation="Horizontal" Spacing="5">
-              <PathIcon Data="{StaticResource WebGlyph}" Width="14" Height="14" VerticalAlignment="Center" />
+              <PathIcon Data="{StaticResource WebGlyph}" VerticalAlignment="Center" />
               <TextBlock Classes="bar-label" Text="Web UI" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button Classes="icon" Name="LogButton" Command="{Binding OpenLogCommand}" ToolTip.Tip="Activity log: what the agent is doing">
             <StackPanel Orientation="Horizontal" Spacing="5">
-              <TextBlock Text="☰" VerticalAlignment="Center" />
+              <PathIcon Data="{StaticResource LogGlyph}" VerticalAlignment="Center" />
               <TextBlock Classes="bar-label" Name="LogButtonLabel" Text="Log" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button Classes="icon" Name="SettingsButton" Command="{Binding OpenSettingsCommand}" ToolTip.Tip="Settings">
             <StackPanel Orientation="Horizontal" Spacing="5">
-              <TextBlock Text="⚙" VerticalAlignment="Center" />
+              <PathIcon Data="{StaticResource SettingsGlyph}" VerticalAlignment="Center" />
               <TextBlock Classes="bar-label" Text="Settings" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
@@ -54,29 +51,19 @@
     </Border>
 
     <!-- What the last action did, or why it failed. -->
-    <Border Grid.Row="1" IsVisible="{Binding HasMessage}" Padding="14,8" BorderThickness="0,0,0,1"
-            Classes.error="{Binding MessageIsError}" Classes="banner">
-      <Border.Styles>
-        <Style Selector="Border.banner">
-          <Setter Property="Background" Value="{DynamicResource AccentFaint}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource AccentSoft}" />
-        </Style>
-        <Style Selector="Border.banner.error">
-          <Setter Property="Background" Value="{DynamicResource DangerFaint}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource DangerLine}" />
-        </Style>
-      </Border.Styles>
+    <Border Grid.Row="1" Classes="banner" Classes.error="{Binding MessageIsError}" IsVisible="{Binding HasMessage}">
       <Grid ColumnDefinitions="*,Auto">
-        <SelectableTextBlock Name="MessageText" Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13.5" />
-        <Button Grid.Column="1" Classes="icon small" Content="✕" Command="{Binding DismissMessageCommand}" ToolTip.Tip="Dismiss" />
+        <SelectableTextBlock Name="MessageText" Text="{Binding Message}" VerticalAlignment="Center" FontSize="13.5" />
+        <Button Grid.Column="1" Classes="icon small" Command="{Binding DismissMessageCommand}" ToolTip.Tip="Dismiss">
+          <PathIcon Data="{StaticResource CloseGlyph}" Width="12" Height="12" />
+        </Button>
       </Grid>
     </Border>
 
     <!-- A new version: nothing is installed until "Install and restart" is pressed. -->
-    <Border Grid.Row="2" Name="UpdateBanner" IsVisible="{Binding Updates.ShowBanner}" Padding="14,10" BorderThickness="0,0,0,1"
-            Background="{DynamicResource AccentFaint}" BorderBrush="{DynamicResource AccentSoft}">
+    <Border Grid.Row="2" Classes="banner" Name="UpdateBanner" IsVisible="{Binding Updates.ShowBanner}">
       <StackPanel Spacing="8">
-        <TextBlock Name="UpdateText" Text="{Binding Updates.BannerText}" TextWrapping="Wrap" FontSize="13.5" />
+        <TextBlock Name="UpdateText" Text="{Binding Updates.BannerText}" FontSize="13.5" />
         <ProgressBar Value="{Binding Updates.Progress}" Maximum="100" IsVisible="{Binding Updates.ShowProgress}" Height="6" />
         <WrapPanel ItemSpacing="8" LineSpacing="8">
           <Button Classes="small" Name="InstallUpdate" Content="Install and restart" Command="{Binding Updates.InstallCommand}"
@@ -93,57 +80,25 @@
       <ContentControl Name="PageHost" Content="{Binding Page}" MaxWidth="860" Padding="16" />
     </ScrollViewer>
 
-    <!-- Settings cover the page while open. -->
-    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding SettingsPage, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <ContentControl Name="SettingsHost" Content="{Binding SettingsPage}" MaxWidth="860" Padding="16" />
+    <!-- The top cover (Settings, New folder, Log) in place of the page. The Log scrolls its own list. -->
+    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding CurrentCover, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ScrollViewer Name="CoverScroll" HorizontalScrollBarVisibility="Disabled" Classes.fill="{Binding CoverFillsHeight}">
+        <ScrollViewer.Styles>
+          <Style Selector="ScrollViewer.fill">
+            <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+          </Style>
+          <Style Selector="ScrollViewer.fill > ContentControl">
+            <Setter Property="MaxWidth" Value="1100" />
+          </Style>
+        </ScrollViewer.Styles>
+        <ContentControl Name="CoverHost" Content="{Binding CurrentCover}" MaxWidth="860" Padding="16" />
       </ScrollViewer>
     </Border>
 
-    <!-- New folder / Add this device to a folder cover the page while open. -->
-    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding AddFolderPage, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <ContentControl Name="AddFolderHost" Content="{Binding AddFolderPage}" MaxWidth="860" Padding="16" />
-      </ScrollViewer>
-    </Border>
-
-    <!-- The Log page covers the pages while open (it scrolls its own list). -->
-    <Border Grid.Row="3" Background="{DynamicResource Bg}" IsVisible="{Binding LogPage, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="LogHost" Content="{Binding LogPage}" MaxWidth="1100" Padding="16" />
-    </Border>
-
-    <!-- Dialogs (unlock) over everything. -->
+    <!-- The top dialog over everything (each dialog view sets its width and placement). -->
     <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="DialogHost" Content="{Binding Dialog}" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="460" Margin="16" />
-    </Border>
-
-    <!-- Where a folder lives on a phone: the All files access explanation, or the in-app picker (tall: the screen's height). -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding FolderDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="FolderDialogHost" Content="{Binding FolderDialog}" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
-                      MaxWidth="560" Margin="12,24" />
-    </Border>
-
-    <!-- What this device ignores in a folder: the tree and the patterns (tall like the folder picker). -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding IgnoreDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="IgnoreDialogHost" Content="{Binding IgnoreDialog}" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
-                      MaxWidth="640" Margin="12,24" />
-    </Border>
-
-    <!-- A Photos folder: the permission, then what to back up (tall like the folder picker). -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding PhotosDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="PhotosDialogHost" Content="{Binding PhotosDialog}" VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                      MaxWidth="560" Margin="12,24" />
-    </Border>
-
-    <!-- A Contacts or Calendars folder: the permission, then what to back up. -->
-    <Border Grid.Row="0" Grid.RowSpan="4" Background="{DynamicResource Backdrop}"
-            IsVisible="{Binding CollectionsDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <ContentControl Name="CollectionsDialogHost" Content="{Binding CollectionsDialog}" VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                      MaxWidth="560" Margin="12,24" />
+            IsVisible="{Binding CurrentDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ContentControl Name="DialogHost" Content="{Binding CurrentDialog}" />
     </Border>
   </Grid>
 </UserControl>

@@ -436,7 +436,7 @@ public sealed class IosMediaLibrary : IMediaLibrary
             foreach (var extra in insert.Extras ?? [])
             {
                 if (IosPhotoMapping.RestoreType(extra.Role, insert.Kind) is not { } type) continue;
-                await using var stream = extra.Open();
+                await using var stream = await extra.Open();
                 files.Add((type, await SpoolAsync(stream, extra.FileName, ct), extra.FileName));
             }
             var plan = IosRestorePlan.Albums(insert.Albums ?? [], UserAlbums(), [], _madeAlbums);

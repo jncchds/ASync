@@ -26,13 +26,12 @@ namespace ASync.App.Android;
 /// All files access: <c>choose-local &lt;folder&gt;</c> (the explanation or the in-app picker), <c>picker</c>,
 /// <c>picker-go|picker-open|picker-up|picker-volume|picker-use|picker-allow|picker-system|picker-cancel</c>,
 /// <c>switch-real &lt;folder&gt;</c>, <c>storage [refresh]</c>.
-/// Adding folders (task 18): <c>add-folder new|join</c>, <c>add-folder-set &lt;field&gt; &lt;value&gt;</c>, <c>add-folder-local</c> (the
+/// Adding folders: <c>add-folder new|join</c>, <c>add-folder-set &lt;field&gt; &lt;value&gt;</c>, <c>add-folder-local</c> (the
 /// picker), <c>add-folder-submit</c>, <c>add-folder-state</c>, <c>add-folder-reload</c>, <c>add-folder-close</c>.
-/// Photos (task 19): <c>photos-dialog &lt;folder&gt;</c> (the Photos screen of a folder card), <c>photos-state</c>, <c>photos-allow</c>,
+/// Photos: <c>photos-dialog &lt;folder&gt;</c> (the Photos screen of a folder card), <c>photos-state</c>, <c>photos-allow</c>,
 /// <c>photos-albums all|&lt;name&gt;,…</c>, <c>photos-save</c>; without the UI <c>bg-photos</c> (access, location, albums, the restore),
 /// <c>bg-photos-set &lt;folder&gt; all|&lt;album id&gt;,…</c>, <c>bg-photos-restore &lt;folder&gt; [snapshot]</c>, <c>bg-photos-trigger</c>.
-/// Contacts and calendars (task 20): <c>pim-…</c> and <c>bg-pim…</c>, see <see cref="CollectionsAutomation"/>.
-/// <c>bg-worker-names &lt;n&gt;</c>: the queued work as an app with workers' names of version n left it, then planned again (the upgrade's migration).
+/// Contacts and calendars: <c>pim-…</c> and <c>bg-pim…</c>, see <see cref="CollectionsAutomation"/>.
 /// </summary>
 [BroadcastReceiver(Name = "ua.pp.chds.async.Automation", Exported = true, Permission = "android.permission.DUMP")]
 [IntentFilter(["ua.pp.chds.async.AUTOMATION"])]
@@ -111,14 +110,20 @@ public sealed class Automation : BroadcastReceiver
                 // "choose <folder> [content://…/document/… to open the picker at]": the real system picker; the test taps it.
                 var a = arg.Split(' ', 2);
                 AndroidPlatform.PickerStartOverride = a.Length > 1 ? a[1] : null;
-                _ = Folder(a[0]).ChooseSystemFolderCommand.ExecuteAsync(null); // returns when the picker closes
+                var folder = Folder(a[0]);
+                _ = PickSystemAsync(); // returns when the picker closes
                 return "picker open";
+
+                async Task PickSystemAsync()
+                {
+                    if (await shell.Platform.PickFolderAsync(folder.Name, null) is { } picked) await folder.SetPathAsync(picked);
+                }
             }
             case "choose-local":
             {
                 // Choose folder… as the card's button does: the All files access explanation, or the in-app picker with it.
                 await Folder(arg).ChooseFolderCommand.ExecuteAsync(null);
-                return shell.FolderDialog is { } d ? d.IsExplaining ? "explaining" : "picking" : "no dialog";
+                return shell.Open<LocalFolderViewModel>() is { } d ? d.IsExplaining ? "explaining" : "picking" : "no dialog";
             }
             case "picker":
                 return PickerState(shell);
@@ -141,7 +146,7 @@ public sealed class Automation : BroadcastReceiver
             {
                 var d = Picker(shell);
                 await d.UseThisFolderCommand.ExecuteAsync(null);
-                return shell.FolderDialog is null ? shell.Message ?? "ok" : $"error: {d.Error ?? shell.Message}";
+                return shell.Open<LocalFolderViewModel>() is null ? shell.Message ?? "ok" : $"error: {d.Error ?? shell.Message}";
             }
             case "picker-allow":
                 Picker(shell).AllowAccessCommand.Execute(null);
@@ -150,9 +155,9 @@ public sealed class Automation : BroadcastReceiver
                 _ = Picker(shell).UseSystemPickerCommand.ExecuteAsync(null);
                 return "picker open";
             case "picker-cancel":
-                shell.FolderDialog?.Cancel();
+                shell.Open<LocalFolderViewModel>()?.Cancel();
                 return "ok";
-            // ── Adding folders from the app (task 18) ──
+            // ── Adding folders from the app ──
             case "add-folder":
                 // add-folder new|join: opens the page as the dashboard's buttons do, after the agent answered folder-options.
                 await shell.OpenAddFolderAsync(join: arg == "join");
@@ -173,17 +178,15 @@ public sealed class Automation : BroadcastReceiver
                 {
                     case "name": page.Name = value; break;
                     case "root": page.RootPath = value; break;
-                    case "mode": page.Mode = Enum.Parse<ASync.Contracts.SyncMode>(value); break;
+                    case "mode": page.Choose(ASync.Contracts.FolderKind.Files, Enum.Parse<ASync.Contracts.SyncMode>(value)); break;
                     case "direction": page.Direction = Enum.Parse<ASync.Contracts.MirrorDirection>(value); break;
-                    case "e2e": page.EndToEnd = bool.Parse(value); break;
+                    case "e2e": page.Encryption = bool.Parse(value) ? ASync.Contracts.FolderEncryption.EndToEnd : ASync.Contracts.FolderEncryption.None; break;
+                    case "encryption": page.Encryption = Enum.Parse<ASync.Contracts.FolderEncryption>(value); break;
                     case "storage": page.SelectedStorage = page.Storages.First(s => s.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;
                     case "interval": page.SelectedInterval = AddFolderViewModel.Intervals.First(i => i.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;
                     case "folder": page.SelectedFolder = page.JoinableFolders.First(f => f.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == value); break;
                     case "local": page.LocalPath = value; break;
-                    case "kind": // Photos | Contacts | Calendars (task 20): the type picker's last choices
-                        if (value == "Photos") page.IsPhotosMode = true;
-                        else page.CollectionKind = Enum.Parse<ASync.Contracts.FolderKind>(value);
-                        break;
+                    case "kind": page.Choose(Enum.Parse<ASync.Contracts.FolderKind>(value)); break; // Photos, Contacts or Calendars
                     default: return $"error: unknown field {kv[0]}";
                 }
                 return AddFolderState(shell);
@@ -191,7 +194,7 @@ public sealed class Automation : BroadcastReceiver
             case "add-folder-local":
                 // The form's Choose folder…: the All files access picker (then picker-* commands) or its explanation.
                 await AddFolder(shell).ChooseLocalCommand.ExecuteAsync(null);
-                return shell.FolderDialog is { } chooser ? chooser.IsExplaining ? "explaining" : "picking" : "no dialog";
+                return shell.Open<LocalFolderViewModel>() is { } chooser ? chooser.IsExplaining ? "explaining" : "picking" : "no dialog";
             case "add-folder-submit":
             {
                 var page = AddFolder(shell);
@@ -200,7 +203,7 @@ public sealed class Automation : BroadcastReceiver
                 return AddFolderState(shell);
             }
             case "add-folder-close":
-                shell.AddFolderPage?.Close();
+                shell.Open<AddFolderViewModel>()?.Close();
                 return "ok";
             case "switch-real":
             {
@@ -274,19 +277,19 @@ public sealed class Automation : BroadcastReceiver
                 return "dialog open";
             case "setup":
                 Folder(arg).SetUpEncryptionCommand.Execute(null);
-                return shell.Dialog is { IsSetup: true } ? "dialog open" : "no setup dialog";
+                return shell.Open<UnlockViewModel>() is { IsSetup: true } ? "dialog open" : "no setup dialog";
             case "setup-passphrase":
             {
                 // The passphrase typed twice and Set up; answers the recovery key the dialog shows (or its error).
-                if (shell.Dialog is not { IsSetup: true } setupDialog) return "no setup dialog";
+                if (shell.Open<UnlockViewModel>() is not { IsSetup: true } setupDialog) return "no setup dialog";
                 setupDialog.Secret = arg;
                 setupDialog.Confirm = arg;
                 await setupDialog.SetUpCommand.ExecuteAsync(null);
                 return setupDialog.RecoveryKey ?? $"error: {setupDialog.Error}";
             }
             case "setup-done":
-                if (shell.Dialog is not { HasRecoveryKey: true } done) return "no recovery key shown";
-                done.DoneCommand.Execute(null);
+                if (shell.Open<UnlockViewModel>() is not { HasRecoveryKey: true } done) return "no recovery key shown";
+                done.CloseCommand.Execute(null);
                 return shell.Message ?? "ok";
             case "editconditions":
             {
@@ -300,7 +303,7 @@ public sealed class Automation : BroadcastReceiver
                 shell.Background?.Refresh();
                 return "ok";
             case "secret":
-                if (shell.Dialog is not { } dialog) return "no dialog";
+                if (shell.Open<UnlockViewModel>() is not { } dialog) return "no dialog";
                 dialog.Secret = arg;
                 await dialog.UnlockCommand.ExecuteAsync(null);
                 return shell.Message ?? dialog.Error ?? "ok";
@@ -340,23 +343,23 @@ public sealed class Automation : BroadcastReceiver
                 Folder(arg).CancelRestoreCommand.Execute(null);
                 return "ok";
             case "photos-allow":
-                (shell.PhotosDialog ?? throw new InvalidOperationException("The Photos screen is not open.")).AllowCommand.Execute(null);
+                (shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.")).AllowCommand.Execute(null);
                 return "asked";
             case "photos-albums":
             {
-                var photos = shell.PhotosDialog ?? throw new InvalidOperationException("The Photos screen is not open.");
+                var photos = shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.");
                 if (arg == "all") photos.BackUpAll = true;
                 else
                 {
-                    photos.ChooseAlbums = true;
+                    photos.ChooseSome = true;
                     var names = arg.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                    foreach (var album in photos.Albums) album.IsChecked = names.Contains(album.Name);
+                    foreach (var album in photos.Choices) album.IsChecked = names.Contains(album.Name);
                 }
                 return PhotosState(shell);
             }
             case "photos-save":
-                await (shell.PhotosDialog ?? throw new InvalidOperationException("The Photos screen is not open.")).SaveCommand.ExecuteAsync(null);
-                return shell.PhotosDialog is null ? "saved" : PhotosState(shell);
+                await (shell.Open<SelectionViewModel>() ?? throw new InvalidOperationException("The Photos screen is not open.")).SaveCommand.ExecuteAsync(null);
+                return shell.Open<SelectionViewModel>() is null ? "saved" : PhotosState(shell);
             case "back":
                 return shell.GoBack() ? "handled" : "nothing to close";
             case "selftest":
@@ -464,12 +467,6 @@ public sealed class Automation : BroadcastReceiver
                 Notifications.Reminder(context, folder.FolderId, title, message);
                 return title;
             }
-            case "bg-worker-names":
-                // bg-worker-names <n>: as if the queued work came from an app whose workers had names of version n (0 = before
-                // v0.1.6), then plans again: the upgrade's migration (BackgroundWork.MigrateWorkers) runs as it would on that phone.
-                BackgroundState.Update(context, s => { s.WorkerNames = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture); return 0; });
-                BackgroundWork.Apply();
-                return $"worker names {BackgroundState.Load(context).WorkerNames}";
             case "bg-battery":
                 AndroidBackgroundServices.Instance.RequestIgnoreBatteryOptimizations();
                 return "asked";
@@ -507,10 +504,10 @@ public sealed class Automation : BroadcastReceiver
         }
     }
 
-    private static string PhotosState(ShellViewModel shell) => shell.PhotosDialog is not { } d ? "closed" : JsonSerializer.Serialize(new
+    private static string PhotosState(ShellViewModel shell) => shell.Open<SelectionViewModel>() is not { } d ? "closed" : JsonSerializer.Serialize(new
     {
-        access = d.Access.ToString(), d.NeedsPermission, d.IsPartial, d.HasLocation, d.BackUpAll, d.IncludeVideos, d.IncludeScreenshots, d.LibraryText, d.Error,
-        albums = d.Albums.Select(a => new { a.Id, a.Name, a.Counts, a.IsChecked }),
+        access = d.Access.ToString(), d.NeedsPermission, d.IsPartial, d.HasLocation, d.BackUpAll, d.IncludeVideos, d.IncludeScreenshots, libraryText = d.ListText, d.Error,
+        albums = d.Choices.Select(a => new { a.Id, a.Name, Counts = a.Details, a.IsChecked }),
     }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
     private static string SelfTest(string folderId)
@@ -573,11 +570,11 @@ public sealed class Automation : BroadcastReceiver
     }
 
     private static LocalFolderViewModel Picker(ShellViewModel shell) =>
-        shell.FolderDialog ?? throw new InvalidOperationException("No folder dialog.");
+        shell.Open<LocalFolderViewModel>() ?? throw new InvalidOperationException("No folder dialog.");
 
     private static string PickerState(ShellViewModel shell)
     {
-        if (shell.FolderDialog is not { } d) return "{}";
+        if (shell.Open<LocalFolderViewModel>() is not { } d) return "{}";
         return new JsonObject
         {
             ["explaining"] = d.IsExplaining,
@@ -592,13 +589,13 @@ public sealed class Automation : BroadcastReceiver
     }
 
     private static AddFolderViewModel AddFolder(ShellViewModel shell) =>
-        shell.AddFolderPage ?? throw new InvalidOperationException("The add-folder page is not open (add-folder new|join).");
+        shell.Open<AddFolderViewModel>() ?? throw new InvalidOperationException("The add-folder page is not open (add-folder new|join).");
 
     /// <summary>The add-folder page as JSON: which form, what may be used, what is filled in, and its messages.</summary>
     private static string AddFolderState(ShellViewModel shell)
     {
-        if (shell.AddFolderPage is not { } p)
-            return new JsonObject { ["open"] = false, ["message"] = shell.Message, ["dialog"] = shell.Dialog is { } d ? d.IsSetup ? "setup" : "unlock" : null }.ToJsonString();
+        if (shell.Open<AddFolderViewModel>() is not { } p)
+            return new JsonObject { ["open"] = false, ["message"] = shell.Message, ["dialog"] = shell.Open<UnlockViewModel>() is { } d ? d.IsSetup ? "setup" : "unlock" : null }.ToJsonString();
         return new JsonObject
         {
             ["open"] = true,
@@ -635,11 +632,11 @@ public sealed class Automation : BroadcastReceiver
             ["useCode"] = shell.Enroll.UseCode,
             ["pendingCode"] = shell.Enroll.Pending?.UserCode,
             ["approveHint"] = shell.Enroll.Pending is null ? null : shell.Enroll.ApproveHint,
-            ["dialog"] = shell.Dialog is not null,
-            ["folderDialog"] = shell.FolderDialog is null ? null : shell.FolderDialog.IsExplaining ? "explaining" : "picking",
+            ["dialog"] = shell.Open<UnlockViewModel>() is not null,
+            ["folderDialog"] = shell.Open<LocalFolderViewModel>() is { } chooser ? chooser.IsExplaining ? "explaining" : "picking" : null,
             ["allFiles"] = shell.Storage?.HasAllFilesAccess,
-            ["settings"] = shell.SettingsPage is not null,
-            ["addFolder"] = shell.AddFolderPage is { } addFolder ? addFolder.IsJoining ? "join" : "new" : null,
+            ["settings"] = shell.Open<SettingsViewModel>() is not null,
+            ["addFolder"] = shell.Open<AddFolderViewModel>() is { } addFolder ? addFolder.IsJoining ? "join" : "new" : null,
             ["batteryPrompt"] = shell.Background?.ShowBatteryPrompt,
             ["pushText"] = shell.Background?.PushText,
         };

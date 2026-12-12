@@ -660,93 +660,15 @@ public sealed class IosFileProviderTests : IAsyncLifetime
         Assert.Equal($"{group}/Library/Application Support/fileprovider", IosAppGroup.FileProviderDirectory(group));
     }
 
-    private string MakeStore(string dir)
-    {
-        Directory.CreateDirectory(Path.Combine(dir, "keys"));
-        Directory.CreateDirectory(Path.Combine(dir, "state", "1"));
-        File.WriteAllText(Path.Combine(dir, "identity.json"), "ioskc:1:identity:sealed");
-        File.WriteAllText(Path.Combine(dir, "keys", "4.key"), "ioskc:1:folder-4:sealed");
-        File.WriteAllText(Path.Combine(dir, "state", "1", "sync.json"), "{}");
-        File.WriteAllText(Path.Combine(dir, "bookmarks.json"), "{}");
-        return dir;
-    }
-
-    [Fact]
-    public void Migration_MovesTheStoreIntoTheGroup()
-    {
-        var from = MakeStore(Path.Combine(_root, "app", "async"));
-        var to = Path.Combine(_root, "group", "async");
-        Assert.Equal(StoreMigrationResult.Moved, StoreMigration.Run(from, to).Result);
-        Assert.False(Directory.Exists(from));
-        Assert.Equal("ioskc:1:identity:sealed", File.ReadAllText(Path.Combine(to, "identity.json")));
-        Assert.True(File.Exists(Path.Combine(to, "keys", "4.key")));
-        Assert.True(File.Exists(Path.Combine(to, "state", "1", "sync.json")));
-        Assert.True(File.Exists(Path.Combine(to, "bookmarks.json")));
-        Assert.False(File.Exists(Path.Combine(to, ".moved-to-app-group")));
-
-        // Next start: nothing left to move.
-        Assert.Equal(StoreMigrationResult.NothingToMove, StoreMigration.Run(from, to).Result);
-    }
-
-    [Fact]
-    public void Migration_ContinuesAfterBeingCutShortAndKeepsANewerGroupStore()
-    {
-        // Cut short: the marker is there, identity.json already moved, the rest not.
-        var from = MakeStore(Path.Combine(_root, "app", "async"));
-        var to = Path.Combine(_root, "group", "async");
-        Directory.CreateDirectory(to);
-        File.Move(Path.Combine(from, "identity.json"), Path.Combine(to, "identity.json"));
-        File.WriteAllText(Path.Combine(from, ".moved-to-app-group"), "x");
-        Assert.Equal(StoreMigrationResult.Moved, StoreMigration.Run(from, to).Result);
-        Assert.True(File.Exists(Path.Combine(to, "keys", "4.key")));
-        Assert.False(Directory.Exists(from));
-
-        // Both have a store and nothing says a move was under way: the group's is used, the app's is left alone.
-        var other = MakeStore(Path.Combine(_root, "app2", "async"));
-        var (result, problem) = StoreMigration.Run(other, to);
-        Assert.Equal(StoreMigrationResult.KeptShared, result);
-        Assert.NotNull(problem);
-        Assert.True(File.Exists(Path.Combine(other, "identity.json")));
-
-        // An empty leftover directory just goes.
-        var empty = Path.Combine(_root, "app3", "async");
-        Directory.CreateDirectory(empty);
-        Assert.Equal(StoreMigrationResult.NothingToMove, StoreMigration.Run(empty, to).Result);
-        Assert.False(Directory.Exists(empty));
-    }
-
-    [Fact]
-    public void Migration_StaysWhereItIsWhenItCannotMove()
-    {
-        if (OperatingSystem.IsWindows() || Environment.UserName == "root") return;
-        var from = MakeStore(Path.Combine(_root, "app", "async"));
-        var parent = Path.Combine(_root, "readonly");
-        Directory.CreateDirectory(parent);
-        File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        try
-        {
-            var (result, problem) = StoreMigration.Run(from, Path.Combine(parent, "async"));
-            Assert.Equal(StoreMigrationResult.Failed, result);
-            Assert.NotNull(problem);
-            Assert.True(File.Exists(Path.Combine(from, "identity.json")));
-        }
-        finally
-        {
-            File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-    }
-
     [Fact]
     public void TheStore_IsReadThroughTheSameProtectorInTheGroup()
     {
-        // The extension opens the moved store with the same sealing key (shared through the Keychain group).
+        // The extension opens the app's store with the same sealing key (shared through the Keychain group).
         var key = new FixedKey();
-        var app = Path.Combine(_root, "app", "async");
-        var store = new FileClientStore(app, new SealedStoreProtector(key));
+        var to = Path.Combine(_root, "group", "async");
+        var store = new FileClientStore(to, new SealedStoreProtector(key));
         store.SaveIdentity(_identity!);
         store.SaveRepositoryKeys(4, [1, 2, 3]);
-        var to = Path.Combine(_root, "group", "async");
-        Assert.Equal(StoreMigrationResult.Moved, StoreMigration.Run(app, to).Result);
         var extension = new FileClientStore(to, new SealedStoreProtector(key));
         Assert.Equal(_identity, extension.LoadIdentity());
         Assert.Equal([1, 2, 3], extension.LoadRepositoryKeys(4));

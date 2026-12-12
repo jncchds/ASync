@@ -89,13 +89,3 @@ public sealed class FolderBackendCache(IServiceScopeFactory scopes, TimeProvider
         _gate.Dispose();
     }
 }
-
-/// <summary>Closes idle back-end connections every minute.</summary>
-public class FolderBackendSweeper(FolderBackendCache cache) : BackgroundService
-{
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await cache.SweepAsync();
-    }
-}

@@ -38,7 +38,8 @@ public class FolderRepository(AppDbContext db) : IFolderRepository
 
     public Task<List<Folder>> GetServerMaintainedAsync() =>
         db.Folders.Include(f => f.StorageBackend)
-            .Where(f => f.Mode == SyncMode.Backup && f.Encryption == FolderEncryption.Transport && f.ProtectedRepositoryKey != null)
+            .Where(f => f.Mode == SyncMode.Backup
+                        && ((f.Encryption == FolderEncryption.Transport && f.ProtectedRepositoryKey != null) || f.Encryption == FolderEncryption.None))
             .OrderBy(f => f.Id).ToListAsync();
 
     public Task<List<Folder>> GetAllWithDevicesAsync() =>

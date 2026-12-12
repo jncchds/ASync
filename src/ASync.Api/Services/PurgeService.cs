@@ -86,12 +86,16 @@ public class PurgeService(
     public async Task<string?> BusyAsync(PurgeJob job, IStorageBackend raw, CancellationToken ct)
     {
         if (leases.IsHeld(job.FolderId)) return "A device is syncing this folder right now.";
-        if (job.Mode != SyncMode.Backup) return null;
         var cutoff = clock.GetUtcNow() - Repository.LockStaleAfter;
-        await foreach (var entry in raw.ListAsync(StoragePath.Combine(job.RootPath, "locks"), ct: ct))
-            // A lock is rewritten while it is held, so its modification time says whether it is alive (unknown = alive).
-            if (!entry.IsDirectory && (entry.LastModified is not { } modified || modified > cutoff))
-                return "The backup repository is in use (a backup, restore, prune or check is running).";
+        // The history store of the open layout, and a Backup folder's repository of the earlier layout.
+        string[] lockDirectories = job.Mode == SyncMode.Backup
+            ? [StoragePath.Combine(job.RootPath, ".async/history/locks"), StoragePath.Combine(job.RootPath, "locks")]
+            : [StoragePath.Combine(job.RootPath, ".async/history/locks")];
+        foreach (var directory in lockDirectories)
+            await foreach (var entry in raw.ListAsync(directory, ct: ct))
+                // A lock is rewritten while it is held, so its modification time says whether it is alive (unknown = alive).
+                if (!entry.IsDirectory && (entry.LastModified is not { } modified || modified > cutoff))
+                    return "The folder's history is in use (a backup, restore, prune or check is running).";
         return null;
     }
 
@@ -189,7 +193,7 @@ public class PurgeService(
                 long baseFiles = job.FilesDeleted, baseBytes = job.BytesDeleted;
                 var progress = new LatestProgress();
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                var reporter = ReportLoopAsync(progress, (f, b) => reportProgress(baseFiles + f, baseBytes + b), stop.Token);
+                var reporter = ReportLoopAsync(progress, (f, b) => ReportProgressAsync(job, baseFiles + f, baseBytes + b, reportProgress), stop.Token);
                 StorageTree.DeleteResult result;
                 try { result = await StorageTree.DeleteAsync(raw, job.RootPath, progress, ct: ct); }
                 finally
@@ -214,6 +218,16 @@ public class PurgeService(
                 await FinishAsync(job, PurgeStatus.Failed, $"Stopped after {job.FilesDeleted} file(s): {e.Message}");
             }
         }
+    }
+
+    /// <summary>Tells the requester's web UI that a job was queued, so its list of purges shows it at once.</summary>
+    public Task QueuedAsync(PurgeJob job) => notifier.ToUserAsync(job.RequestedByUserId, SyncEvents.PurgeChanged, job.Id);
+
+    /// <summary>Saves the running totals and tells the requester's web UI, so its list of purges follows without polling.</summary>
+    internal async Task ReportProgressAsync(PurgeJob job, long files, long bytes, Func<long, long, Task> save)
+    {
+        await save(files, bytes);
+        await notifier.ToUserAsync(job.RequestedByUserId, SyncEvents.PurgeChanged, job.Id);
     }
 
     private async Task SetAsync(PurgeJob job, PurgeStatus status, string? message)

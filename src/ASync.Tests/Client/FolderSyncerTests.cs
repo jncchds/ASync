@@ -154,6 +154,21 @@ public class FolderSyncerTests : IDisposable
     }
 
     [Fact]
+    public async Task ABackup_MayDropMostOfTheTree_ItsHistoryKeepsIt()
+    {
+        var kept = new List<string>();
+        var backup = Opts("A") with { Mode = SyncMode.Backup, Preserve = (path, _) => { lock (kept) kept.Add(path); return Task.FromResult(true); } };
+        for (var i = 0; i < 30; i++) Write(_a, $"f{i}.txt", $"{i}");
+        Write(_a, "kept.txt", "stays");
+        await SyncA(backup);
+        foreach (var f in Directory.EnumerateFiles(_a.Path).Where(f => !f.EndsWith("kept.txt"))) File.Delete(f);
+
+        kept.Clear();
+        Assert.Equal(30, (await SyncA(backup)).DeletedRemote);
+        Assert.Contains("f0.txt", kept); // each deleted file went through the history store first
+    }
+
+    [Fact]
     public async Task MassDeletion_IsRefused_AndAMissingFolderToo()
     {
         for (var i = 0; i < 30; i++) Write(_a, $"f{i}.txt", $"{i}");

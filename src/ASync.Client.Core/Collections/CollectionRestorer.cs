@@ -34,8 +34,8 @@ public sealed class CollectionRestorer(Repo repository)
             CollectionInfoFile? info = null;
             if (children.FirstOrDefault(n => n.Name == infoFile && n.Type == NodeType.File) is { } json)
             {
-                try { info = CollectionInfoFile.Parse(await ReadAllAsync(json, ct)); }
-                catch (InvalidDataException e) { errors.Add($"{node.Name}/{infoFile}: {e.Message}"); }
+                try { info = CollectionInfoFile.Parse(await ReadAllAsync(json, $"{node.Name}/{infoFile}", ct)); }
+                catch (Exception e) when (e is InvalidDataException or IOException) { errors.Add($"{node.Name}/{infoFile}: {e.Message}"); }
             }
             groups.Add(new Group(node.Name, info,
                 [.. children.Where(n => n.Type == NodeType.File && n.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n.Name, StringComparer.Ordinal)]));
@@ -85,7 +85,7 @@ public sealed class CollectionRestorer(Repo repository)
                 progress?.Report(new CollectionRestoreProgress(done, total, restored, skipped, file.Name));
                 try
                 {
-                    foreach (var card in VCard.Parse(await ReadAllAsync(file, ct)))
+                    foreach (var card in VCard.Parse(await ReadAllAsync(file, $"{group.Directory}/{file.Name}", ct)))
                     {
                         var name = VCard.FormattedName(card);
                         var key = VCard.ContentKey(card);
@@ -153,7 +153,7 @@ public sealed class CollectionRestorer(Repo repository)
                 progress?.Report(new CollectionRestoreProgress(done, total, restored, skipped, file.Name));
                 try
                 {
-                    foreach (var ev in ICalendar.Parse(await ReadAllAsync(file, ct)))
+                    foreach (var ev in ICalendar.Parse(await ReadAllAsync(file, $"{group.Directory}/{file.Name}", ct)))
                     {
                         var uid = ev.Uid ?? ev.Id;
                         var key = ICalendar.ContentKey(ev);
@@ -205,10 +205,10 @@ public sealed class CollectionRestorer(Repo repository)
         if (errors.Count < 100 && !errors.Contains(message)) errors.Add(message);
     }
 
-    private async Task<byte[]> ReadAllAsync(TreeNode node, CancellationToken ct)
+    private async Task<byte[]> ReadAllAsync(TreeNode node, string path, CancellationToken ct)
     {
         using var buffer = new MemoryStream();
-        foreach (var id in node.Content ?? []) buffer.Write(await repository.ReadBlobAsync(id, ct));
+        await using (var stream = await repository.OpenFileAsync(node, path, ct)) await stream.CopyToAsync(buffer, ct);
         return buffer.ToArray();
     }
 }

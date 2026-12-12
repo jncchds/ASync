@@ -1,0 +1,46 @@
+/* Mockup-only setup (the font file), then the classes this task proposes; those move to index.css when implemented. */
+@font-face { font-family: 'Inter Variable'; src: url(inter.woff2) format('woff2'); font-weight: 100 900; }
+
+/* ── Proposed: the "More" menu (⋯) of a card or row ── */
+.more { position: relative; display: inline-block; }
+.menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 11rem; padding: 0.3rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow);
+  display: flex; flex-direction: column;
+}
+.menu button {
+  justify-content: flex-start; background: transparent; color: var(--text); border: none; font-weight: 500;
+  padding: 0.4rem 0.6rem; border-radius: 6px; font-size: 0.85rem; white-space: nowrap;
+}
+.menu button:hover { background: var(--accent-faint); color: var(--text); }
+.menu button.danger-item { color: var(--danger); background: transparent; }
+/* Mockup stand-in: the real menu is placed by script (fixed, beside its button), so no frame clips it. */
+@media (max-width: 700px) { .menu { left: 0; right: auto; } .table-wrap { overflow: visible; } }
+.menu hr { border: none; border-top: 1px solid var(--border); margin: 0.25rem 0; }
+
+/* ── Proposed: collapsed sections (Advanced, Fixed recently, Removed devices) ── */
+details.advanced { border-top: 1px solid var(--border); padding-top: 0.6rem; margin-top: 0.25rem; }
+details.advanced > summary { color: var(--text-muted); font-weight: 600; font-size: 0.85rem; margin-bottom: 0.6rem; }
+details.advanced:not([open]) > summary { margin-bottom: 0; }
+
+/* ── Proposed: wide dialogs (folder, folder device, storage, channel, add device) ── */
+.dialog.wide { width: min(720px, calc(100vw - 2rem)); }
+.dialog-sub { font-size: 0.85rem; color: var(--text-muted); margin: -0.5rem 0 0.9rem; }
+.dialog-actions .left { margin-right: auto; }
+.type-picker.compact { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 0.4rem; margin-bottom: 0.9rem; }
+.type-picker.compact .choice { padding: 0.45rem 0.65rem; }
+.dialog h3 { font-size: 0.9rem; margin: 0.25rem 0 0.5rem; }
+.dialog .divider-line { border-top: 1px solid var(--border); margin: 1rem 0; }
+
+/* ── Proposed: a count on a sidebar link (open problems on Alerts) ── */
+.s-count {
+  flex-shrink: 0; min-width: 1.3rem; padding: 0 0.35rem; border-radius: 999px; text-align: center;
+  font-size: 0.7rem; font-weight: 700; line-height: 1.3rem; background: var(--danger); color: var(--accent-contrast);
+}
+.app-sidebar.collapsed .s-count { position: absolute; top: 2px; right: 2px; min-width: 1rem; line-height: 1rem; padding: 0 0.2rem; font-size: 0.6rem; }
+
+/* ── Mockup scaffolding: a dialog drawn on top of a dimmed page, without the native <dialog> ── */
+.mock-stage { min-height: 100vh; background: var(--shadow); padding: 2rem 1rem; display: flex; flex-direction: column; align-items: center; gap: 2rem; }
+.mock-stage > .dialog { display: block; position: static; }
+.mock-note { font-size: 0.8rem; color: var(--accent-contrast); background: var(--accent); border-radius: 6px; padding: 0.3rem 0.6rem; max-width: 720px; }
+.mock-page-note { margin-bottom: 1rem; }

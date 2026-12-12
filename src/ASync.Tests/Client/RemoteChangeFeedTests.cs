@@ -3,6 +3,8 @@ using ASync.Api.Services;
 using ASync.Client.Core.Sync;
 using ASync.Contracts;
 using ASync.Core.Models;
+using ASync.Engine.Crypto;
+using ASync.Engine.Open;
 using ASync.Engine.Plain;
 using ASync.Engine.Storage;
 using ASync.Tests.Engine;
@@ -151,6 +153,40 @@ public class RemoteChangeFeedTests : IDisposable
     private static Dictionary<string, string> Files(TempDir dir) =>
         TestData.ReadTree(dir.Path).Where(kv => !kv.Key.StartsWith(".async/") && !kv.Key.EndsWith(".tmp"))
             .ToDictionary(kv => kv.Key, kv => Encoding.UTF8.GetString(kv.Value));
+
+    /// <summary>
+    /// An encrypted open-layout folder (Transport, EndToEnd): the log has the stored names, the run the plaintext ones. Another
+    /// device's new file, edit and delete arrive through the log (they once did not: iOS said "0 down").
+    /// </summary>
+    [Fact]
+    public async Task AnEncryptedFolder_ReadsTheLogsStoredNames()
+    {
+        var storage = new LoggingBackend(new LocalBackend(_storage.Path));
+        var keys = new OpenKeys(RepositoryKeys.Generate());
+        IStorageBackend Tree() => new EncryptedTreeBackend(storage, keys);
+        Task<SyncResult> Run(TempDir dir, TempDir state, string device) =>
+            new FolderSyncer(Tree(), dir.Path, state.Path, Options(device, storage)).RunAsync();
+        var longName = $"sub/{new string('n', 200)}.txt";
+        Write(_b, "phone.txt", "from B", T0);
+        await Run(_b, _stateB, "B");
+        await Run(_b, _stateB, "B");
+
+        Write(_a, "from-a.txt", "from A", T0.AddMinutes(1));
+        Write(_a, longName, "long", T0.AddMinutes(1));
+        await Run(_a, _stateA, "A");
+        var down = await Run(_b, _stateB, "B");
+        Assert.EndsWith("remote changes", down.RemoteScan);
+        Assert.Equal(2, down.Downloaded);
+
+        Write(_a, "from-a.txt", "edited on A", T0.AddMinutes(2));
+        File.Delete(Path.Combine(_a.Path, longName));
+        await Run(_a, _stateA, "A");
+        var edit = await Run(_b, _stateB, "B");
+        Assert.EndsWith("remote changes", edit.RemoteScan);
+        Assert.Equal((1, 1), (edit.Downloaded, edit.DeletedLocal));
+        Assert.Equal(Files(_a), Files(_b));
+        Assert.DoesNotContain(storage.Log, e => e.Path.Contains("from-a")); // the log saw only stored names
+    }
 
     [Fact]
     public async Task ATrimmedLog_TheSchedule_AndChangedExcludes_ListInFull()

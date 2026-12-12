@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { browseDevice, browseDeviceMkdir, errorMessage, type BrowseEntry, type BrowseListing, type BrowsePlace } from '../api'
+import { wakingText } from '../utils/devices'
 import { formatBytes } from '../utils/format'
+import { ErrorMessage, Loading } from './ui/Feedback'
 
 interface Props {
   deviceId: string
@@ -9,8 +11,7 @@ interface Props {
   waking?: boolean
   /** Where to start: the path typed in the form, else the device's home. */
   initialPath?: string
-  /** Choosing a folder for a form; absent = only looking around (the Devices page's Browse…). */
-  onPick?: (path: string) => void
+  onPick: (path: string) => void
   onClose: () => void
 }
 
@@ -83,8 +84,7 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
     void open(previous, false)
   }
 
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const create = async () => {
     if (!listing || !newName.trim()) return
     setLoading(true)
     setError('')
@@ -106,9 +106,9 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
   const hiddenCount = listing ? listing.entries.filter(e => e.hidden).length : 0
 
   return (
-    <div className="picker" role="dialog" aria-label={onPick ? `Choose a folder on ${deviceName}` : `Files on ${deviceName}`}>
+    <div className="panel" role="group" aria-label={`Choose a folder on ${deviceName}`}>
       <div className="picker-head">
-        <h3>{onPick ? <>Choose a folder on {deviceName}</> : <>Files on {deviceName}</>}</h3>
+        <h3>Choose a folder on {deviceName}</h3>
         <button type="button" className="secondary small" onClick={onClose}>Close</button>
       </div>
 
@@ -141,26 +141,23 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
         </div>
       )}
 
-      {error && (
-        <div className={`notice${unavailable ? '' : ' danger'}`}>
+      {error && unavailable && (
+        <div className="notice">
           <p>{error}</p>
-          {unavailable && onPick && <p className="hint">You can still type the folder's path in the form.</p>}
-          {!unavailable && listing === null && (
-            <div className="actions"><button type="button" className="secondary small" onClick={() => open(undefined, false)}>Start at home</button></div>
-          )}
+          <p className="hint">You can still type the folder's path in the form.</p>
         </div>
+      )}
+      {error && !unavailable && <ErrorMessage error={error} />}
+      {error && !unavailable && listing === null && (
+        <div className="actions"><button type="button" className="secondary small" onClick={() => open(undefined, false)}>Start at home</button></div>
       )}
 
-      {loading && !listing && (
-        <div className="loading">
-          {waking ? `Waking ${deviceName}… it is asleep; this can take up to 30 seconds.` : `Asking ${deviceName}…`}
-        </div>
-      )}
+      {loading && !listing && <Loading>{waking ? wakingText(deviceName) : `Asking ${deviceName}…`}</Loading>}
 
       {listing && (
         <>
           <code className="picker-path" title={listing.path}>{listing.path}</code>
-          <ul className={`picker-list${loading ? ' busy' : ''}`} aria-busy={loading}>
+          <ul className={`scroll-list${loading ? ' busy' : ''}`} aria-busy={loading}>
             {entries.length === 0 && <li className="muted picker-empty">{listing.entries.length === 0 ? 'Empty folder' : 'Only hidden entries'}</li>}
             {entries.map(e => <Entry key={`${e.kind}:${e.name}`} entry={e} onOpen={p => open(p)} disabled={loading} />)}
             {listing.more > 0 && <li className="muted picker-empty">… and {listing.more.toLocaleString()} more</li>}
@@ -173,17 +170,18 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
               </label>
             )}
           </div>
-          {creating ? (
-            <form className="inline-form" onSubmit={create}>
-              <input autoFocus value={newName} onChange={e => setNewName(e.target.value)} placeholder="New folder name" maxLength={255} aria-label="New folder name" />
-              <button type="submit" className="small" disabled={loading || !newName.trim()}>Create</button>
+          {creating && (
+            // Not a <form>: the picker sits inside the folder-device dialog's form.
+            <div className="inline-form">
+              <input autoFocus value={newName} onChange={e => setNewName(e.target.value)} placeholder="New folder name" maxLength={255} aria-label="New folder name"
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void create() } }} />
+              <button type="button" className="small" disabled={loading || !newName.trim()} onClick={() => void create()}>Create</button>
               <button type="button" className="secondary small" onClick={() => { setCreating(false); setNewName('') }}>Cancel</button>
-            </form>
-          ) : null}
+            </div>
+          )}
           <div className="actions">
-            {onPick && <button type="button" className="small" onClick={() => onPick(listing.path)} disabled={loading}>Use this folder</button>}
+            <button type="button" className="small" onClick={() => onPick(listing.path)} disabled={loading}>Use this folder</button>
             {!creating && <button type="button" className="secondary small" onClick={() => setCreating(true)} disabled={loading}>New folder here…</button>}
-            <button type="button" className="secondary small" onClick={onClose}>{onPick ? 'Cancel' : 'Close'}</button>
           </div>
         </>
       )}

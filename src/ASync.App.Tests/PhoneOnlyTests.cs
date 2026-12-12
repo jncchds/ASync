@@ -53,10 +53,10 @@ public class PhoneOnlyTests
     {
         await using var f = await Phone().StartAndWait(Statuses.Connected(NewEndToEnd()));
         var folder = f.Shell.Dashboard.Folders.Single();
-        Assert.Equal(("Not set up", false), (folder.State.Text, folder.CanBeUnlocked));
+        Assert.Equal(("Not set up yet", false), (folder.State.Text, folder.CanBeUnlocked));
         Assert.False(folder.UnlockCommand.CanExecute(null));
         folder.SetUpEncryptionCommand.Execute(null);
-        var dialog = f.Shell.Dialog!;
+        var dialog = f.Shell.Open<UnlockViewModel>()!;
         Assert.True(dialog.IsSetup);
 
         dialog.Secret = "correct horse";
@@ -76,9 +76,9 @@ public class PhoneOnlyTests
         Assert.Equal("ABCD-EFGH-JKMN-PQRS", dialog.RecoveryKey);
         Assert.Equal(("", ""), (dialog.Secret, dialog.Confirm));
 
-        dialog.DoneCommand.Execute(null);
+        dialog.CloseCommand.Execute(null);
         Assert.Null(dialog.RecoveryKey);
-        Assert.Null(f.Shell.Dialog);
+        Assert.Null(f.Shell.Open<UnlockViewModel>());
         Assert.Contains("is set up", f.Shell.Message);
     }
 
@@ -126,12 +126,12 @@ public class PhoneOnlyTests
         f.Shell.OpenSettingsCommand.Execute(null);
         await Pump(() => window.GetVisualDescendants().OfType<SettingsView>().Any(v => v.IsEffectivelyVisible));
         Assert.False(ShowsButton(window, "Open the web UI"));
-        f.Shell.CloseSettings();
+        f.Shell.Close(f.Shell.Open<SettingsViewModel>()!);
 
         f.Shell.Dashboard.Folders.Single().SetUpEncryptionCommand.Execute(null);
         await Pump(() => Shows(window, c => c.Name == "Confirm"));
-        f.Shell.Dialog!.Secret = f.Shell.Dialog.Confirm = "correct horse battery";
-        await f.Shell.Dialog.SetUpCommand.ExecuteAsync(null);
+        f.Shell.Open<UnlockViewModel>()!.Secret = f.Shell.Open<UnlockViewModel>()!.Confirm = "correct horse battery";
+        await f.Shell.Open<UnlockViewModel>()!.SetUpCommand.ExecuteAsync(null);
         await Pump(() => Shows(window, c => c.Name == "RecoveryKey"));
         Assert.Equal("ABCD-EFGH-JKMN-PQRS", window.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Name == "RecoveryKey").Text);
         Assert.False(Shows(window, c => c.Name == "Confirm")); // the form is gone
@@ -145,6 +145,5 @@ public class PhoneOnlyTests
         var window = new Window { Width = 760, Height = 720, Content = new ShellView { DataContext = f.Shell } };
         window.Show();
         await Pump(() => f.Shell.Status is not null && ShowsButton(window, "Web UI"));
-        Assert.True(ShowsButton(window, "Open the web UI")); // the empty dashboard's
     }
 }

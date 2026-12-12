@@ -23,16 +23,17 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
   - *Account* (in the sidebar) changes your own password: enter the current one, and every other browser
     you are signed in with is signed out (this one stays; devices keep syncing). Accounts that only use single
     sign-on have no password here: change it at your identity provider, or ask an admin to set one.
-  - Admins delete accounts on *Users*. The confirmation lists what goes with it: the person's devices (removed
+  - Admins add accounts with *Users → Add user* and delete them with *⋯ → Delete…*. The dialog lists what goes with it: the person's devices (removed
     at once, so their running agents stop), folders, personal storage, alert channels, enrollment codes and
     browser sessions. Shared storage stays. The stored data of their folders stays too, unless you tick
     *Also delete the stored data* and type the username. You cannot delete yourself or the last admin.
 - **Adding devices:**
-  - **Phones and computers:** *Devices → Add device* shows a QR code and a short code. Scan it or type it in
-    the app.
-  - **Servers and CLI agents:** the agent prints a short code and a link. Open the link, check the code and
-    approve.
-  - **Scripted installs:** make a reusable code (valid up to 30 days) and give it to many agents.
+  - **Phones and computers:** *Devices → Add device → Make code* shows a QR code and a short code. Scan it or type it
+    in the app. The same dialog lists the codes still open.
+  - **Servers and CLI agents:** the agent prints a short code and a link. Open the link (or enter the code in *Add
+    device*), check the code and approve.
+  - **Scripted installs:** under *Advanced* in *Add device*, make a reusable code (valid up to 30 days) and give it to
+    many agents.
 - **Device security:**
   - Each device has its own key pair, and the private key never leaves the device (it is hardware-backed
     where the OS supports it).
@@ -44,16 +45,34 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
   - Connections are tested before saving, and every hour after that: storage that stops answering gets you an
     alert (admins, for shared storage), and another one when it works again.
   - Passwords and keys are stored encrypted and never shown again.
-- **Storage use and quotas:** *Folders* and *Storage* show how much your folders take on their storage, per folder
-  (with the part that is old versions and trash, or, for backups, how much data the snapshots hold after
-  deduplication) and per storage. Admins set a quota per user on *Users*, and on shared storage how much each
+- **Storage use and quotas:** *Storage* shows how much your folders take in all and per storage, and each folder
+  card on *Folders* shows its own size (with the part that is old versions and trash, or, for backups, how much data
+  the snapshots hold after deduplication). Admins set a quota per user on *Users*, and on shared storage how much each
   user may keep there. Near the quota (90%) you get an alert; over it, new uploads are refused, so devices report
   a failed sync and you get an alert. Deleting, restoring and downloading always work. See
   [Quotas and storage health](#quotas-and-storage-health).
 - **Folders in the web UI:** *Folders* lists what is synced or backed up, where it is stored, and how each
   device's last sync went. The list updates live as devices report.
-  - Add and edit folders (Backup, Mirror or two-way), then attach devices with their local folder. Mirror
-    folders also get a direction for each device. Devices can be paused.
+  - Add and edit folders (Backup, Mirror or two-way, or a phone's photos, contacts or calendars), then attach
+    devices with their local folder. Mirror folders also get a direction for each device. Devices can be paused.
+    Forms open in a dialog. Name, storage, mode and encryption are on top; the rarely changed settings below are
+    under *Advanced* (the folder's wait after changes, full reads, retention, housekeeping and excludes; a device's
+    preset and ignore list). Retention is *Default*, *Keep more*, *Keep less* or *Custom*.
+  - **Folders are ordinary files on the storage.** A new folder is kept on its storage as the folder itself, so
+    Nextcloud, an SMB share or a bucket shows it as it is; ASync keeps its history beside it in `.async/`. A Backup
+    folder's snapshots keep earlier versions there, a file another app adds to the stored folder is in the next
+    snapshot, and a directory that already holds the files is taken over without uploading them again. If you stop
+    using ASync, the files are still there. Encryption is chosen when the folder is made, for any mode: *None* (the
+    default), *Encrypted with the server's key* (names and contents unreadable on the storage; the server can still
+    show and restore them; you get a recovery key) or *End-to-end* (only your devices can read them). Photo, contact and
+    calendar backups are kept the same way. Details: `docs/design/open-layout.md`.
+  - **Convert…** (in a folder's ⋯ menu) turns a Backup folder of an earlier version (a repository only ASync can read)
+    into an ordinary folder on the storage, keeping every snapshot, or changes a folder's encryption in place. The
+    server does it in the background and the card shows how far it is; the folder's devices pause it meanwhile. A
+    conversion to or from end-to-end encryption runs on one of the folder's devices: `async-cli convert --folder N`.
+    Going from *None* to encrypted keeps the history's keys, which anyone with the storage could read until then.
+  - Each card's and row's less common actions are in its **⋯** menu (*Recovery key…*, *Convert…*, *Delete folder…*,
+    *Remove from folder…*).
   - **Wait after changes** (two-way and mirror folders): how long a device waits after you change files before it
     syncs them: *Immediately* (a few seconds, the default), 1, 5, 15 or 30 minutes. Every change restarts the wait, so a burst
     of saves becomes one sync, but files that keep changing still sync at the latest after a cap (10 minutes, or four times
@@ -85,28 +104,29 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     out of that folder; **Remove** just takes it out.
   - **One folder, one place per device:** a device syncs one local folder per ASync folder. A phone's internal storage and
     its SD card are two places, so sync them as two folders (the *Android: SD card …* presets find the card's path).
-  - Folders can also be created from the apps, which then show *added from <device>*: see
-    [Adding folders from the apps](#adding-folders-from-the-apps).
+  - Folders can also be created from the apps: see [Adding folders from the apps](#adding-folders-from-the-apps).
   - **Photos & videos** folders back up a phone's photo library, all of it or chosen albums: see
     [Backing up photos and videos](#backing-up-photos-and-videos).
   - **Contacts** and **Calendars** folders back up a phone's contacts (as vCards) and calendars (as iCalendar events), all
     of them or chosen accounts and calendars: see [Backing up contacts and calendars](#backing-up-contacts-and-calendars).
   - If someone else changed a folder while you were editing it, you are asked to reload instead of
     overwriting their change.
-  - End-to-end encrypted folders show the command that sets them up on a device.
-  - *Delete* stops syncing a folder everywhere. Its stored data stays on the storage unless you tick *Also
+  - End-to-end encrypted folders show *Not set up yet* until one of their devices sets them up (the app asks for a
+    passphrase, or `async-cli init-encryption`).
+  - *⋯ → Delete folder…* stops syncing a folder everywhere. Its stored data stays on the storage unless you tick *Also
     delete the stored data* and type the folder's name: then the server empties the folder's directory (and
     nothing outside it) in the background, and the page shows how many files and bytes it removed. That is
     refused while a device is syncing the folder; try again a moment later. When a standard-encryption backup's
     data is kept, its recovery key is then the only way to open it.
-  - Backup folders show when their space was last freed and when they were last verified. A failed
-    verification is shown in red with what was found.
+  - Backup folders show one state: *✓ Verified* with when, or what failed (*Verify failed* in red, *Freeing space
+    failed*) or is missing (*No recovery key*). Point at it for the details: when space was last freed and verified,
+    by whom, and what was found.
 - **Recovery keys for standard-encryption backups:** a new Backup folder with standard encryption shows its
   recovery key once. Keep it somewhere safe, away from the server. With it and the storage, the backups can
   be restored with no server at all (`async-cli restore --repo …`, below), and a new server can take them over
   with their history: add a Backup folder on the same storage and directory, tick "take them over" and enter
-  the key. *Recovery key* on a folder makes a new key after you re-enter your password; the previous one then
-  stops working. Folders made before recovery keys existed show a notice until they get one.
+  the key (under *Advanced*). *⋯ → Recovery key…* on a folder makes a new key after you re-enter your password; the
+  previous one then stops working. Folders without a key show *No recovery key* until they get one.
 - **Restoring from the browser:** for Backup folders with standard encryption, *Snapshots* lists every
   backup. Walk through its folders and download single files or whole folders as a ZIP. End-to-end encrypted
   backups can only be read on your devices: restore them with `async-cli restore`.
@@ -128,7 +148,7 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
   storage stops answering, or when a quota is nearly or completely full. It
   tells you by [ntfy](https://ntfy.sh), a webhook or e-mail (see [Alerts](#alerts)): once per problem, again
   when it is fixed, and as a daily reminder while it lasts. The *Folders* page marks such devices *Overdue* or
-  *Failing*, and the *Alerts* page lists the open problems. Nothing is needed on the devices, and no push
+  *Failing*, the sidebar's *Alerts* link shows how many problems are open, and the *Alerts* page lists them. Nothing is needed on the devices, and no push
   service.
 - **Web UI:** a sidebar layout with light, dark and system themes, usable on phones too.
   [More screenshots](docs/screenshots/): [snapshot browser](docs/screenshots/light-03-snapshots.png),
@@ -139,7 +159,7 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
   [storage health](docs/screenshots/dark-13-storage-health.png), [quotas](docs/screenshots/light-14-users-quotas.png),
   [quota and storage alerts](docs/screenshots/phone-15-alerts-quota-storage.png).
 - **Sync engine** (used by the CLI agent today, and by the apps to come):
-  - **Backups:** deduplicated, compressed, always encrypted snapshots, with retention rules. Old snapshots
+  - **Backups:** deduplicated, compressed snapshots (encrypted unless the folder has no encryption), with retention rules. Old snapshots
     are dropped after each backup. A backup that finds nothing changed since the last snapshot makes no new one (the run
     says "No changes since snapshot …" and counts as a successful backup), so the newest snapshot is the last time something
     changed, and an unchanged folder neither fills the snapshot list nor wears the device's storage.
@@ -171,7 +191,6 @@ picker in which the device itself lists its folders, live:
   Links are shown with where they point but not opened; folders the device cannot read have a 🔒. A very full folder
   shows its first 2000 entries and "… and N more".
 - **New folder here…** creates a folder on the device; **Use this folder** puts its path into the form.
-- **Browse…** on the Devices page opens the same view just to look through an online device's files.
 - **When it cannot work:** the device must be online, with its app or agent running (it answers within 10 seconds).
   A phone that Android put to sleep is woken first when it has [wake-ups](#background-sync-on-android) (UnifiedPush):
   the picker says "Waking…" and that can take up to 30 seconds. A phone needs
@@ -195,14 +214,16 @@ starting point.
 
 You don't need a computer to start syncing a new folder from your phone. The Android and desktop apps have:
 
-- **New folder…** above the folder cards: a name; *Two-way*, *Mirror* (and which side is the original) or *Backup*;
-  end-to-end encryption for backups; which of your storage to put it on; the directory there (filled in from the name);
-  how often it runs; how long it waits after local changes (two-way and mirror, see *Wait after changes* above); and where it
-  lives on the device, chosen with the folder picker (on a phone with
+- **Add folder… → New folder**, the web UI's form in the same order and words: the type (*Backup*, *Two-way sync*,
+  *Mirror* and which side is the original, and on a phone *Photos & videos*, *Contacts*, *Calendars*); a name; which of
+  your storage to put it on; the directory there (filled in from the name); how often it runs (*Sync every*); the
+  encryption (*None*, *Encrypted with the server's key* or *End-to-end*); and where it lives on the device, chosen with
+  the folder picker (on a phone with
   [All files access](#folders-anywhere-on-the-phone) anywhere on the phone, otherwise with Android's picker). A new
-  end-to-end backup asks for its passphrase right away and shows its recovery key once; a standard backup shows its
-  recovery key once.
-- **Add to a folder…**: pick one of your folders this device is not part of yet (it shows its mode, storage and
+  end-to-end folder asks for its passphrase right away and shows its recovery key once; a standard backup shows its
+  recovery key once. *Advanced* holds how long it waits after local changes (two-way and mirror, see *Wait after
+  changes* above), a preset, what to ignore and where photos go.
+- **Add folder… → Existing folder**: pick one of your folders this device is not part of yet (it shows its mode, storage and
   devices), then where it lives here. An end-to-end folder then asks for its passphrase to unlock it.
 
 The folder follows the same rules as in the web UI (no folder inside another on the same storage, only storage you may
@@ -210,18 +231,18 @@ use) and appears there at once, marked *added from <device>*. Both forms also of
 [presets and what to ignore on this device](#presets-and-what-each-device-ignores). Retention, the folder's excludes for every
 device, the other settings, and deleting it are done in the web UI as usual.
 
-**Stopping a folder on one device** works from either side. In the app, each folder card has *Stop syncing here…*: after
+**Stopping a folder on one device** works from either side. In the app, each folder card's ⋯ menu has *Stop syncing here…*: after
 you confirm, this device leaves the folder. Nothing is deleted: the files stay on the device and on the server, and the
-folder carries on for your other devices. In the web UI, *Folders* → the folder's device list → *Remove* does the same. If
+folder carries on for your other devices. In the web UI, *Folders* → the device's *⋯ → Remove from folder…* does the same. If
 the folder was already deleted or detached on the server, the app just drops it without an error. *Stop syncing here…* works
-even with *Adds folders* off. To sync the folder on that device again, use *Add to a folder…*.
+even when the device may not add folders. To sync the folder on that device again, use *Add folder… → Existing folder*.
 
 <p>
-  <img src="docs/screenshots/light-17-devices-adds-folders.png" alt="The Devices page with the Adds folders switch" width="64%">
+  <img src="docs/screenshots/light-17-devices-adds-folders.png" alt="The device's Details dialog with the May add folders switch" width="64%">
   <img src="docs/screenshots/phone-17-devices-adds-folders.png" alt="The Devices page on a phone-sized screen, dark theme" width="28%">
 </p>
 
-**Which devices may do it** is up to you: the *Devices* page has *Adds folders* per device. It is on for phones and
+**Which devices may do it** is up to you: *Devices → ⋯ → Details…* has *May add folders from its app* per device. It is on for phones and
 computers you added with a one-time code or approved in the browser, and off for devices added with a reusable code
 (scripted agents) and for devices added before this version. When it is off, the app says *Allowed in the web UI under
 Devices*. A device can only ever add *itself* to your folders, never another device, and it never sees your storage's
@@ -231,7 +252,7 @@ settings or passwords, other people's folders, or your account.
 
 Reinstalling the app (or wiping its settings, or setting up a computer again) gives it a new key, so enrolling it makes a
 **new device**, while the old one still holds the folders, their paths and ignore lists, and the backup history. On the
-*Devices* page, **Reclaim…** on the new device asks which earlier device it is (same system: Windows, Android…; in use
+*Devices* page, **⋯ → Reclaim…** on the new device asks which earlier device it is (same system: Windows, Android…; in use
 or removed; the same name is picked first). After *Reclaim* the new entry disappears and the app *is* the earlier device
 again, within seconds: same folders and settings, backups carry on in the same history, alerts and wake-ups as before.
 Folders the new device had joined in the meantime come along. If the earlier device was still installed somewhere, that
@@ -255,7 +276,7 @@ device's system; for a device whose system ASync does not know (the CLI agent, w
   cards or USB drives you pick which one. These need [All files access](#folders-anywhere-on-the-phone).
 
 **Choosing what to ignore** works the same way on every device. *Choose what to ignore…* (in the web UI's device form, and in
-the apps' *New folder* / *Add to a folder*) and *Ignored here…* (on each folder card in the apps) show the folder as a tree.
+the apps' *Add folder*) and *Ignored here…* (on each folder card in the apps) show the folder as a tree.
 Everything ticked syncs. Untick a file or folder to leave it out on that device, together with everything inside it. You can
 also type patterns: `*.tmp` matches that name anywhere, `/Videos/raw` matches from the folder's top, and `**` spans folders.
 Entries that another pattern already leaves out are shown unticked, with the pattern responsible.
@@ -287,8 +308,12 @@ patterns. The *Folders* page shows *Ignores N* next to a device that has pattern
 A **Photos** folder backs up a phone's photo library instead of a directory: every photo and video, or only the albums
 you choose.
 
-1. *Folders → Add folder → Photos & videos* (or *New folder… → Photos & videos* in the phone's app). It is a backup
-   folder like the others: snapshots, how many to keep, standard or end-to-end encryption, a recovery key.
+1. *Folders → Add folder → Photos & videos* (or *Add folder… → Photos & videos* in the phone's app). It is a backup
+   folder like the others: snapshots, how many to keep, any of the three encryption choices, a recovery key. On the
+   storage the photos are ordinary files, by default in `2026/05/IMG_1234.jpg`; *Advanced → Where photos go* changes
+   that (`{yyyy}`, `{MM}`, `{dd}`, `{album}`, `{name}`, …) for photos stored from then on. A name that is taken gets
+   ` (2)`; a photo already there (same size and time, or same content) is not uploaded again. Each photo's details
+   (albums, favourites, its extra files) are in `.async/media/`.
 2. Add your phone to it. Instead of a folder on the device you choose **what it backs up**: *All photos and videos*, or
    *Chosen albums*. The album list comes from the phone itself (it is asked live, and woken if it is asleep and has
    UnifiedPush); when the phone is offline you see the list it reported last. You can also leave out videos or
@@ -346,8 +371,8 @@ with it off, the web UI shows the last album list the phone reported and you can
 
 **Contacts** and **Calendars** folders back up a phone's address book and calendars, chosen the same way as photo albums.
 
-1. *Folders → Add folder → Contacts* or *Calendars* (or *New folder…* in the phone's app). They are backup folders like the
-   others: snapshots, how many to keep, standard or end-to-end encryption, a recovery key.
+1. *Folders → Add folder → Contacts* or *Calendars* (or *Add folder…* in the phone's app). They are backup folders like the
+   others: snapshots, how many to keep, any of the three encryption choices, a recovery key.
 2. Add your phone and choose **what it backs up**: *All contacts* or *Chosen accounts* (your Google account, the phone itself, the
    SIM, an app's account), *All calendars* or *Chosen calendars*, and for calendars *Events since* (the last two years unless you
    choose otherwise; repeating events are kept while they still repeat, future events always). The lists come live from the phone,
@@ -382,6 +407,22 @@ Listing accounts and calendars from the web is the same phone setting as browsin
   repetitions, the occurrences you moved or deleted, alerts and all-day days come back. Events are backed up up to five years ahead.
 - On a new iPhone the accounts and calendars have new identities: a restore goes into the one of the same name (iCloud, say), or
   you choose where.
+
+## Moving from Nextcloud
+
+ASync can take over a folder you already keep in Nextcloud (or on any WebDAV, SMB, SFTP or S3 storage) without
+uploading it again:
+
+1. Add the storage under *Storage*: Nextcloud's WebDAV address (`https://cloud.example.com/remote.php/dav/files/<user>/`)
+   with an app password, or the data directory if the server can reach it.
+2. *Folders → Add folder* on that storage with the folder's existing directory and encryption *None*. The files there
+   stay as they are; ASync adds only `.async/`.
+3. Add your devices with their copy of the folder. On the first run each device compares its files with the storage's:
+   a file with the same size, and the same time or the same content, is recorded as synced. The server reads the
+   storage side to compare (no download); only files that differ are uploaded.
+
+Nextcloud keeps showing the files and syncing its own clients. Files it adds are kept by a Backup folder and synced
+by a two-way one. To encrypt the folder later, use *Convert…*; Nextcloud then shows encrypted names.
 
 ## Known limits
 
@@ -455,7 +496,8 @@ docker compose up -d --build
 ```
 
 Open http://localhost:5100 and create the admin account. Settings are environment variables on the
-`async-server` service, documented inline in [docker-compose.yml](docker-compose.yml):
+`async-server` service, documented inline in [docker-compose.yml](docker-compose.yml);
+[appsettings.Local.example.json](src/ASync.Api/appsettings.Local.example.json) lists every one with its default:
 
 | Variable | Purpose |
 |---|---|
@@ -463,20 +505,21 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 | `TrustForwardedHeaders` | `true` behind a reverse proxy, so client IPs and `https` are seen correctly. |
 | `Jwt__SigningKey` | Key that signs sign-in tokens (32+ random characters). Unset = generated and stored in the database, with a warning. |
 | `Oidc__Authority`, `Oidc__ClientId`, `Oidc__ClientSecret` | Turn on single sign-on. Redirect URI: `{PublicUrl}/api/auth/oidc/callback`. |
+| `Jwt__AccessTokenMinutes`, `Jwt__DeviceAccessTokenMinutes`, `Jwt__RefreshTokenDays` | How long a sign-in token lasts for people (default 15 minutes) and devices (15), and how long the web UI stays signed in without use (30 days). |
 | `Oidc__DisplayName` | Text on the sign-in button. |
-| `Oidc__AutoCreateUsers` | `true` (default): a new SSO user gets an account on first sign-in. |
+| `Oidc__AutoCreateUsers` | `true` (default): a new SSO user gets an account on first sign-in. `Oidc__RequireHttpsMetadata=false` allows an identity provider on plain http (testing only). |
 | `Storage__LocalRoots` | Where admins may create back-ends on the server's own disk (default `/data`, the `async_data` volume). Comma-separated. |
 | `Maintenance__PollSeconds` | How often the server looks for Backup folders due for pruning or verifying (default 900). |
 | `Maintenance__Enabled` | `false` stops the server from pruning and verifying on its own. |
 | `Uploads__PartSizeMB` | Files over 32 MB are uploaded in parts of this size (default 16, 5–64); an interrupted upload continues with the parts that are missing. |
 | `Uploads__MaxParallelParts` | Parts the server holds in memory at once, across all devices (default 4; the rest wait). |
 | `Uploads__AbandonAfterHours` | An unfinished upload without a new part for this long is thrown away (default 24). |
-| `Uploads__MaxSinglePutMB` | The largest file accepted in one piece (default 256), from devices that do not upload in parts. |
+| `Uploads__MaxSinglePutMB` | The largest upload accepted in one piece (default 256); devices send files over 32 MB in parts. |
 | `Alerts__MinimumGraceMinutes`, `Alerts__GraceFactor` | A device is overdue after the longer of these minutes (default 240) and its folder's interval times the factor (default 3) without a successful run. People can change both for themselves. |
 | `Alerts__FailureThreshold`, `Alerts__ReminderHours` | Failed runs in a row before a device counts as failing (default 3); how often open problems are repeated (default 24, 0 = never). Also per person. |
-| `Alerts__PollSeconds`, `Alerts__Enabled` | How often the server looks for problems (default 300); `false` turns alerts off. `Alerts__RetryMinutes` (15): wait after a message no channel took. |
+| `Alerts__PollSeconds`, `Alerts__Enabled` | How often the server looks for problems (default 300); `false` turns alerts off. `Alerts__RetryMinutes` (15): wait after a message no channel took; `Alerts__KeepResolvedDays` (30): how long fixed problems stay listed. |
 | `Smtp__Host`, `Smtp__Port`, `Smtp__Username`, `Smtp__Password`, `Smtp__From`, `Smtp__Security` | The mail account for e-mail alerts. Without `Smtp__Host` and `Smtp__From`, e-mail is not offered. Port 465 uses TLS on connect, others STARTTLS; `Smtp__Security=None` for a local relay. |
-| `Usage__ScanIntervalHours`, `Quotas__WarnPercent`, `Health__IntervalMinutes`, `Health__RetryMinutes`, `Health__FailuresBeforeAlert` | Usage counting, the quota warning and storage health checks (defaults 6, 90, 60, 5, 2): see [Quotas and storage health](#quotas-and-storage-health). |
+| `Usage__ScanIntervalHours`, `Quotas__WarnPercent`, `Health__IntervalMinutes`, `Health__RetryMinutes`, `Health__FailuresBeforeAlert` | Usage counting, the quota warning and storage health checks (defaults 6, 90, 60, 5, 2): see [Quotas and storage health](#quotas-and-storage-health). `Usage__FirstScanSeconds` (120): the first count after start; `Health__TimeoutSeconds` (60): how long one test may take. |
 | `Push__Mode` | How the server wakes phones: `UnifiedPush` (the default) posts a tiny "wake" (no data) to the address a phone registered from its UnifiedPush distributor, when another device changes a folder it downloads and it is not connected, and while it is overdue; phones without a distributor are never contacted. `Direct`: the same, and the server also sends **Apple push** to iPhones itself, with the `Push__Apns__*` key below (for an iOS app you build and sign with your own Apple developer account; Apple accepts pushes only from the key of whoever signs the app). `None`: no wake-ups. `Relay` (our hosted relay for the published apps) does not exist yet and acts as `UnifiedPush`; Google push (FCM) is not built. Alerts and every device's own schedule work without push. |
 | `Push__Apns__KeyFile` (or `Push__Apns__Key`), `Push__Apns__KeyId`, `Push__Apns__TeamId`, `Push__Apns__BundleId` | `Push__Mode=Direct` only: the APNs authentication key (the `.p8` file from *Certificates, Identifiers & Profiles → Keys* with *Apple Push Notifications service* enabled, or its text), its Key ID, your Team ID, and the app's bundle id (default `ua.pp.chds.async`). Pushes go over HTTP/2 to `api.push.apple.com`, or to Apple's sandbox for development builds (the app says which). A change, test or browse wake is a silent push (Apple delivers few of them); an overdue device gets a visible "a folder is overdue" notice whose text is in the app. A token Apple no longer knows (the app was removed) is dropped. Without these settings the server logs a warning and sends UnifiedPush only. |
 | `Push__ChangedSeconds`, `Push__OverdueHours`, `Push__TimeoutSeconds` | At most one "changed" wake per phone in this many seconds (default 60), one "overdue" wake in this many hours (6); how long one wake may take (10 s). |
@@ -516,8 +559,9 @@ The server checks every few minutes whether each device keeps up with each of it
 
 Each problem is announced once and again when it is fixed ("back to normal"); while problems stay open they are
 repeated once a day. One message covers all your folders. After a server restart, new *Overdue* alerts wait a
-grace period, because devices could not sync while the server was down. Change the rules for yourself on the
-*Alerts* page; the defaults are the `Alerts__*` settings above.
+grace period, because devices could not sync while the server was down. Change the rules for yourself under
+*Alerts → Advanced: when to alert*; the defaults are the `Alerts__*` settings above. Problems fixed in the last 7 days
+are listed below the channels, collapsed.
 
 Add channels on the *Alerts* page, each with a *Send test* button:
 
@@ -561,8 +605,8 @@ ntfy gets the same title and text, with high priority for new problems.
 ## Quotas and storage health
 
 **Usage** is counted by the server in the background: every 6 hours it lists each folder on its storage (that
-can take a while on large folders, so pages never wait for it). *Count again* on the *Folders* or *Storage* page
-asks for a count of your folders now. Between counts, every upload the server accepts is added at once, so a
+can take a while on large folders, so pages never wait for it). *Count again* on the *Storage* page
+asks for a count of your folders now (for admins: everyone's). Between counts, every upload the server accepts is added at once, so a
 quota holds between counts. Deleted files count only from the next count: until then usage is shown on the high
 side, never the low. For a two-way or Mirror folder the size includes its old versions and trash (shown
 separately); emptying the trash frees that space too. For backups with standard encryption the page also shows
@@ -570,13 +614,13 @@ how much data the snapshots hold after deduplication; end-to-end encrypted backu
 storage, because the server cannot read them.
 
 **Quotas** are set by admins: *Users → Quota* (in GB) limits everything a person stores, and on shared storage
-*Storage → Quota* limits how much each user may keep there. When an upload would go over a quota, the server
+*Storage → ⋯ → Quota…* limits how much each user may keep there. When an upload would go over a quota, the server
 refuses it: the device's sync fails with "Storage quota exceeded: … used", and you get an alert (at 90% you get a
 warning first). Nothing else stops: deleting files, freeing space in backups (a prune), restoring and downloading
 keep working. To get back under: delete files (and empty the trash of two-way and Mirror folders), let old
 snapshots expire and be pruned, or ask for a larger quota; then *Count again*.
 
-**Health checks:** the server runs each storage's connection test every hour (the same test as the *Test* button),
+**Health checks:** the server runs each storage's connection test every hour (the same test as *⋯ → Test now*),
 and again after 5 minutes when it failed. After two failures in a row the owner gets a *Storage failing* alert
 (admins, for shared storage), and a *back to normal* message when it works again.
 
@@ -605,22 +649,24 @@ same one as `async-cli service install`), so it carries on with the window close
   LaunchAgent on macOS, a logon task on Windows; a stopped one is started by itself). Then enter the server's address
   and either the code from *Devices → Add device* (pasting the `async://pair…` link of its QR code fills in both), or
   choose *Approve in the browser*: the app shows a code and opens the server's approval page.
-- **Folders:** create one with *New folder…*, add the computer to one of yours with *Add to a folder…* (see
+- **Folders:** create one, or add the computer to one of yours, with *Add folder…* (see
   [Adding folders from the apps](#adding-folders-from-the-apps)), or attach folders to the device in the web UI: they
-  appear in the app at once, with their mode, whether
-  they are end-to-end encrypted, the local folder, what they are doing (with files and bytes while syncing), the last
-  result, the next run, and whether the server considers the device overdue or failing for them. *Sync now*, *Pause*,
-  *Open folder* and *Change folder…* (a folder picker) per folder; *Sync all now* and *Pause all* for everything.
+  appear in the app at once, in the web UI's words: the type and encryption (*Two-way sync · 🔒 End-to-end*), one
+  status pill, the local folder, what they are doing (with files and bytes while syncing), the last run, its result
+  and the next run, and whether the server considers the device overdue or failing for them. Each card keeps its main
+  buttons (*Sync now* or *Back up now*, *Open folder*, or what it needs first: *Unlock…*, *Choose folder…*); the rest is
+  in its **⋯** menu: *Pause*/*Resume*, *Change folder…*, *Ignored here…*, *Restore…*, *Conditions…* and *Stop syncing
+  here…*. *Sync all now* and *Pause all* for everything.
 - **End-to-end folders** set up on another device show *Unlock…*: enter the passphrase or the recovery key. It goes to
   the agent only, which keeps the unlocked key so backups run unattended; it is never shown or logged.
 - **Tray:** the icon shows up to date, syncing or a problem (the tooltip says which); its menu has *Sync now*, *Pause
   all*, *Open ASync*, *Open the web UI* and *Quit ASync*. Closing the window keeps the app in the tray; *Quit* ends the
   app, not the agent. On Linux the tray needs a panel that shows StatusNotifier icons (KDE, most panels; GNOME with the
   AppIndicator extension); without one, closing the window ends the app.
-- **Activity log** (☰ at the top): what the agent is doing, newest first and following live, like the server-side log
+- **Activity log** (the log icon at the top): what the agent is doing, newest first and following live, like the server-side log
   pages of its sibling apps: each run's steps with how long they took (*Scanning the local folder…*, *Listing the
   storage (3,000 files) took 41 s*), results, folders skipped and why, and problems, with the error's details on
-  demand. Filter by level (*Everything*, *Info +*, *Warnings +*, *Errors*), by folder, or by text; *Pause* stops
+  demand. Filter by level (one drop-down: *Debug*, *Info*, *Warning*, *Error*, each with the levels above it), by folder, or by text; *Pause* stops
   following; *Older lines* pages back. The agent keeps its last 5,000 lines in memory since it started; the full history
   is in its log file or the system's log (see [As a background service](#as-a-background-service-linux-windows-macos)).
   The Android and iOS apps have the same page (their agent runs in the app, so it holds the lines since the app started).
@@ -633,18 +679,18 @@ same one as `async-cli service install`), so it carries on with the window close
 
 - **Notifications** when a folder starts failing, when it works again, and when a sync kept both versions of a file
   (a conflict). They can be turned off in *Settings*.
-- **Settings:** start at login (into the tray), light/dark/system theme, the web UI, the app's and the agent's
-  versions, and *Sign out of this device* (it stops syncing and forgets the identity here; your files stay; remove the
-  device in the web UI too).
+- **Settings:** start at login (into the tray), notifications, updates, light/dark/system theme, the app's and the
+  agent's versions, and *Sign out of this device* (it asks first, then stops syncing and forgets the identity here;
+  your files stay; remove the device in the web UI too). The web UI opens from the top bar and the tray.
 
-- **Updates:** the app looks for a new version after it starts and once a day (*Settings → Updates*: turn it off, or
+- **Updates:** the app looks for a new version after it starts and once a day (*Settings → This app*: turn it off, or
   *Check now*). A new version shows at the top of the window and in the tray menu; nothing is installed until you press
   *Install and restart*. The app then downloads it, waits for a running sync to finish (or not, if you say so), stops
   the agent, installs the update and starts again, and the agent restarts on the new version too.
 
 <p>
   <img src="docs/screenshots/desktop-update-available-light.png" alt="A new version is available: Install and restart, or Later" width="46%">
-  <img src="docs/screenshots/desktop-update-settings-dark.png" alt="Settings: the Updates card, dark" width="40%">
+  <img src="docs/screenshots/desktop-update-settings-dark.png" alt="Settings: updates under This app, dark" width="40%">
 </p>
 
 It uses the same config directory as `async-cli` (`~/.config/async`, `ASYNC_CONFIG_DIR` or `--config`), so an agent set
@@ -714,7 +760,7 @@ no web UI buttons there.
   phone shows a short code to enter in the web UI there (*Devices → Approve*). The phone's key is made in
   the Android Keystore (in its secure hardware where it has some) and never leaves it; what the app stores about the
   device is encrypted with another Keystore key.
-- **Folders:** create one on the phone with *New folder…*, or add the phone to one of yours with *Add to a folder…* (see
+- **Folders:** create one on the phone, or add the phone to one of yours, with *Add folder…* (see
   [Adding folders from the apps](#adding-folders-from-the-apps)). Or attach a folder to the phone in the web UI on your
   computer (any local path will do: the phone asks), then *Choose folder…* on the phone picks where it lives: anywhere on the phone with *All files access* (see
   [Folders anywhere on the phone](#folders-anywhere-on-the-phone)), or with Android's own folder picker (internal
@@ -796,8 +842,8 @@ would not allow it):
   GitHub releases; no Google services needed), then in ASync *Settings → Background sync → Wake-ups*, choose it and *Use
   for wake-ups*. The distributor gives the phone an address that the server posts a tiny "wake" to (it carries no file
   names or data) when another device changed a two-way or download folder while the phone was not connected, and while
-  the phone is overdue. The Devices page in the web UI shows *UnifiedPush* and the distributor's server (the address
-  itself is secret: it can wake the phone) with *Send wake-up* to try it. Without a distributor everything still syncs
+  the phone is overdue. *Devices → ⋯ → Details…* in the web UI shows *UnifiedPush* and the distributor's server (the
+  address itself is secret: it can wake the phone), and *⋯ → Send wake-up* tries it. Without a distributor everything still syncs
   on its schedule.
   - **With your own ntfy server:** run ntfy (e.g. `docker run -p 8090:80 binwiederhier/ntfy serve`, behind https for
     phones outside your network), and in the ntfy app *Settings → Default server* set its address *before* choosing it
@@ -878,12 +924,12 @@ To build it: `dotnet workload install android`, an Android SDK (`ANDROID_HOME`) 
 - **Folders:** the app's own folder, *On My iPhone › ASync* in the Files app (put files there from any app), or any folder you
   pick with *Choose folder…* (the system's picker: On My iPhone, iCloud Drive, other apps' storage); ASync keeps the
   permission to it across restarts. If a picked folder is deleted, moved off the device or ASync is reinstalled, the folder
-  says *Choose the folder again* and nothing is synced or deleted. *New folder…* and *Add to a folder…* work as on Android,
+  says *Choose the folder again* and nothing is synced or deleted. *Add folder…* works as on Android,
   and so do Two-way, Mirror and Backup folders, *Sync now*, pause, end-to-end setup and unlocking. From the web UI on a
   computer, *Browse…* lists the app's own folder (picked folders are chosen on the iPhone).
-- **Photos and videos** (*New folder… → Photos & videos*): see [Backing up photos and videos](#backing-up-photos-and-videos), with
+- **Photos and videos** (*Add folder… → Photos & videos*): see [Backing up photos and videos](#backing-up-photos-and-videos), with
   Live Photos, edits, RAW and iCloud originals.
-- **Contacts and calendars** (*New folder… → Contacts / Calendars*): see [Backing up contacts and calendars](#backing-up-contacts-and-calendars),
+- **Contacts and calendars** (*Add folder… → Contacts / Calendars*): see [Backing up contacts and calendars](#backing-up-contacts-and-calendars),
   with what iOS keeps from apps (notes, writing guests).
 - **In the Files app:** your folders and backups as the location **ASync — <your server>**, files fetched when opened (iOS 16
   and later, a signed build): see [ASync in the iOS Files app](#async-in-the-ios-files-app).
@@ -1084,10 +1130,11 @@ Identities made by earlier versions keep working and are moved to the new form t
 | `service install\|uninstall\|status [--system]` | Runs the agent in the background as a service of this OS (see above). |
 | `set-path`, `pause`, `resume` | Changes this device's settings for a folder. |
 | `browsing [--on\|--off]` | Shows, allows or forbids [choosing this device's folders from the web](#choosing-a-devices-folder-from-the-web) (on by default). `run --no-browse` or `ASYNC_ALLOW_BROWSE=0` keeps it off for that agent. |
-| `init-encryption --folder N` | Sets up an end-to-end encrypted Backup folder (on one device) and prints its recovery key. |
+| `init-encryption --folder N` | Sets up an end-to-end encrypted folder (on one device) and prints its recovery key. |
+| `convert --folder N` | Runs a conversion started with *Convert…* in the web UI that involves end-to-end encryption (the server cannot: it has no key). Asks for a passphrase when the folder becomes end-to-end, and prints its new recovery key. Run it again to continue an interrupted one. |
 | `unlock --folder N` | Unlocks an end-to-end encrypted folder on another device, with the passphrase or the recovery key. |
-| `snapshots`, `restore` | Lists a Backup folder's snapshots, and restores one (or `--path` a part of it) into `--target`. `--snapshot` takes the short id that `snapshots` and the web UI show (the id's last 8 digits), the start of the id, or `latest`. |
-| `snapshots --repo <dir>`, `restore --repo <dir>` | The same **without a server**, straight from the storage: `--repo` is the folder's directory (a local disk, a mounted share or a copy). For S3, WebDAV, SFTP or SMB add `--storage settings.json` (the connection settings, see below) and give the directory on that storage as `--repo`. Opens with the recovery key, an end-to-end passphrase, or an exported folder key, from `--key-file`, `ASYNC_RECOVERY_KEY` or typed in. Needs no enrolment. |
+| `snapshots`, `restore` | Lists a Backup folder's snapshots, and restores one (or `--path` a part of it) into `--target`. `--snapshot` takes the short id that `snapshots` and the web UI show (the id's last 8 digits), the start of the id, or `latest` (the default: the newest of this device or of the whole folder). |
+| `snapshots --repo <dir>`, `restore --repo <dir>` | The same **without a server**, straight from the storage: `--repo` is the folder's directory (a local disk, a mounted share or a copy; an unencrypted folder needs no key). For S3, WebDAV, SFTP or SMB add `--storage settings.json` (the connection settings, see below) and give the directory on that storage as `--repo`. Opens with the recovery key, an end-to-end passphrase, or an exported folder key, from `--key-file`, `ASYNC_RECOVERY_KEY` or typed in. Needs no enrolment. |
 | `prune [--folder N]` | Frees the space of dropped snapshots in a Backup folder (or in all of this device's) now, and says what was removed and how much was freed. |
 | `check [--folder N] [--read-data <percent>]` | Verifies a Backup folder (or all of this device's): nothing missing, and with `--read-data` that this share of the stored data reads back correctly (100 = everything). Lists the problems and exits with code 1 when it finds any. |
 | `forget` | Removes this device's identity from the machine. |
@@ -1132,6 +1179,9 @@ throw-away stack, and `SCREENSHOTS=docs/screenshots scripts/smoke-desktop.sh` re
 for the .deb/.rpm); `scripts/smoke-packages.sh` installs and removes the .deb and .rpm in Debian and Fedora containers,
 and `scripts/smoke-update.sh` runs an AppImage under Xvfb and updates it from one local build to the next, agent
 service included.
+`scripts/check-android.sh` compiles the Android app's code on Linux without the Android workload, and
+`scripts/smoke-android.sh` runs the app on an emulator (`.github/workflows/android.yml` runs it on GitHub for version tags
+or when a branch `android-ci/<name>` is pushed).
 The iOS app builds only on a Mac: `scripts/check-ios.sh` compiles its code on Linux against the iOS reference assemblies,
 and `.github/workflows/ios.yml` builds it, runs `scripts/smoke-ios.sh` on a simulator and makes the .ipa on GitHub's macOS
 runners, when the iOS app changes on `main`, for version tags, or when a branch `ios-ci/<name>` is pushed to ask for a run.

@@ -80,13 +80,13 @@ public class LeaveFolderTests
         f.Start(Statuses.Connected(Statuses.Folder()));
         var window = new Window { Width = 360, Height = 760, Content = new ShellView { DataContext = f.Shell } };
         window.Show();
-        await Pump(() => f.Shell.Status is not null && Shows(window, "AskLeave"));
+        await Pump(() => f.Shell.Dashboard.Folders.Count == 1 && Shows(window, "More"));
         Assert.False(Shows(window, "LeaveConfirm"));
 
-        Named<Button>(window, "AskLeave").Command!.Execute(null);
+        Fakes.More(f.Shell.Dashboard.Folders[0], "Stop syncing here…");
         await Pump(() => Shows(window, "LeaveConfirm"));
-        Assert.False(Shows(window, "AskLeave"));
-        Assert.True(Named<Border>(window, "LeaveConfirm").Bounds.Width <= 360);
+        Assert.IsType<PanelDialog>(f.Shell.CurrentDialog);
+        Assert.True(Named<StackPanel>(window, "LeaveConfirm").Bounds.Width <= 360);
         Named<Button>(window, "ConfirmLeave").Command!.Execute(null);
         await Pump(() => f.Agent.Calls.Contains("leave-folder 1"));
     }

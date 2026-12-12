@@ -14,39 +14,24 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/devices")]
 [Authorize(Roles = Roles.Users)]
-public class DevicesController : ControllerBase
+public class DevicesController(
+    IDeviceRepository devices, DeviceProvisioningService provisioning, PublicUrl publicUrl, PushService push, DeviceBrowseService browse) : ControllerBase
 {
-    private readonly IDeviceRepository _devices;
-    private readonly DeviceProvisioningService _provisioning;
-    private readonly PublicUrl _publicUrl;
-    private readonly PushService _push;
-    private readonly DeviceBrowseService _browse;
-
-    public DevicesController(IDeviceRepository devices, DeviceProvisioningService provisioning, PublicUrl publicUrl, PushService push,
-        DeviceBrowseService browse)
-    {
-        _browse = browse;
-        _push = push;
-        _devices = devices;
-        _provisioning = provisioning;
-        _publicUrl = publicUrl;
-    }
-
     [HttpGet]
     public async Task<ActionResult<List<DeviceDto>>> GetAll() =>
-        (await _devices.GetForUserAsync(User.UserId())).Select(Dto).ToList();
+        (await devices.GetForUserAsync(User.UserId())).Select(Dto).ToList();
 
-    private DeviceDto Dto(ASync.Core.Models.Device d) => DeviceProvisioningService.ToDto(d, _push) with { Browse = _browse.Availability(d) };
+    private DeviceDto Dto(ASync.Core.Models.Device d) => DeviceProvisioningService.ToDto(d, push) with { Browse = browse.Availability(d) };
 
     /// <summary>
-    /// Folder presets (task 27) for a device's system: its own, or all of them for <c>Unknown</c> and <c>Cli</c> (the system is not
+    /// Folder presets for a device's system: its own, or all of them for <c>Unknown</c> and <c>Cli</c> (the system is not
     /// known) and without <paramref name="platform"/>. The web UI resolves the root on the device through its browse places.
     /// </summary>
     [HttpGet("presets")]
     public ActionResult<IReadOnlyList<FolderPresetDto>> Presets([FromQuery] DevicePlatform? platform) =>
         Ok(platform is { } p ? FolderPresets.For(p) : FolderPresets.All);
 
-    // ── Browsing a device's folders (the folder form's picker) ────────────────
+    // ── Browsing a device's folders (the folder form's picker) ───────────────
 
     /// <summary>
     /// Lists a directory of the owner's online device (its home without <paramref name="path"/>): the device answers over
@@ -56,7 +41,7 @@ public class DevicesController : ControllerBase
     [HttpGet("{id:guid}/browse")]
     [EnableRateLimiting(RateLimits.Browse)]
     public async Task<ActionResult<BrowseListing>> Browse(Guid id, [FromQuery] string? path, [FromQuery] bool files = true) =>
-        Answer(await _browse.BrowseAsync(User.UserId(), id, new BrowseRequest(path, files), HttpContext.RequestAborted));
+        Answer(await browse.BrowseAsync(User.UserId(), id, new BrowseRequest(path, files), HttpContext.RequestAborted));
 
     /// <summary>Creates a folder on the device (in <c>path</c>) and lists it.</summary>
     [HttpPost("{id:guid}/browse/mkdir")]
@@ -64,45 +49,44 @@ public class DevicesController : ControllerBase
     public async Task<ActionResult<BrowseListing>> BrowseMkdir(Guid id, [FromBody] BrowseMkdirRequest req)
     {
         // Ownership first: someone else's device is not found, whatever the request says.
-        if (await _devices.GetAsync(id) is not { } device || device.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         if (string.IsNullOrWhiteSpace(req.Path)) return BadRequest(new { message = "Open a folder first." });
         if (string.IsNullOrWhiteSpace(req.Name)) return BadRequest(new { message = "Type a name for the new folder." });
-        return Answer(await _browse.BrowseAsync(User.UserId(), id, new BrowseRequest(req.Path, NewFolder: req.Name), HttpContext.RequestAborted));
+        return Answer(await browse.BrowseAsync(User.UserId(), id, new BrowseRequest(req.Path, NewFolder: req.Name), HttpContext.RequestAborted));
     }
 
     /// <summary>
-    /// The device's photo albums with counts (task 19, the Photos folder's media selection): asked live when the device is online (an
+    /// The device's photo albums with counts (the Photos folder's media selection): asked live when the device is online (an
     /// asleep phone is woken), otherwise the last list it reported, with <c>live: false</c> and why. Someone else's device: 404.
     /// </summary>
     [HttpGet("{id:guid}/albums")]
     [EnableRateLimiting(RateLimits.Browse)]
-    public async Task<ActionResult<DeviceAlbumsDto>> Albums(Guid id, [FromServices] DeviceMediaService media) =>
-        await media.AlbumsAsync(User.UserId(), id, HttpContext.RequestAborted) is { } albums ? albums : NotFound(new { message = "Device not found." });
+    public async Task<ActionResult<DeviceAlbumsDto>> Albums(Guid id, [FromServices] DeviceListService lists) =>
+        await lists.AlbumsAsync(User.UserId(), id, HttpContext.RequestAborted) is { } albums ? albums : ServiceResult.NotFound("device");
 
     /// <summary>
-    /// The device's contact accounts or calendars with counts (task 20, a Contacts or Calendars folder's selection): live like the
+    /// The device's contact accounts or calendars with counts (a Contacts or Calendars folder's selection): live like the
     /// albums, else the last list it reported. Someone else's device: 404.
     /// </summary>
     [HttpGet("{id:guid}/collections")]
     [EnableRateLimiting(RateLimits.Browse)]
-    public async Task<ActionResult<DeviceCollectionsDto>> Collections(Guid id, [FromQuery] FolderKind kind, [FromServices] DeviceCollectionsService collections)
+    public async Task<ActionResult<DeviceCollectionsDto>> Collections(Guid id, [FromQuery] FolderKind kind, [FromServices] DeviceListService lists)
     {
         // Ownership first: someone else's device is not found, whatever the request says.
-        if (await _devices.GetAsync(id) is not { } device || device.UserId != User.UserId()) return NotFound(new { message = "Device not found." });
+        if (User.Owned(await devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         if (kind is not (FolderKind.Contacts or FolderKind.Calendars)) return BadRequest(new { message = "kind is Contacts or Calendars." });
-        return await collections.CollectionsAsync(User.UserId(), id, kind, HttpContext.RequestAborted) is { } list ? list : NotFound(new { message = "Device not found." });
+        return await lists.CollectionsAsync(User.UserId(), id, kind, HttpContext.RequestAborted) is { } list ? list : ServiceResult.NotFound("device");
     }
 
     private ActionResult<BrowseListing> Answer(BrowseOutcome outcome) =>
         outcome.Listing is { } listing ? listing : StatusCode(outcome.Status, new { message = outcome.Message });
 
-    /// <summary>Renames the device, or switches whether it may add folders itself (task 18); both optional.</summary>
+    /// <summary>Renames the device, or switches whether it may add folders itself; both optional.</summary>
     [HttpPatch("{id:guid}")]
     public async Task<ActionResult<DeviceDto>> Update(Guid id, [FromBody] UpdateDeviceRequest req, [FromServices] ISyncNotifier notifier)
     {
         // Someone else's device is not found, whatever the request says.
-        var device = await _devices.GetAsync(id);
-        if (device is null || device.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         if (req.Name is not null)
         {
             var name = req.Name.Trim();
@@ -111,7 +95,7 @@ public class DevicesController : ControllerBase
         }
         var permissionChanged = req.MayAddFolders is bool may && may != device.MayAddFolders;
         if (req.MayAddFolders is bool allowed) device.MayAddFolders = allowed;
-        await _devices.UpdateAsync(device);
+        await devices.UpdateAsync(device);
         if (permissionChanged)
         {
             // The device's app shows what it may do and asks again; the owner's other pages reload the list.
@@ -125,11 +109,10 @@ public class DevicesController : ControllerBase
     [HttpPost("{id:guid}/push/test")]
     public async Task<ActionResult<DeviceDto>> TestPush(Guid id)
     {
-        var device = await _devices.GetAsync(id);
-        if (device is null || device.UserId != User.UserId()) return NotFound();
-        var outcome = await _push.WakeAsync(id, PushWake.Test, force: true, HttpContext.RequestAborted);
+        if (User.Owned(await devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
+        var outcome = await push.WakeAsync(id, PushWake.Test, force: true, HttpContext.RequestAborted);
         if (!outcome.Sent || !outcome.Ok) return BadRequest(new { message = outcome.Message });
-        return Dto((await _devices.GetAsync(id))!);
+        return Dto((await devices.GetAsync(id))!);
     }
 
     /// <summary>
@@ -139,10 +122,9 @@ public class DevicesController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Revoke(Guid id, [FromServices] DeviceConnections connections, [FromServices] ISyncNotifier notifier)
     {
-        var device = await _devices.GetAsync(id);
-        if (device is null || device.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         device.RevokedAt ??= DateTime.UtcNow;
-        await _devices.UpdateAsync(device);
+        await devices.UpdateAsync(device);
         // Its live-updates connection outlives the token check. Tell the agent first: an aborted connection is not
         // always noticed at once (then only after the client's 30-second server timeout).
         await notifier.ToDevicesAsync([id], SyncEvents.DeviceRevoked);
@@ -159,9 +141,9 @@ public class DevicesController : ControllerBase
     public async Task<ActionResult<DeviceDto>> Reclaim(Guid id, [FromBody] ReclaimDeviceRequest req, [FromServices] DeviceConnections connections,
         [FromServices] ISyncNotifier notifier)
     {
-        if (await _devices.GetAsync(id) is not { } mine || mine.UserId != User.UserId()) return NotFound();
-        var result = await _provisioning.ReclaimAsync(User.UserId(), id, req.DeviceId);
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        if (User.Owned(await devices.GetAsync(id)) is not { } mine) return ServiceResult.NotFound("device");
+        var result = await provisioning.ReclaimAsync(User.UserId(), id, req.DeviceId);
+        if (!result.Success) return result.ToActionResult();
         var (reclaimed, reinstall) = result.Value;
         await notifier.ToDevicesAsync([reinstall.Id, reclaimed.Id], SyncEvents.DeviceRevoked);
         connections.Abort(reinstall.Id);
@@ -171,41 +153,40 @@ public class DevicesController : ControllerBase
         return Dto(reclaimed);
     }
 
-    // ── Enrollment codes ──────────────────────────────────────────────────────
+    // ── Enrollment codes ─────────────────────────────────────────────────────
 
     [HttpGet("enrollments")]
     public async Task<ActionResult<List<EnrollmentDto>>> GetEnrollments() =>
-        (await _devices.GetActiveEnrollmentsAsync(User.UserId(), DateTime.UtcNow))
+        (await devices.GetActiveEnrollmentsAsync(User.UserId(), DateTime.UtcNow))
             .Select(t => new EnrollmentDto(t.Id, t.Label, t.Reusable, t.UsedCount, t.CreatedAt, t.ExpiresAt))
             .ToList();
 
     [HttpPost("enrollments")]
     public async Task<ActionResult<EnrollmentCreatedDto>> CreateEnrollment([FromBody] CreateEnrollmentRequest req) =>
-        await _provisioning.CreateEnrollmentAsync(User.UserId(), req, _publicUrl.For(Request));
+        await provisioning.CreateEnrollmentAsync(User.UserId(), req, publicUrl.For(Request));
 
     [HttpDelete("enrollments/{id:int}")]
     public async Task<IActionResult> RevokeEnrollment(int id)
     {
-        var token = await _devices.GetEnrollmentAsync(id);
-        if (token is null || token.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await devices.GetEnrollmentAsync(id)) is not { } token) return ServiceResult.NotFound("enrollment code");
         token.RevokedAt ??= DateTime.UtcNow;
-        await _devices.UpdateEnrollmentAsync(token);
+        await devices.UpdateEnrollmentAsync(token);
         return NoContent();
     }
 
-    // ── Approving a headless device (device-code flow) ────────────────────────
+    // ── Approving a headless device (device-code flow) ───────────────────────
 
     [HttpGet("approvals/{userCode}")]
     public async Task<ActionResult<PendingDeviceDto>> GetPending(string userCode) =>
-        await _provisioning.GetPendingAsync(userCode) is { } pending
+        await provisioning.GetPendingAsync(userCode) is { } pending
             ? pending
             : NotFound(new { message = "No device is waiting with this code. It may have expired; start again on the device." });
 
     [HttpPost("approvals")]
     public async Task<IActionResult> Decide([FromBody] ApproveDeviceCodeRequest req)
     {
-        var result = await _provisioning.DecideDeviceCodeAsync(User.UserId(), req);
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        var result = await provisioning.DecideDeviceCodeAsync(User.UserId(), req);
+        if (!result.Success) return result.ToActionResult();
         return result.Value is { } device ? Ok(device) : NoContent();
     }
 }

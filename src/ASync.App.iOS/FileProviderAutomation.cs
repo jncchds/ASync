@@ -7,7 +7,7 @@ using Foundation;
 namespace ASync.App.iOS;
 
 /// <summary>
-/// Tests only: the File Provider commands of <see cref="Automation"/> (task 25, <c>scripts/smoke-ios-files.sh</c>). The app reaches
+/// Tests only: the File Provider commands of <see cref="Automation"/> (<c>scripts/smoke-ios-files.sh</c>). The app reaches
 /// its own domain as any app reaches a provider: through the user-visible URL of an item (<c>getUserVisibleURLForItemIdentifier</c>)
 /// and coordinated reads and writes, which make the system call the extension (enumerate, fetch, create). <c>fp-state</c> (the
 /// group decision, where the store is, the move, the domains, the signals, the extension's footprint and log tail), <c>fp-url
@@ -67,7 +67,7 @@ internal static class FileProviderAutomation
         catch (Exception e) { root = $"error: {e.Message}"; }
         return JsonSerializer.Serialize(new
         {
-            d.Shared, d.Note, d.Why, group = d.GroupContainer, store = FileProviderDomains.StoreDirectory, migration = FileProviderDomains.Migration,
+            d.Shared, d.Note, d.Why, group = d.GroupContainer, store = FileProviderDomains.StoreDirectory,
             enabled = FileProviderDomains.Enabled, registered = FileProviderDomains.Registered, domains = await FileProviderDomains.DomainsAsync(),
             signals = FileProviderDomains.Signals, problem = FileProviderDomains.LastProblem, root,
             account = shared is null ? null : SharedAccount.Read(shared) is { } a ? $"{a.Username} revoked={a.Revoked is not null} folders={a.Folders.Count}" : null,

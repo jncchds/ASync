@@ -38,9 +38,8 @@ dotnet ef migrations add <MigrationName> --project src/ASync.Infrastructure --st
 ```bash
 docker compose up -d --build                  # full stack: server on http://localhost:5100 + PostgreSQL
 docker compose up postgres -d                 # database only
-dotnet run scripts/smoke-devices.cs -- http://localhost:5100 admin admin-password   # end-to-end device checks
-dotnet run scripts/smoke-storage.cs -- http://localhost:5100 admin admin-password   # storage checks (needs the test containers for S3)
-dotnet run scripts/smoke-snapshots.cs -- http://localhost:5100 admin admin-password # folders, a device backup, snapshot browsing/downloads
+scripts/e2e-sync.sh                           # end to end: throw-away stack on :5190 + real async-cli agents (NO_DOCKER_AGENT=1 saves RAM)
+scripts/smoke-agent-service.sh                # the agent as a systemd user service against a throw-away stack (Linux)
 XVFB=/path/to/Xvfb scripts/smoke-desktop.sh   # the real desktop app on Xvfb + agent service + throw-away stack (SCREENSHOTS=docs/screenshots)
 ```
 
@@ -57,7 +56,9 @@ scripts/package.sh linux-x64                 # one target's packages into artifa
 scripts/smoke-packages.sh                    # .deb/.rpm installed and removed in Debian/Fedora containers
 XVFB=/path/to/Xvfb scripts/smoke-update.sh   # AppImage A → B self-update with the agent service, under Xvfb
 scripts/check-ios.sh                         # the iOS head's C# compiled on Linux (iOS reference assemblies; no app built)
+scripts/check-android.sh                     # the Android head's C# compiled on Linux (Android reference assemblies; no app built)
 git push origin HEAD:ios-ci/<task>           # asks ios.yml for a macOS run (simulator smoke test, .ipa); delete the branch after
+git push origin HEAD:android-ci/<task>       # asks android.yml for an emulator run (scripts/smoke-android.sh); delete the branch after
 dotnet run scripts/render-icons.cs           # packaging/icons from the logo (only when it changes)
 ```
 
@@ -71,11 +72,17 @@ dotnet run scripts/render-icons.cs           # packaging/icons from the logo (on
 | `src/ASync.Core` | Domain models, repository interfaces, pure logic (`Security/Codes`, `Security/DeviceKeys`) |
 | `src/ASync.Infrastructure` | EF Core `AppDbContext` (PostgreSQL), repositories, migrations, Data Protection key store |
 | `src/ASync.Api` | Controllers, `Auth/` (JWT, OIDC, secrets command), `Services/DeviceProvisioningService`, hosted services |
+| `src/ASync.Client.Core` | Device side: identity and key stores, API client, `RemoteStorageBackend` (the gateway), `FolderSyncer`, backup jobs, conversions |
+| `src/ASync.Agent.Control` | The agent's local control channel (JSON lines over a Unix socket / named pipe), shared with the app |
+| `src/ASync.Agent` | The agent as a process: `AgentRuntime`, `AgentHost`, `ServiceInstaller`; `InAppAgent` for the phones |
+| `src/ASync.Cli` | `async-cli`: enroll, sync, run, restore, convert, service … |
 | `src/ASync.App` | Avalonia shared UI (views, view models, theme); platform services behind interfaces (`Services/`) |
-| `src/ASync.App.iOS.FileProvider` | iOS File Provider extension (task 25): the folders in the Files app, over `DocumentCatalog` |
 | `src/ASync.App.Desktop` | `async-desktop`: window, tray, single instance, start at login; also runs as the agent service |
+| `src/ASync.App.Android`, `src/ASync.App.iOS` | Phone heads, the agent in process (not in `ASync.slnx`: need their workloads; `scripts/check-*.sh` compile them on Linux) |
+| `src/ASync.App.iOS.FileProvider` | iOS File Provider extension: the folders in the Files app, over `DocumentCatalog` |
 | `src/async-ui` | React 19 + TypeScript + Vite SPA, served from the API's `wwwroot` |
 | `src/ASync.Tests` | xUnit with hand-written fakes (`Fakes.cs`) |
+| `src/ASync.App.Tests` | xunit v3: the app's view models with a fake agent, views in Avalonia.Headless |
 
 Key patterns:
 - **People vs devices:** people's endpoints use `[Authorize(Roles = Roles.Users)]`; device endpoints use
@@ -84,13 +91,16 @@ Key patterns:
   refresh token. See AGENTS.md "Device provisioning".
 - **Codes and secrets are stored hashed.** Use `Codes.HashCode` for codes people type and
   `Codes.HashSecret` for machine secrets.
-- **Controllers** follow abook's style: constructor-injected `_fields`, errors returned as
-  `{ message }`, DTOs from `ASync.Contracts`.
+- **Controllers** use primary constructors, return service outcomes with `ServiceResult.ToActionResult()`, look up
+  owned rows with `User.Owned`, answer errors as `{ message }` and take DTOs from `ASync.Contracts`.
 - **Engine format is permanent:** FastCDC parameters/gear table, blob ids, object layout and `EngineJson`
   shapes are what existing repositories contain. Change them only with a new `RepositoryConfig.Version` and a
   reader for the old one.
 - **New storage back-ends** implement `IStorageBackend` and add a subclass of `BackendConformanceTests`.
-- **Program.cs** registers everything by hand, grouped under `// ── Section ──` comments.
+- **Program.cs** is short: it calls one `Add*` extension per group (`ServiceRegistration.cs`: database, core, usage and
+  health, purges, push and alerts, realtime, API; `Auth/AuthRegistration.cs`; `RateLimits.AddRateLimits`). Register a new
+  service in its group there. Settings classes live in `Options/`, one per config section, and every key is listed in
+  `appsettings.Local.example.json` and README's settings table.
 
 ## Mandatory workflow rules
 

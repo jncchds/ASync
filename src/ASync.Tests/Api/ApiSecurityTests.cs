@@ -228,7 +228,7 @@ public class ApiSecurityTests(ApiWorld world) : IClassFixture<ApiWorld>
         Skip.If(ApiWorld.Connection is null, "Set ASYNC_TEST_POSTGRES.");
         // A folder on alice's personal back-end.
         using (var folder = await world.SendAsync(HttpMethod.Post, "api/folders", world.BobToken,
-                   new SaveFolderRequest("Mine", SyncMode.TwoWay, FolderEncryption.Transport, FolderKind.Files, world.AliceBackend, "bob")))
+                   new SaveFolderRequest("Mine", SyncMode.TwoWay, FolderEncryption.None, FolderKind.Files, world.AliceBackend, "bob")))
             Assert.True(folder.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound, $"{folder.StatusCode}");
         // Testing with alice's stored secrets.
         using (var test = await world.SendAsync(HttpMethod.Post, "api/storage-backends/test", world.BobToken,

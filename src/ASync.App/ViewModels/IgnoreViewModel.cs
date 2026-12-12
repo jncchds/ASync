@@ -9,13 +9,13 @@ namespace ASync.App.ViewModels;
 public sealed record LocalEntry(string Name, bool IsDirectory, bool IsLink = false);
 
 /// <summary>
-/// What this device ignores in a folder (task 27): a tree of the folder's files and folders, each ticked while it syncs (untick to
+/// What this device ignores in a folder: a tree of the folder's files and folders, each ticked while it syncs (untick to
 /// ignore it, with everything inside), and the patterns themselves (a preset's, typed ones like <c>*.tmp</c>). Entries a pattern
 /// other than their own ignores (a wildcard, the folder's excludes for every device, an ignored folder above) are shown unticked and
 /// cannot be ticked here. Directories are read when opened. <see cref="Save"/> hands the patterns to the caller (the agent's
 /// <c>set-excludes</c>, or the New folder form).
 /// </summary>
-public sealed partial class IgnoreViewModel : ObservableObject
+public sealed partial class IgnoreViewModel : ObservableObject, IOverlay
 {
     /// <summary>Entries listed per directory; the rest is counted.</summary>
     public const int MaxEntries = 1000;
@@ -31,8 +31,9 @@ public sealed partial class IgnoreViewModel : ObservableObject
     /// <param name="deviceExcludes">What this device ignores now.</param>
     /// <param name="apply">Keeps the new patterns; false when that failed (the dialog stays).</param>
     /// <param name="read">Lists a directory (tests); by default the file system.</param>
+    /// <param name="unlisted">Why the folder's files cannot be listed here (<see cref="IStorageAccess.UnlistedNote"/>), or null.</param>
     public IgnoreViewModel(string title, string root, IEnumerable<string> folderExcludes, IEnumerable<string> deviceExcludes,
-        Func<string[], Task<bool>> apply, Action close, Func<string, IReadOnlyList<LocalEntry>>? read = null)
+        Func<string[], Task<bool>> apply, Action close, Func<string, IReadOnlyList<LocalEntry>>? read = null, string? unlisted = null)
     {
         Title = title;
         Root = root;
@@ -42,9 +43,7 @@ public sealed partial class IgnoreViewModel : ObservableObject
         _read = read ?? ReadDirectory;
         foreach (var p in ExcludeRules.Clean(deviceExcludes)) Patterns.Add(new IgnorePattern(this, p));
         Rebuild();
-        if (root.StartsWith("content://", StringComparison.Ordinal))
-            TreeNote = "This folder was chosen with Android's picker, so its files cannot be listed here. Type patterns below, " +
-                       "or give the folder its real path (All files access) to tick what to ignore.";
+        if (unlisted is not null) TreeNote = unlisted;
         else
         {
             var top = new IgnoreNode(this, "", "", root, isDirectory: true);
@@ -207,24 +206,24 @@ public sealed partial class IgnoreViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private async Task Save()
     {
-        IsBusy = true;
         Error = null;
         try
         {
-            if (await _apply(Excludes)) _close();
+            if (await BusyFlag.Run(b => IsBusy = b, () => _apply(Excludes))) _close();
             else Error ??= "Could not save.";
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException)
         {
             Error = e.Message;
         }
-        finally { IsBusy = false; }
     }
 
     private bool NotBusy() => !IsBusy;
 
     [RelayCommand]
     public void Cancel() => _close();
+
+    bool IOverlay.IsDialog => true;
 }
 
 /// <summary>One of this device's patterns, removable.</summary>
@@ -268,7 +267,10 @@ public sealed partial class IgnoreNode : ObservableObject
     internal bool Loaded { get; set; }
     internal string? LoadError { get; set; }
 
-    public string Icon => IsPlaceholder ? "" : IsLink ? "↪" : IsDirectory ? "📁" : "📄";
+    /// <summary>Which icon the row shows (none for a placeholder).</summary>
+    public bool ShowsLinkIcon => !IsPlaceholder && IsLink;
+    public bool ShowsFolderIcon => !IsPlaceholder && !IsLink && IsDirectory;
+    public bool ShowsFileIcon => !IsPlaceholder && !IsLink && !IsDirectory;
 
     public ObservableCollection<IgnoreNode> Children { get; } = [];
 

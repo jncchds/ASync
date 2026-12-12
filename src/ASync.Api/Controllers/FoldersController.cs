@@ -16,47 +16,36 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/folders")]
 [Authorize(Roles = Roles.Users)]
-public class FoldersController : ControllerBase
+public class FoldersController(IFolderRepository folders, FolderService service, FolderMembershipService memberships,
+    BackupRepositoryService repositories, IUserRepository users, IPasswordHasher<AppUser> hasher) : ControllerBase
 {
-    private readonly IFolderRepository _folders;
-    private readonly FolderService _service;
-    private readonly IUserRepository _users;
-    private readonly IPasswordHasher<AppUser> _hasher;
-
-    public FoldersController(IFolderRepository folders, FolderService service, IUserRepository users, IPasswordHasher<AppUser> hasher)
-    {
-        _folders = folders;
-        _service = service;
-        _users = users;
-        _hasher = hasher;
-    }
 
     /// <summary>The person's folders, each with its storage usage as last counted (see <see cref="UsageService"/>).</summary>
     [HttpGet]
     public async Task<ActionResult<List<FolderDto>>> GetAll([FromServices] IUsageRepository usage, [FromServices] Hubs.DeviceConnections? live = null)
     {
         var counted = (await usage.GetForUserAsync(User.UserId())).ToDictionary(u => u.FolderId);
-        return (await _folders.GetForUserAsync(User.UserId()))
-            .Select(f => WithLive(FolderService.ToDto(f), live) with { Usage = counted.TryGetValue(f.Id, out var u) ? UsageService.ToDto(u) : null })
+        return (await folders.GetForUserAsync(User.UserId()))
+            .Select(f => WithLive(FolderMapper.ToDto(f), live) with { Usage = counted.TryGetValue(f.Id, out var u) ? UsageService.ToDto(u) : null })
             .ToList();
     }
 
-    /// <summary>The devices' live state the server only keeps in memory: local changes waiting for the quiet period (task 26).</summary>
+    /// <summary>The devices' live state the server only keeps in memory: local changes waiting for the quiet period.</summary>
     private static FolderDto WithLive(FolderDto dto, Hubs.DeviceConnections? live) => live is null ? dto :
         dto with { Devices = [.. dto.Devices.Select(d => d with { ChangesWaitingUntil = live.ChangesWaiting(d.DeviceId, dto.Id) })] };
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<FolderDto>> Get(int id, [FromServices] Hubs.DeviceConnections? live = null) =>
-        await _folders.GetAsync(id) is { } f && f.UserId == User.UserId() ? WithLive(FolderService.ToDto(f), live) : NotFound();
+        User.Owned(await folders.GetAsync(id)) is { } f ? WithLive(FolderMapper.ToDto(f), live) : ServiceResult.NotFound("folder");
 
     [HttpPost]
     public async Task<ActionResult<FolderDto>> Create([FromBody] SaveFolderRequest req, CancellationToken ct)
     {
-        var result = await _service.CreateAsync(User.UserId(), req, ct);
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        var result = await service.CreateAsync(User.UserId(), req, ct);
+        if (!result.Success) return result.ToActionResult();
         var (folder, recoveryKey) = result.Value!;
         if (recoveryKey is not null) Response.Headers.CacheControl = "no-store";
-        return FolderService.ToDto(folder) with { RecoveryKey = recoveryKey };
+        return FolderMapper.ToDto(folder) with { RecoveryKey = recoveryKey };
     }
 
     /// <summary>
@@ -68,14 +57,13 @@ public class FoldersController : ControllerBase
     [EnableRateLimiting(RateLimits.Auth)]
     public async Task<ActionResult<RecoveryKeyDto>> IssueRecoveryKey(int id, [FromBody] IssueRecoveryKeyRequest req, CancellationToken ct)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
-        var user = await _users.GetByIdAsync(folder.UserId);
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        var user = await users.GetByIdAsync(folder.UserId);
         if (user is null) return NotFound();
         if (user.PasswordHash is not null)
         {
             if (string.IsNullOrEmpty(req.Password)
-                || _hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password) == PasswordVerificationResult.Failed)
+                || hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password) == PasswordVerificationResult.Failed)
                 return BadRequest(new { message = "Enter your current password to make a recovery key." });
         }
         else if (!req.Confirm)
@@ -83,42 +71,57 @@ public class FoldersController : ControllerBase
             return BadRequest(new { message = "Confirm that you want a new recovery key (the previous one stops working)." });
         }
 
-        var result = await _service.IssueRecoveryKeyAsync(folder, ct);
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        var result = await repositories.IssueRecoveryKeyAsync(folder, ct);
+        if (!result.Success) return result.ToActionResult();
         Response.Headers.CacheControl = "no-store";
         return result.Value!;
+    }
+
+    /// <summary>
+    /// Converts a folder: a backup repository to the open layout, or an open-layout folder to another encryption. The server runs
+    /// it in the background, or (end-to-end folders) a device does. A folder that gets the server's key answers with its new
+    /// recovery key, shown once.
+    /// </summary>
+    [HttpPost("{id:int}/convert")]
+    public async Task<ActionResult<ConvertFolderResultDto>> Convert(int id, [FromBody] ConvertFolderRequest req,
+        [FromServices] ConversionService conversions, [FromServices] ConversionSignal signal, CancellationToken ct)
+    {
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        var result = await conversions.StartAsync(folder, req, ct);
+        if (!result.Success) return result.ToActionResult();
+        signal.Notify();
+        if (result.Value!.RecoveryKey is not null) Response.Headers.CacheControl = "no-store";
+        return result.Value;
     }
 
     [HttpPut("{id:int}")]
     public async Task<ActionResult<FolderDto>> Update(int id, [FromBody] SaveFolderRequest req)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
-        var result = await _service.UpdateAsync(folder, req);
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        var result = await service.UpdateAsync(folder, req);
         return Outcome(result);
     }
 
     /// <summary>
     /// Stops syncing the folder everywhere (204). The data on storage and on devices stays, unless <paramref name="purge"/>
     /// is set with <paramref name="confirm"/> = the folder's name: then the folder's root on its storage is emptied by a
-    /// background job (202 with the job; follow it on <c>GET /api/purges/{id}</c>). Refused (409) while a device is
+    /// background job (202 with the job; it shows in <c>GET /api/purges</c>). Refused (409) while a device is
     /// syncing it or its repository is locked, and when another folder's data lies in or around that directory.
     /// </summary>
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, [FromQuery] bool purge, [FromQuery] string? confirm,
         [FromServices] PurgeService purges, [FromServices] PurgeSignal signal, CancellationToken ct)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         if (!purge)
         {
-            await _service.DeleteAsync(folder);
+            await service.DeleteAsync(folder);
             return NoContent();
         }
 
         if (confirm?.Trim() != folder.Name)
             return BadRequest(new { message = "Type the folder's name to confirm that its stored data should be deleted." });
-        var owner = await _users.GetByIdAsync(folder.UserId);
+        var owner = await users.GetByIdAsync(folder.UserId);
         var job = purges.NewJob(folder, User.UserId(), owner?.Username);
         if (await purges.OverlapAsync(job) is { } overlap) return Conflict(new { message = overlap });
         try
@@ -132,26 +135,25 @@ public class FoldersController : ControllerBase
             return BadRequest(new { message = $"Could not reach the storage, so nothing was deleted: {e.Message}" });
         }
 
-        await _service.DeleteAsync(folder, job);
+        await service.DeleteAsync(folder, job);
         signal.Notify();
-        return Accepted($"/api/purges/{job.Id}", PurgeService.ToDto(job));
+        await purges.QueuedAsync(job);
+        return Accepted(PurgeService.ToDto(job));
     }
 
     /// <summary>Adds a device to the folder, or changes its settings there.</summary>
     [HttpPut("{id:int}/devices")]
     public async Task<ActionResult<FolderDto>> AttachDevice(int id, [FromBody] AttachDeviceRequest req)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
-        return Outcome(await _service.AttachDeviceAsync(folder, req));
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        return Outcome(await memberships.AttachDeviceAsync(folder, req));
     }
 
     [HttpDelete("{id:int}/devices/{deviceId:guid}")]
     public async Task<ActionResult<FolderDto>> DetachDevice(int id, Guid deviceId)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
-        return Outcome(await _service.DetachDeviceAsync(folder, deviceId));
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        return Outcome(await memberships.DetachDeviceAsync(folder, deviceId));
     }
 
     /// <summary>
@@ -163,8 +165,7 @@ public class FoldersController : ControllerBase
     public async Task<IActionResult> SyncNow(int id, Guid deviceId, [FromServices] DeviceConnections connections,
         [FromServices] ISyncNotifier notifier, [FromServices] Services.Push.PushService push)
     {
-        var folder = await _folders.GetAsync(id);
-        if (folder is null || folder.UserId != User.UserId()) return NotFound();
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         var membership = folder.Devices.FirstOrDefault(d => d.DeviceId == deviceId);
         if (membership?.Device is not { } device) return NotFound(new { message = "That device is not part of this folder." });
         if (device.RevokedAt is not null) return Conflict(new { message = $"\"{device.Name}\" was removed from your account." });
@@ -185,7 +186,5 @@ public class FoldersController : ControllerBase
     }
 
     private ActionResult<FolderDto> Outcome(ServiceResult<Core.Models.Folder> result) =>
-        result.Success ? FolderService.ToDto(result.Value!)
-        : result.Error == FolderService.Conflict ? Conflict(new { message = result.Error })
-        : BadRequest(new { message = result.Error });
+        result.ToActionResult(f => Ok(FolderMapper.ToDto(f)));
 }

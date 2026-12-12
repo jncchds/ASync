@@ -11,6 +11,7 @@
 # Refuses to run when an async-agent.service of the user is already installed (it would replace it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/smoke-common.sh
 
 port="${ASYNC_SMOKE_PORT:-5191}"
 project=async-agent-smoke
@@ -21,11 +22,6 @@ unit=async-agent.service
 unit_file="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit"
 export ASYNC_PORT="$port"
 
-failures=0
-pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }
-check() { local what="$1"; shift; if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi; }
-section() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
 
 if [[ -e "$unit_file" ]]; then
   echo "error: $unit_file already exists (a real agent?). Uninstall it first: async-cli service uninstall" >&2
@@ -54,22 +50,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# api METHOD PATH [JSON]: the body on stdout; fails on an HTTP error.
-api() {
-  local args=(-fsS -X "$1" "$server$2" -H "Content-Type: application/json")
-  [[ -n "${token:-}" ]] && args+=(-H "Authorization: Bearer $token")
-  [[ -n "${3:-}" ]] && args+=(--data "$3")
-  curl "${args[@]}"
-}
-
-# Waits up to $1 seconds for the command to succeed.
-wait_for() {
-  local seconds="$1"; shift
-  for _ in $(seq 1 $((seconds * 2))); do "$@" >/dev/null 2>&1 && return 0; sleep 0.5; done
-  return 1
-}
-
-server_has() { api GET "/api/folders/$folder/files" | jq -e --arg n "$1" '.entries | any(.name == $n)'; }
 main_pid() { systemctl --user show -p MainPID --value "$unit"; }
 
 rm -rf "$work"
@@ -111,20 +91,20 @@ wait_for 30 cli status || true
 out=$(cli status 2>&1)
 [[ "$out" == *"running as a service, pid $first_pid"* ]] && pass "status goes through the service (pid $first_pid)" || fail "status through the service" "$out"
 check "the control socket is private (0600)" bash -c "stat -c %a \"\$(cat '$cfg/agent.endpoint')\" | grep -qx 600"
-wait_for 60 server_has before-install.txt && pass "the service synced the folder by itself on start" || fail "first sync by the service" "$(cli status 2>&1)"
+wait_for 60 server_has "$folder" before-install.txt && pass "the service synced the folder by itself on start" || fail "first sync by the service" "$(cli status 2>&1)"
 
 section "commands through the control channel"
 echo "second file" > "$work/docs/by-request.txt"
 out=$(cli sync 2>&1) && pass "async-cli sync runs in the service" || fail "sync through the service" "$out"
 printf '%s\n' "$out" | sed 's/^/      /'
-check "the requested sync uploaded by-request.txt" server_has by-request.txt
+check "the requested sync uploaded by-request.txt" server_has "$folder" by-request.txt
 out=$(cli run 2>&1) && fail "a second agent (async-cli run) is refused" "$out" || {
   [[ "$out" == *"already running"* ]] && pass "a second agent (async-cli run) is refused" || fail "second agent refused with the right message" "$out"; }
 out=$(cli pause --folder "$folder" 2>&1) && [[ "$out" == *paused* ]] && pass "pause through the service" || fail "pause" "$out"
 out=$(cli status 2>&1); [[ "$out" == *"paused"* ]] && pass "status shows the folder paused" || fail "paused in status" "$out"
 out=$(cli resume --folder "$folder" 2>&1) && [[ "$out" == *resumed* ]] && pass "resume through the service" || fail "resume" "$out"
 echo "third file" > "$work/docs/by-watcher.txt"
-wait_for 60 server_has by-watcher.txt && pass "a new file is synced by the file watcher (no command)" || fail "watcher sync"
+wait_for 60 server_has "$folder" by-watcher.txt && pass "a new file is synced by the file watcher (no command)" || fail "watcher sync"
 out=$(journal); [[ "$out" == *"Control channel:"* && "$out" == *'"docs": 1 up'* ]] && pass "the service logs to the journal" || fail "journal" "$out"
 
 section "systemctl --user restart"
@@ -138,7 +118,7 @@ out=$(cli status 2>&1)
 [[ "$out" == *"pid $second_pid"* ]] && pass "the CLI reaches the restarted service" || fail "status after restart" "$out"
 echo "fourth file" > "$work/docs/after-restart.txt"
 out=$(cli sync 2>&1) || true
-wait_for 30 server_has after-restart.txt && pass "syncs after the restart" || fail "sync after restart" "$out"
+wait_for 30 server_has "$folder" after-restart.txt && pass "syncs after the restart" || fail "sync after restart" "$out"
 cli service status | sed 's/^/      /' || true
 
 section "uninstall"

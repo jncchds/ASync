@@ -40,6 +40,7 @@ wait_state '(.folders | any(.name == "Phone contacts")) and (.folders | any(.nam
   && pass "both are on the phone's dashboard" || fail "pim folders on the phone" "$(state)"
 
 # The explanation first, then the system's question (reading only).
+front_app # the system asks only an app in front
 p=$(ctl "pim-dialog $cf")
 jq -e '.needsPermission and .kind == "Contacts"' <<<"$p" >/dev/null && pass "without permission the Contacts screen explains why ASync asks" || fail "contacts explanation" "$p"
 shot contacts-permission
@@ -131,10 +132,10 @@ jq -e --arg w "$work_cal" '.format == 1 and .source == "android-calendar" and .i
 
 # The web snapshot browser: an account as one .vcf, a calendar as one .ics.
 sid=$(api GET "/api/folders/$cf/snapshots" | jq -r '.[0].id')
-curl -fsS -H "Authorization: Bearer $token" "$server/api/folders/$cf/snapshots/$sid/merged?path=$(enc "$adir")" -o "$work/account.vcf" \
+snapshot_download "$cf" "$sid" "$adir" true "$work/account.vcf" \
   && [[ $(grep -c '^BEGIN:VCARD' "$work/account.vcf") -eq 2 ]] && pass "the web UI downloads the account as one .vcf (2 cards)" || fail "merged vcf" "$(head -c 300 "$work/account.vcf")"
 sid=$(api GET "/api/folders/$kf/snapshots" | jq -r '.[0].id')
-curl -fsS -H "Authorization: Bearer $token" "$server/api/folders/$kf/snapshots/$sid/merged?path=$(enc "$cdir")" -o "$work/calendar.ics" \
+snapshot_download "$kf" "$sid" "$cdir" true "$work/calendar.ics" \
   && [[ $(grep -c '^BEGIN:VCALENDAR' "$work/calendar.ics") -eq 1 && $(grep -c '^BEGIN:VEVENT' "$work/calendar.ics") -eq 3 && $(grep -c '^BEGIN:VTIMEZONE' "$work/calendar.ics") -eq 1 ]] \
   && grep -q '^X-WR-CALNAME:Smoke Work' "$work/calendar.ics" && pass "and the calendar as one .ics (one VCALENDAR, its zone once, 3 VEVENTs)" || fail "merged ics" "$(head -c 400 "$work/calendar.ics")"
 
@@ -209,17 +210,11 @@ sleep 1
 wait_for 60 restored calendars && p=$(pim calendars) && jq -e '.restore.restored == 0 and .restore.skipped == 2' <<<"$p" >/dev/null \
   && pass "a second calendar restore skips them (by UID)" || fail "second calendar restore" "$(pim calendars)"
 
-# An upgrade from before v0.1.6 (FolderRunWorker had a generated Java name): the folders' periodic work is re-enqueued under the
-# stable one. bg-worker-names 0 puts the phone back into that state and plans again, as the first start after the upgrade does.
+# The folders' periodic work is stored under the worker's stable Java name.
 folder_work() { ctl bg | jq -c --arg t "folder-$cf" '[.works[] | select((.tags | split(",") | index($t)) and .state == "ENQUEUED")] | first'; }
 before_work=$(folder_work)
 [[ "$(jq -r .worker <<<"$before_work")" == "ua.pp.chds.async.FolderRunWorker" ]] \
   && pass "a folder's periodic work is stored under the stable worker name ua.pp.chds.async.FolderRunWorker" || fail "worker name" "$before_work"
-ctl "bg-worker-names 0" >/dev/null
-rescheduled() { local w; w=$(folder_work); [[ "$(jq -r .id <<<"$w")" != "$(jq -r .id <<<"$before_work")" && "$(jq -r .worker <<<"$w")" == "ua.pp.chds.async.FolderRunWorker" ]]; }
-wait_for 30 rescheduled && logged "workers renamed" && [[ "$(ctl "bg-worker-names 2")" == "worker names 2" ]] \
-  && pass "after an upgrade from the old worker names the folder's work is cancelled and enqueued afresh (new work id, stable name)" \
-  || fail "worker migration" "$(ctl bg | jq -c '[.works[] | {tags, worker, state, id}]')"
 
 # Tidy up for the restart check.
 api DELETE "/api/folders/$cf" >/dev/null && api DELETE "/api/folders/$kf" >/dev/null && pass "the Contacts and Calendars folders deleted in the web UI" || fail "delete pim folders"

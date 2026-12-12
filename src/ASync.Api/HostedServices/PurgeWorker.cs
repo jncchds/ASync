@@ -3,8 +3,8 @@ using ASync.Core.Interfaces;
 
 namespace ASync.Api.HostedServices;
 
-/// <summary>Wakes <see cref="PurgeWorker"/> as soon as a job is queued (otherwise it looks every 30 seconds).</summary>
-public sealed class PurgeSignal
+/// <summary>Wakes a background worker as soon as it has work (otherwise it looks now and then).</summary>
+public class WorkSignal
 {
     private readonly SemaphoreSlim _signal = new(0, 1);
 
@@ -16,6 +16,9 @@ public sealed class PurgeSignal
 
     public Task WaitAsync(TimeSpan timeout, CancellationToken ct) => _signal.WaitAsync(timeout, ct);
 }
+
+/// <summary>Wakes <see cref="PurgeWorker"/> as soon as a job is queued (otherwise it looks every 30 seconds).</summary>
+public sealed class PurgeSignal : WorkSignal;
 
 /// <summary>
 /// Runs purge jobs (see <see cref="PurgeService"/>) one at a time, oldest first: at start (jobs a restart interrupted

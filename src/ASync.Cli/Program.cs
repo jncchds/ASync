@@ -135,24 +135,14 @@ Define("folders", "List the folders assigned to this device.", async (ctx, _, ct
     return 0;
 });
 
-void PrintFolders(List<DeviceFolderDto> folders, CliContext ctx)
+void PrintFolders(List<DeviceFolderDto> folders, CliContext ctx) => FolderList.Print([.. folders.Select(f =>
 {
-    if (folders.Count == 0)
-    {
-        Console.WriteLine("No folders yet: assign some to this device in the web UI.");
-        return;
-    }
-    Console.WriteLine();
-    foreach (var f in folders)
-    {
-        var mode = f.Mode == SyncMode.Mirror ? $"Mirror {f.Direction}" : f.Mode.ToString();
-        var notes = new List<string>();
-        if (f.Paused) notes.Add("paused");
-        if (f.Encryption == FolderEncryption.EndToEnd)
-            notes.Add(!f.RepositoryReady ? "E2E: not set up" : ctx.Store.LoadRepositoryKeys(f.FolderId) is null ? "E2E: locked here" : "E2E");
-        Console.WriteLine($"  [{f.FolderId}] {f.Name,-24} {mode,-16} every {f.IntervalMinutes} min  {f.LocalPath}{(notes.Count > 0 ? $"  ({string.Join(", ", notes)})" : "")}");
-    }
-}
+    var notes = new List<string>();
+    if (f.Paused) notes.Add("paused");
+    if (f.Encryption == FolderEncryption.EndToEnd)
+        notes.Add(!f.RepositoryReady ? "E2E: not set up" : ctx.Store.LoadRepositoryKeys(f.FolderId) is null ? "E2E: locked here" : "E2E");
+    return new FolderLine(f.FolderId, f.Name, f.Mode, f.Direction, f.IntervalMinutes, f.LocalPath, notes);
+})], Console.Out);
 
 // ── sync / run ────────────────────────────────────────────────────────────────
 Define("sync", "Sync (or back up) folders once, now (through the running agent, if there is one).", async (ctx, p, ct) =>
@@ -265,7 +255,7 @@ foreach (var (name, paused) in new[] { ("pause", true), ("resume", false) })
     }, folderOption);
 
 // ── end-to-end encryption ─────────────────────────────────────────────────────
-Define("init-encryption", "Set up an end-to-end encrypted Backup folder (once, on one device). Prints its recovery key.", async (ctx, p, ct) =>
+Define("init-encryption", "Set up an end-to-end encrypted folder (once, on one device). Prints its recovery key.", async (ctx, p, ct) =>
 {
     var folder = await ctx.FolderAsync(p.GetValue(folderOption), ct);
     var passphrase = Prompt.Secret("passphrase", "ASYNC_PASSPHRASE", p.GetValue(passphraseFileOption), confirm: true);
@@ -275,7 +265,7 @@ Define("init-encryption", "Set up an end-to-end encrypted Backup folder (once, o
     Console.WriteLine();
     Console.WriteLine($"    {recovery}");
     Console.WriteLine();
-    Console.WriteLine("Without the passphrase or this key nobody, not even the server's admin, can restore these backups.");
+    Console.WriteLine("Without the passphrase or this key nobody, not even the server's admin, can read this folder on the storage.");
     return 0;
 }, folderOption, passphraseFileOption);
 
@@ -292,6 +282,31 @@ Define("unlock", "Unlock an end-to-end encrypted folder on this device (passphra
     var secret = Prompt.Secret("passphrase or recovery key", "ASYNC_PASSPHRASE", p.GetValue(passphraseFileOption));
     await RepositoryAccess.UnlockAsync(ctx.Store, folder, new RemoteStorageBackend(ctx.Api, folder.FolderId), secret, ct);
     Console.WriteLine($"\"{folder.Name}\" is unlocked on this device; it will back up unattended.");
+    return 0;
+}, folderOption, passphraseFileOption);
+
+Define("convert", "Run an end-to-end folder's conversion started in the web UI (to the open layout, or another encryption).", async (ctx, p, ct) =>
+{
+    var folder = await ctx.FolderAsync(p.GetValue(folderOption), ct);
+    var passphrase = folder.Conversion is { Encryption: FolderEncryption.EndToEnd } && folder.Encryption != FolderEncryption.EndToEnd
+        ? Prompt.Secret("passphrase", "ASYNC_PASSPHRASE", p.GetValue(passphraseFileOption), confirm: true)
+        : null;
+    var shown = "";
+    var recovery = await DeviceConversion.RunAsync(ctx.Api, ctx.Store, folder, new RemoteStorageBackend(ctx.Api, folder.FolderId), passphrase, progress =>
+    {
+        var line = progress.Total > 0 ? $"{progress.Step}: {progress.Done:N0} of {progress.Total:N0}" : progress.Step;
+        if (line == shown) return;
+        shown = line;
+        Console.Error.Write($"\r{line}".PadRight(Math.Min(Console.IsErrorRedirected ? 0 : Console.WindowWidth - 1, 120)));
+    }, ct);
+    Console.Error.WriteLine();
+    Console.WriteLine($"\"{folder.Name}\" is converted.");
+    if (recovery is not null)
+    {
+        Console.WriteLine("Its recovery key — store it somewhere safe, it is shown only now:");
+        Console.WriteLine();
+        Console.WriteLine($"    {recovery}");
+    }
     return 0;
 }, folderOption, passphraseFileOption);
 
@@ -329,6 +344,8 @@ async Task<(Repository Repo, string? DeviceSource, IAsyncDisposable? Storage)> O
     var storage = Offline.OpenStorage(repoPath!, p.GetValue(storageOption));
     try
     {
+        // An unencrypted open-layout folder opens without a key.
+        if (await Offline.OpenUnencryptedAsync(storage, ct) is { } plain) return (plain, null, storage);
         var secret = Prompt.Secret("recovery key", "ASYNC_RECOVERY_KEY", p.GetValue(keyFileOption));
         return (await Offline.OpenAsync(storage, secret, ct), null, storage);
     }
@@ -353,7 +370,7 @@ Define("snapshots", "List a Backup folder's snapshots (through the server, or of
 
 var snapshotOption = new Option<string>("--snapshot")
 {
-    Description = "Snapshot id (its start, or its last digits as `snapshots` shows them), or `latest` (this device's newest; offline, the newest).",
+    Description = "Snapshot id (its start, or its last digits as `snapshots` shows them), or `latest` (the newest of this device or of the whole folder; offline, the newest).",
     DefaultValueFactory = _ => "latest",
 };
 var targetOption = new Option<string>("--target", "-t") { Description = "Directory to restore into.", Required = true };
@@ -366,7 +383,7 @@ Define("restore", "Restore a snapshot (or part of it) into a directory (through 
     var wanted = p.GetValue(snapshotOption)!;
     Snapshot? snapshot;
     if (wanted == "latest")
-        snapshot = snapshots.LastOrDefault(s => s.Source == deviceSource) ?? snapshots.LastOrDefault();
+        snapshot = Repository.DefaultSnapshot(snapshots, deviceSource);
     else
     {
         var matches = Repository.FindSnapshots(snapshots, wanted);

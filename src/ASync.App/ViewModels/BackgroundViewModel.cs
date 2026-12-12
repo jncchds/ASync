@@ -14,18 +14,13 @@ public sealed partial class BackgroundViewModel : ObservableObject
 {
     private readonly ShellViewModel _shell;
     private readonly IBackgroundServices _services;
-    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
     private bool _loading;
 
     public BackgroundViewModel(ShellViewModel shell, IBackgroundServices services)
     {
         _shell = shell;
         _services = services;
-        services.Changed += () =>
-        {
-            if (_context is null) Refresh();
-            else _context.Post(_ => Refresh(), null);
-        };
+        services.Changed += () => shell.Post(Refresh);
         Refresh();
     }
 

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { browseDevice, errorMessage, type BrowseEntry } from '../api'
 import { cleanPatterns, ExcludeRules, patternFor, samePattern } from '../utils/excludes'
-import { formatBytes } from '../utils/format'
+import { formatBytes, plural } from '../utils/format'
+import { ErrorMessage } from './ui/Feedback'
 
 interface Props {
   deviceId: string
@@ -27,7 +28,7 @@ interface DirState {
 const MAX_PATTERNS = 200
 
 /**
- * What one device ignores in a folder (task 27): the folder's files and folders as the device lists them, each ticked while it
+ * What one device ignores in a folder: the folder's files and folders as the device lists them, each ticked while it
  * syncs (untick to ignore it with everything inside), and the patterns themselves (a preset's, typed ones). Entries another
  * pattern ignores (a wildcard, the folder's excludes, an ignored folder above) are unticked and locked. Folders are listed when
  * opened, over the device's live connection.
@@ -93,11 +94,11 @@ export default function IgnoreTree({ deviceId, deviceName, root, folderExcludes,
   const renderDir = (path: string, rel: string, parentIgnored: boolean, depth: number): React.ReactNode => {
     const state = dirs[path]
     if (!state || state.loading)
-      return <li className="ignore-note" style={{ paddingLeft: `${depth * 1.2 + 0.6}rem` }}>{waking && depth === 0 ? `Waking ${deviceName}…` : 'Reading…'}</li>
-    if (state.error) return <li className="ignore-note error-msg" style={{ paddingLeft: `${depth * 1.2 + 0.6}rem` }}>{state.error}</li>
+      return <li className="ignore-note">{waking && depth === 0 ? `Waking ${deviceName}…` : 'Reading…'}</li>
+    if (state.error) return <li className="ignore-note error-msg">{state.error}</li>
     const entries = [...(state.entries ?? [])].sort((a, b) =>
       Number(b.kind === 'Directory') - Number(a.kind === 'Directory') || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-    if (entries.length === 0) return <li className="ignore-note" style={{ paddingLeft: `${depth * 1.2 + 0.6}rem` }}>Empty.</li>
+    if (entries.length === 0) return <li className="ignore-note">Empty.</li>
     return (
       <>
         {entries.map(e => {
@@ -114,7 +115,7 @@ export default function IgnoreTree({ deviceId, deviceName, root, folderExcludes,
           const expanded = isDir && open.has(childRel)
           return (
             <li key={childRel}>
-              <div className={`ignore-row${synced ? '' : ' ignored'}`} style={{ paddingLeft: `${depth * 1.2 + 0.3}rem` }}>
+              <div className={`ignore-row${synced ? '' : ' ignored'}`}>
                 {isDir
                   ? <button type="button" className="ignore-twisty" onClick={() => toggleOpen(childRel, e.path!)} aria-expanded={expanded}
                     aria-label={`${expanded ? 'Close' : 'Open'} ${e.name}`}>{expanded ? '▾' : '▸'}</button>
@@ -124,31 +125,31 @@ export default function IgnoreTree({ deviceId, deviceName, root, folderExcludes,
                   <span aria-hidden="true">{e.kind === 'Directory' ? '📁' : e.kind === 'Symlink' ? '↪' : '📄'}</span>
                   <span className="picker-name">{e.name}</span>
                 </label>
-                {note && <span className="small-text muted ignore-why">{note}</span>}
-                {e.kind === 'File' && e.size !== null && <span className="small-text muted ignore-size">{formatBytes(e.size)}</span>}
+                {note && <span className="hint ignore-why">{note}</span>}
+                {e.kind === 'File' && e.size !== null && <span className="hint ignore-size">{formatBytes(e.size)}</span>}
               </div>
               {expanded && <ul className="ignore-list">{renderDir(e.path!, childRel, !synced, depth + 1)}</ul>}
             </li>
           )
         })}
         {(state.more ?? 0) > 0 && (
-          <li className="ignore-note" style={{ paddingLeft: `${depth * 1.2 + 0.6}rem` }}>… and {state.more} more (type a pattern for those)</li>
+          <li className="ignore-note">… and {state.more} more (type a pattern for those)</li>
         )}
       </>
     )
   }
 
   return (
-    <div className="ignore-tree">
+    <div className="panel">
       <p className="hint">
         Ticked files and folders sync. Untick one to ignore it on {deviceName}, with everything inside it. Other devices are not affected.
       </p>
       {top
-        ? <ul className="ignore-list ignore-root">{renderDir(top, '', false, 0)}</ul>
+        ? <ul className="scroll-list ignore-list">{renderDir(top, '', false, 0)}</ul>
         : <p className="hint">Choose the folder on the device first to tick what to ignore; patterns can be typed below.</p>}
       <div className="ignore-patterns">
         <strong className="small-text">
-          {value.length === 0 ? `Nothing is ignored on ${deviceName}.` : `${value.length} ${value.length === 1 ? 'pattern' : 'patterns'} ignored on ${deviceName}:`}
+          {value.length === 0 ? `Nothing is ignored on ${deviceName}.` : `${plural(value.length, 'pattern')} ignored on ${deviceName}:`}
         </strong>
         {value.length > 0 && (
           <ul className="pattern-chips">
@@ -169,7 +170,7 @@ export default function IgnoreTree({ deviceId, deviceName, root, folderExcludes,
         {folderExcludes.length > 0 && (
           <span className="hint">Every device also ignores (the folder's settings): <code>{folderExcludes.join('  ')}</code></span>
         )}
-        {error && <p className="error-msg">{error}</p>}
+        <ErrorMessage error={error} />
       </div>
     </div>
   )

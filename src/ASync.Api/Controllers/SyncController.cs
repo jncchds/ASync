@@ -15,32 +15,18 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/sync/folders")]
 [Authorize(Roles = Roles.Device)]
-public class SyncController : ControllerBase
+public class SyncController(IFolderRepository folders, IDeviceRepository devices, FolderService service, FolderMembershipService memberships,
+    BackupRepositoryService repositories, FolderMaintenanceService maintenance, FolderLeaseService leases, IAlertRepository alerts) : ControllerBase
 {
-    private readonly IFolderRepository _folders;
-    private readonly FolderService _service;
-    private readonly FolderLeaseService _leases;
-
-    private readonly IDeviceRepository _devices;
-    private readonly IAlertRepository _alerts;
-
-    public SyncController(IFolderRepository folders, IDeviceRepository devices, FolderService service, FolderLeaseService leases, IAlertRepository alerts)
-    {
-        _folders = folders;
-        _alerts = alerts;
-        _devices = devices;
-        _service = service;
-        _leases = leases;
-    }
 
     private Guid DeviceId => User.DeviceId() ?? throw new InvalidOperationException("Not a device token.");
 
-    private async Task<FolderDevice?> MembershipAsync(int folderId) => await _folders.GetMembershipAsync(folderId, DeviceId);
+    private async Task<FolderDevice?> MembershipAsync(int folderId) => await folders.GetMembershipAsync(folderId, DeviceId);
 
     /// <summary>Every folder this device syncs, with its own settings.</summary>
     [HttpGet]
     public async Task<ActionResult<List<DeviceFolderDto>>> GetAll() =>
-        (await _folders.GetForDeviceAsync(DeviceId)).Select(f => FolderService.ToDeviceDto(f, f.Devices[0])).ToList();
+        (await folders.GetForDeviceAsync(DeviceId)).Select(f => FolderMapper.ToDeviceDto(f, f.Devices[0])).ToList();
 
     /// <summary>
     /// Open problems the server's overdue detection sees with this device's folders: this device is Overdue or Failing
@@ -49,51 +35,48 @@ public class SyncController : ControllerBase
     [HttpGet("alerts")]
     public async Task<ActionResult<List<DeviceFolderAlertDto>>> GetAlerts()
     {
-        var mine = (await _folders.GetForDeviceAsync(DeviceId)).Select(f => f.Id).ToHashSet();
-        var open = await _alerts.GetForUserAsync(User.UserId(), DateTime.MaxValue);
+        var mine = (await folders.GetForDeviceAsync(DeviceId)).Select(f => f.Id).ToHashSet();
+        var open = await alerts.GetForUserAsync(User.UserId(), DateTime.MaxValue);
         return open.Where(i => i.ResolvedAt is null && i.FolderId is int folder && mine.Contains(folder)
                                && (i.Kind is AlertKind.Overdue or AlertKind.Failing ? i.DeviceId == DeviceId : i.Kind is AlertKind.CheckFailed or AlertKind.PruneFailed))
             .Select(i => new DeviceFolderAlertDto(i.FolderId!.Value, i.Kind, i.Detail, i.OpenedAt))
             .ToList();
     }
 
-    // ── Adding folders from the device (task 18) ──────────────────────────────
+    // ── Adding folders from the device ───────────────────────────────────────
     // Only with the device's "May add folders" (the person switches it on the Devices page); 403 otherwise. Always for
     // the device's owner and this device itself: never another device, a storage back-end's settings or the account.
 
     /// <summary>The storage back-ends the owner may use (names and types only) and the owner's folders this device could join.</summary>
     [HttpGet("options")]
     public async Task<ActionResult<DeviceFolderOptionsDto>> Options() =>
-        await _service.OptionsAsync(await _devices.GetAsync(DeviceId));
+        await memberships.OptionsAsync(await devices.GetAsync(DeviceId));
 
     /// <summary>Creates a folder of the device's owner, with this device attached (the rules of <c>POST /api/folders</c>).</summary>
     [HttpPost]
     public async Task<ActionResult<DeviceFolderCreatedDto>> Create([FromBody] DeviceCreateFolderRequest req, CancellationToken ct)
     {
-        var device = await _devices.GetAsync(DeviceId);
-        if (FolderService.DeviceMayAddFolders(device) is { } refused) return StatusCode(StatusCodes.Status403Forbidden, new { message = refused });
+        var device = await devices.GetAsync(DeviceId);
+        if (FolderMembershipService.DeviceMayAddFolders(device) is { } refused) return StatusCode(StatusCodes.Status403Forbidden, new { message = refused });
         if (req.Folder is null) return BadRequest(new { message = "Describe the folder to create." });
-        var result = await _service.CreateAsync(device!.UserId, req.Folder, ct, new FolderService.FirstDevice(device, req.LocalPath ?? "", req.Direction, req.Media, req.Collections, req.Excludes));
-        if (!result.Success) return BadRequest(new { message = result.Error });
+        var result = await service.CreateAsync(device!.UserId, req.Folder, ct, new FolderService.FirstDevice(device, req.LocalPath ?? "", req.Direction, req.Media, req.Collections, req.Excludes));
+        if (!result.Success) return result.ToActionResult();
         var (folder, recoveryKey) = result.Value!;
         if (recoveryKey is not null) Response.Headers.CacheControl = "no-store";
-        return new DeviceFolderCreatedDto(FolderService.ToDeviceDto(folder, folder.Devices.Single(d => d.DeviceId == device.Id)), recoveryKey);
+        return new DeviceFolderCreatedDto(FolderMapper.ToDeviceDto(folder, folder.Devices.Single(d => d.DeviceId == device.Id)), recoveryKey);
     }
 
     /// <summary>Attaches this device to one of its owner's folders.</summary>
     [HttpPost("{id:int}/join")]
     public async Task<ActionResult<DeviceFolderDto>> Join(int id, [FromBody] DeviceJoinFolderRequest req)
     {
-        var device = await _devices.GetAsync(DeviceId);
-        if (FolderService.DeviceMayAddFolders(device) is { } refused) return StatusCode(StatusCodes.Status403Forbidden, new { message = refused });
-        var folder = await _folders.GetAsync(id);
+        var device = await devices.GetAsync(DeviceId);
+        if (FolderMembershipService.DeviceMayAddFolders(device) is { } refused) return StatusCode(StatusCodes.Status403Forbidden, new { message = refused });
+        var folder = await folders.GetAsync(id);
         if (folder is null || folder.UserId != device!.UserId) return NotFound(new { message = "There is no such folder in this account." });
-        var result = await _service.JoinAsync(folder, device, req);
-        if (!result.Success)
-            return result.Error is FolderService.Conflict or FolderService.AlreadyMember
-                ? Conflict(new { message = result.Error })
-                : BadRequest(new { message = result.Error });
-        return FolderService.ToDeviceDto(folder, folder.Devices.Single(d => d.DeviceId == device.Id));
+        var result = await memberships.JoinAsync(folder, device, req);
+        if (!result.Success) return result.ToActionResult();
+        return FolderMapper.ToDeviceDto(folder, folder.Devices.Single(d => d.DeviceId == device.Id));
     }
 
     /// <summary>
@@ -103,29 +86,28 @@ public class SyncController : ControllerBase
     [HttpPost("{id:int}/leave")]
     public async Task<IActionResult> Leave(int id)
     {
-        if (await _devices.GetAsync(DeviceId) is not { RevokedAt: null })
+        if (await devices.GetAsync(DeviceId) is not { RevokedAt: null })
             return StatusCode(StatusCodes.Status403Forbidden, new { message = "This device was removed from the account." });
         if (await MembershipAsync(id) is null) return NotFound(new { message = "This device is not part of that folder." });
-        var folder = await _folders.GetAsync(id);
-        var result = await _service.DetachDeviceAsync(folder!, DeviceId);
-        return result.Success ? NoContent() : BadRequest(new { message = result.Error });
+        var folder = await folders.GetAsync(id);
+        var result = await memberships.DetachDeviceAsync(folder!, DeviceId);
+        return result.ToActionResult(_ => NoContent());
     }
 
     [HttpPatch("{id:int}")]
     public async Task<ActionResult<DeviceFolderDto>> UpdateOwnSettings(int id, [FromBody] UpdateDeviceFolderRequest req)
     {
         if (await MembershipAsync(id) is not { } m) return NotFound();
-        var result = await _service.UpdateMembershipAsync(m, req);
-        if (!result.Success)
-            return result.Error == FolderService.Conflict ? Conflict(new { message = result.Error }) : BadRequest(new { message = result.Error });
-        return FolderService.ToDeviceDto(m.Folder!, m);
+        var result = await memberships.UpdateMembershipAsync(m, req);
+        if (!result.Success) return result.ToActionResult();
+        return FolderMapper.ToDeviceDto(m.Folder!, m);
     }
 
     [HttpPost("{id:int}/report")]
     public async Task<IActionResult> Report(int id, [FromBody] SyncReportRequest report)
     {
         if (await MembershipAsync(id) is not { } m) return NotFound();
-        await _service.RecordReportAsync(m, report);
+        await memberships.RecordReportAsync(m, report);
         return NoContent();
     }
 
@@ -134,12 +116,12 @@ public class SyncController : ControllerBase
     public async Task<IActionResult> Changed(int id)
     {
         if (await MembershipAsync(id) is null) return NotFound();
-        if (await _folders.GetAsync(id) is { } folder) await _service.NotifyChangedAsync(folder, DeviceId);
+        if (await folders.GetAsync(id) is { } folder) await service.NotifyChangedAsync(folder, DeviceId);
         return NoContent();
     }
 
     /// <summary>
-    /// The folder's change log after <paramref name="since"/> (task 26; Mirror and TwoWay folders): what the storage gateway changed,
+    /// The folder's change log after <paramref name="since"/> (Mirror and TwoWay folders): what the storage gateway changed,
     /// so the device need not list the whole storage. Without <paramref name="since"/>: only where the log is now.
     /// </summary>
     [HttpGet("{id:int}/changes")]
@@ -151,13 +133,13 @@ public class SyncController : ControllerBase
         return await log.ReadAsync(folder, since, limit ?? FolderChangeLog.PageLimit);
     }
 
-    // ── Leases (Mirror/TwoWay) ────────────────────────────────────────────────
+    // ── Leases (Mirror/TwoWay) ───────────────────────────────────────────────
 
     [HttpPost("{id:int}/lease")]
     public async Task<ActionResult<LeaseDto>> Acquire(int id)
     {
         if (await MembershipAsync(id) is null) return NotFound();
-        return _leases.TryAcquire(id, DeviceId, out _) is { } lease
+        return leases.TryAcquire(id, DeviceId, out _) is { } lease
             ? lease
             : Conflict(new { message = "Another device is syncing this folder right now. Try again in a moment." });
     }
@@ -167,18 +149,18 @@ public class SyncController : ControllerBase
     {
         // Only a device of the folder may touch its lease (found by the API tests: lease ids were the only guard).
         if (await MembershipAsync(id) is null) return NotFound();
-        return _leases.Renew(id, leaseId) is { } lease ? lease : Conflict(new { message = "The lease has expired." });
+        return leases.Renew(id, leaseId) is { } lease ? lease : Conflict(new { message = "The lease has expired." });
     }
 
     [HttpDelete("{id:int}/lease/{leaseId}")]
     public async Task<IActionResult> Release(int id, string leaseId)
     {
         if (await MembershipAsync(id) is null) return NotFound();
-        _leases.Release(id, leaseId);
+        leases.Release(id, leaseId);
         return NoContent();
     }
 
-    // ── Repositories (Backup) ─────────────────────────────────────────────────
+    // ── Repositories (Backup) ────────────────────────────────────────────────
 
     /// <summary>The key that opens a Transport-encrypted repository. End-to-end repositories have none (404).</summary>
     [HttpGet("{id:int}/repository-key")]
@@ -186,10 +168,10 @@ public class SyncController : ControllerBase
     {
         if (await MembershipAsync(id) is not { } m) return NotFound();
         if (m.Folder!.ProtectedRepositoryKey is null) return NotFound(new { message = "This folder's repository is end-to-end encrypted." });
-        return new RepositoryKeyDto(Convert.ToBase64String(_service.ServerKey(m.Folder)));
+        return new RepositoryKeyDto(Convert.ToBase64String(repositories.ServerKey(m.Folder)));
     }
 
-    // ── Maintenance (Backup) ──────────────────────────────────────────────────
+    // ── Maintenance (Backup) ─────────────────────────────────────────────────
 
     /// <summary>
     /// Which prune or check this device should run now (end-to-end folders: only devices hold the key). With
@@ -199,7 +181,7 @@ public class SyncController : ControllerBase
     public async Task<ActionResult<MaintenanceClaimDto>> ClaimMaintenance(int id, [FromQuery] MaintenanceKind? manual)
     {
         if (await MembershipAsync(id) is not { } m) return NotFound();
-        return _service.ClaimMaintenance(m, manual);
+        return maintenance.ClaimMaintenance(m, manual);
     }
 
     /// <summary>The result of a prune or check this device ran.</summary>
@@ -207,9 +189,21 @@ public class SyncController : ControllerBase
     public async Task<IActionResult> ReportMaintenance(int id, [FromBody] MaintenanceReportRequest report)
     {
         if (await MembershipAsync(id) is not { } m) return NotFound();
-        var device = await _devices.GetAsync(DeviceId);
-        var result = await _service.ReportMaintenanceAsync(m, report, device?.Name ?? "a device");
-        return result.Success ? NoContent() : BadRequest(new { message = result.Error });
+        var device = await devices.GetAsync(DeviceId);
+        var result = await maintenance.ReportMaintenanceAsync(m, report, device?.Name ?? "a device");
+        return result.ToActionResult(_ => NoContent());
+    }
+
+    /// <summary>
+    /// The end-to-end folder's conversion this device runs (<c>async-cli convert</c>): its progress, an error, or its end, which
+    /// changes the folder's layout and encryption.
+    /// </summary>
+    [HttpPut("{id:int}/conversion")]
+    public async Task<IActionResult> ReportConversion(int id, [FromBody] FolderConversionDto report, [FromServices] ConversionService conversions)
+    {
+        if (await MembershipAsync(id) is null) return NotFound();
+        var folder = await folders.GetAsync(id);
+        return (await conversions.ReportAsync(folder!, report)).ToActionResult(_ => NoContent());
     }
 
     /// <summary>A device created this end-to-end folder's repository.</summary>
@@ -220,8 +214,8 @@ public class SyncController : ControllerBase
         if (m.Folder!.Encryption != FolderEncryption.EndToEnd) return BadRequest(new { message = "Only end-to-end folders are set up by devices." });
         if (!m.Folder.RepositoryReady)
         {
-            var folder = await _folders.GetAsync(id);
-            await _service.MarkRepositoryReadyAsync(folder!);
+            var folder = await folders.GetAsync(id);
+            await service.MarkRepositoryReadyAsync(folder!);
         }
         return NoContent();
     }

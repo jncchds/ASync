@@ -7,7 +7,7 @@ using ASync.Engine.Storage;
 namespace ASync.Api.Services;
 
 /// <summary>
-/// Plain folders' change logs (task 26): every path the storage gateway writes, deletes or moves for a Mirror or TwoWay folder
+/// Plain folders' change logs: every path the storage gateway writes, deletes or moves for a Mirror or TwoWay folder
 /// (devices' syncs, the Android documents provider and the iOS File Provider, which all go through the gateway, and the web UI's
 /// restores) is appended with a sequence; devices ask for "changes since N" instead of listing the whole storage. The folder's
 /// own <c>.async/</c> (versions, trash, incoming uploads) is not part of it: a move from <c>.async/incoming</c> into place logs

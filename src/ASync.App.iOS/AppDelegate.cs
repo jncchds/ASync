@@ -18,7 +18,7 @@ public static class Program
 
 /// <summary>
 /// The application delegate: Avalonia's (one scene, one view), with the Inter font, plus what background work needs from the
-/// app delegate (task 22): the background tasks registered before launch ends, the APNs token, silent pushes.
+/// app delegate: the background tasks registered before launch ends, the APNs token, silent pushes.
 /// </summary>
 [Register("AppDelegate")]
 public sealed class AppDelegate : AvaloniaAppDelegate<IosShellApp>
@@ -83,7 +83,7 @@ public sealed class IosShellApp : App
             {
                 Platform = new IosPlatform(IosAgent.Trees);
                 var settings = new JsonSettingsStore(Path.Combine(IosAgent.ConfigDirectory, "app-settings.json"));
-                Shell = new ShellViewModel(IosAgent.Connector, new NoAgentService(), Platform, settings,
+                Shell = new ShellViewModel(IosAgent.Connector, new NoAgentService("iOS"), Platform, settings,
                     updates: new NoUpdates("Install a newer .ipa from the project's GitHub releases (SideStore or AltStore) to update."));
                 Links.Attach(Shell);
                 Shell.Start();

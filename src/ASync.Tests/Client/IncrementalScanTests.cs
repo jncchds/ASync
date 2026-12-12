@@ -349,6 +349,25 @@ public class IncrementalScanTests : IDisposable
     }
 
     [Fact]
+    public async Task AnUnreadableRoot_WithNoRecordedChanges_RefusesTheRun()
+    {
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root") return;
+        _local.File("a.txt", "a"u8.ToArray(), T0);
+        await Syncer(SyncMode.TwoWay, null, null).RunAsync();
+        File.SetUnixFileMode(_local.Path, UnixFileMode.None);
+        try
+        {
+            var refused = await Assert.ThrowsAsync<SyncRefusedException>(() =>
+                Syncer(SyncMode.TwoWay, null, new LocalChanges(new HashSet<string>(), new HashSet<string>(), null)).RunAsync());
+            Assert.Contains("permission denied", refused.Message);
+        }
+        finally
+        {
+            File.SetUnixFileMode(_local.Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public async Task AMissingFolder_IsRefused_AsBefore()
     {
         var gone = Path.Combine(_local.Path, "unmounted");

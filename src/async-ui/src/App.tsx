@@ -1,19 +1,24 @@
+import { lazy } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './hooks/useAuth'
 import AppLayout from './layouts/AppLayout'
+import DialogProvider from './components/ui/DialogProvider'
+import { Loading } from './components/ui/Feedback'
 import Login from './pages/Login'
-import Devices from './pages/Devices'
-import ApproveDevice from './pages/ApproveDevice'
-import AdminUsers from './pages/AdminUsers'
-import Storage from './pages/Storage'
-import Folders from './pages/Folders'
-import Alerts from './pages/Alerts'
-import Account from './pages/Account'
+
+// Each page is its own chunk, loaded when first opened.
+const Folders = lazy(() => import('./pages/Folders'))
+const Devices = lazy(() => import('./pages/Devices'))
+const ApproveDevice = lazy(() => import('./pages/ApproveDevice'))
+const Storage = lazy(() => import('./pages/Storage'))
+const Alerts = lazy(() => import('./pages/Alerts'))
+const Account = lazy(() => import('./pages/Account'))
+const AdminUsers = lazy(() => import('./pages/AdminUsers'))
 
 function ProtectedRoutes() {
   const { user, loading } = useAuth()
   const location = useLocation()
-  if (loading) return <div className="loading">Loading…</div>
+  if (loading) return <Loading />
   if (!user) {
     // Come back here after signing in (e.g. the approval link a CLI device printed).
     const next = encodeURIComponent(location.pathname + location.search)
@@ -39,10 +44,12 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/*" element={<ProtectedRoutes />} />
-        </Routes>
+        <DialogProvider>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/*" element={<ProtectedRoutes />} />
+          </Routes>
+        </DialogProvider>
       </AuthProvider>
     </BrowserRouter>
   )

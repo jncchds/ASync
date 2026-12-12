@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using ASync.Api.Hubs;
 using ASync.Contracts;
@@ -259,7 +258,7 @@ public sealed record PlainDownloadTicket(int UserId, int FolderId, PlainSource S
 /// and afterwards tell the folder's devices with <c>folder.changed</c> so they pull the result.
 /// </summary>
 public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseService leases, ISyncNotifier notifier,
-    IDataProtectionProvider dataProtection, TimeProvider clock, Push.PushQueue? push = null, IServiceScopeFactory? scopes = null)
+    TimeProvider clock, Push.PushQueue? push = null, IServiceScopeFactory? scopes = null, IDataProtectionProvider? dataProtection = null)
 {
     public static BrowseRefusal? CannotBrowse(Folder folder) =>
         folder.Mode == SyncMode.Backup
@@ -268,8 +267,17 @@ public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseSer
             ? new BrowseRefusal(StatusCodes.Status409Conflict, $"\"{folder.Name}\" is end-to-end encrypted, so the server cannot read its files.")
             : null;
 
-    public async Task<PlainBrowser> OpenAsync(Folder folder, CancellationToken ct = default) =>
-        new(new PlainStore(await backends.GetAsync(folder, ct)));
+    /// <summary>The folder's files: as they are on the storage, or through the decrypting layer of an encrypted open-layout tree.</summary>
+    public async Task<PlainBrowser> OpenAsync(Folder folder, CancellationToken ct = default)
+    {
+        var backend = await backends.GetAsync(folder, ct);
+        if (folder.Layout == FolderLayout.Open && folder.Encryption == FolderEncryption.Transport)
+        {
+            if (dataProtection is null) throw new InvalidOperationException("Encrypted folders need the server's Data Protection keys.");
+            backend = (await BackupRepositoryService.OpenFolderAsync(folder, backend, dataProtection, ct)).Live;
+        }
+        return new(new PlainStore(backend));
+    }
 
     /// <summary>
     /// Restores under the folder's lease, then notifies the folder's devices. Throws <see cref="FolderBusyException"/>
@@ -299,7 +307,7 @@ public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseSer
         {
             leases.Release(folder.Id, lease.LeaseId);
         }
-        // Before the devices hear of it: what they read from the change log must already have it (task 26).
+        // Before the devices hear of it: what they read from the change log must already have it.
         if (scopes is not null)
         {
             await using var scope = scopes.CreateAsyncScope(); // a singleton: the log (and its database context) is per scope
@@ -317,28 +325,5 @@ public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseSer
             .Select(d => d.Device?.Name ?? d.DeviceId.ToString()).ToList();
         return uploaders.Count == 0 ? null
             : $"{string.Join(", ", uploaders)} upload{(uploaders.Count == 1 ? "s" : "")} this folder as a mirror: on {(uploaders.Count == 1 ? "its" : "their")} next run the storage is made equal to {(uploaders.Count == 1 ? "that device's" : "their")} local folder, which replaces or deletes what was restored. Copy the restored files onto that device to keep them.";
-    }
-
-    // ── Download links ────────────────────────────────────────────────────────
-
-    private ITimeLimitedDataProtector Tickets => dataProtection.CreateProtector("ASync.PlainDownload.v1").ToTimeLimitedDataProtector();
-
-    public (string Ticket, DateTimeOffset ExpiresAt) IssueTicket(PlainDownloadTicket ticket)
-    {
-        var expires = clock.GetUtcNow() + SnapshotService.DownloadLinkLifetime;
-        return (Tickets.Protect(JsonSerializer.Serialize(ticket, JsonSerializerOptions.Web), expires), expires);
-    }
-
-    /// <summary>The ticket's grant, or null when it is forged or expired.</summary>
-    public PlainDownloadTicket? ReadTicket(string ticket)
-    {
-        try
-        {
-            var json = Tickets.Unprotect(ticket, out var expires);
-            return expires < clock.GetUtcNow() ? null : JsonSerializer.Deserialize<PlainDownloadTicket>(json, JsonSerializerOptions.Web);
-        }
-        catch (CryptographicException) { return null; }
-        catch (FormatException) { return null; }
-        catch (JsonException) { return null; }
     }
 }

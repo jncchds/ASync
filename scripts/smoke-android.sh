@@ -18,12 +18,12 @@
 #   Browsing from the web UI (task 17): through the API, a clear 409 without All files access; with it, the storage's
 #   root listed, Android/ without data and obb, Android/data itself refused.
 #   Adding folders from the app (task 18): New folder (a TwoWay folder at a real path chosen in the All files access
-#   picker, "added from" the phone in the web UI, synced both ways with async-cli); Add to a folder (one made in the web
+#   picker, listed with the phone in the web UI, synced both ways with async-cli); Add to a folder (one made in the web
 #   UI, downloaded); with "May add folders" switched off in the web UI the app says where to allow it.
 #   Photos and videos (task 19, scripts/smoke-android-photos.sh): the library seeded with JPEGs and a video in two albums; the
 #   permission's explanation and the system's dialog; a Photos folder made in the web UI's API with one album chosen from the
-#   phone's live album list; backed up; the snapshot's tree (<year>/<month>/<name>~<id>.<ext> + .json) and byte-identical originals
-#   restored offline by async-cli from a copy of the repository with the recovery key, the sidecar's fields, the web snapshot
+#   phone's live album list; backed up; the snapshot's tree (<year>/<month>/<name>, sidecars in .async/media) and byte-identical originals
+#   restored offline by async-cli from a copy of the folder with the recovery key, the sidecar's fields, the web snapshot
 #   browser's download; a new photo starting a backup through the MediaStore content trigger; a restore into the wiped album
 #   (byte for byte, back in MediaStore) and a second one skipping everything.
 #   Contacts and calendars (task 20, scripts/smoke-android-collections.sh): contacts in two accounts and events in two calendars seeded
@@ -50,7 +50,7 @@
 #   (cached, then streamed), a write into it refused.
 #
 # Needs: an Android SDK (ANDROID_HOME or ~/Android/Sdk: platform-tools, emulator), an AVD (AVD=name, default async-smoke)
-# or a running emulator/device, docker, jq, curl, python3, a .NET SDK with the android workload (DOTNET=…) unless APK=… is
+# or a running emulator/device, docker, jq, curl, python3 (with Pillow), a .NET SDK with the android workload (DOTNET=…) unless APK=… is
 # given, and the normal .NET SDK for async-cli.
 #   scripts/smoke-android.sh
 #   APK=artifacts/packages/android/ASync-0.1.4-android.apk CLI=path/to/async-cli scripts/smoke-android.sh   # built ones
@@ -66,6 +66,7 @@
 # shellcheck disable=SC2015
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/smoke-common.sh
 
 port="${ASYNC_SMOKE_PORT:-5193}"
 project=async-android-smoke
@@ -80,11 +81,6 @@ shots="${SCREENSHOTS:-}"
 [[ -n "$shots" ]] && shots="$(cd "$shots" && pwd)"
 export ASYNC_PORT="$port"
 
-failures=0
-pass() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; [[ -n "${2:-}" ]] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }
-section() { printf '\n\033[1m── %s\033[0m\n' "$1"; }
-need() { command -v "$1" >/dev/null || { echo "error: $1 not found" >&2; exit 2; }; }
 for t in adb docker jq curl python3; do need "$t"; done
 
 ntfy_port="${ASYNC_SMOKE_NTFY_PORT:-8093}"
@@ -97,6 +93,9 @@ compose() { docker compose -p "$project" -f docker-compose.yml -f "$compose_over
 started_emulator=0
 cleanup() {
   local status=$?
+  # The app's and the server's logs, for a look afterwards (CI uploads them).
+  adb logcat -d >"$work/logcat.log" 2>/dev/null || true
+  compose logs --no-color async-server >"$work/server.log" 2>&1 || true
   if [[ -z "${KEEP:-}" ]]; then
     compose down -v --remove-orphans >/dev/null 2>&1 || true
     [[ $started_emulator == 1 ]] && adb emu kill >/dev/null 2>&1 || true
@@ -107,23 +106,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-api() {
-  # The admin's access token lasts 15 minutes and the run is longer: sign in again every 10.
-  if [[ -n "${token:-}" && $((SECONDS - ${token_at:-0})) -gt 600 ]]; then
-    token=$(curl -fsS -X POST "$server/api/auth/login" -H "Content-Type: application/json" \
-      --data '{"username":"admin","password":"smoke-password-1"}' | jq -r .accessToken)
-    token_at=$SECONDS
-  fi
-  local args=(-fsS -X "$1" "$server$2" -H "Content-Type: application/json")
-  [[ -n "${token:-}" ]] && args+=(-H "Authorization: Bearer $token")
-  [[ -n "${3:-}" ]] && args+=(--data "$3")
-  curl "${args[@]}"
-}
-wait_for() {
-  local seconds="$1"; shift
-  for _ in $(seq 1 $((seconds * 2))); do "$@" >/dev/null 2>&1 && return 0; sleep 0.5; done
-  return 1
-}
 
 # ctl COMMAND: one automation command (an ordered broadcast); prints the app's answer.
 ctl() {
@@ -133,11 +115,6 @@ ctl() {
   out="${out#*data=\"}"
   printf '%s\n' "${out%\"}"
 }
-state() { ctl state; }
-has() { state | jq -e "$1" >/dev/null; }
-wait_state() { wait_for "${2:-30}" has "$1"; }
-folder_json() { state | jq -c --arg n "$1" '.folders[] | select(.name == $n)'; }
-server_has() { api GET "/api/folders/$1/files" | jq -e --arg n "$2" '.entries | any(.name == $n)'; }
 on_phone() { adb shell "cat '$1'" 2>/dev/null | tr -d '\r'; }
 # contains TEXT COMMAND…: the command's output contains TEXT (not `cmd | grep -q`: with pipefail, grep leaving early kills
 # the writer with SIGPIPE and the pipeline fails although the text was there).
@@ -255,7 +232,8 @@ else
   compose up -d --build --wait async-server postgres ntfy >"$work/compose-up.log" 2>&1 || { cat "$work/compose-up.log"; exit 1; }
 fi
 wait_for 120 curl -fsS "$server/api/auth/setup" || { echo "the server did not come up" >&2; exit 1; }
-token=$(api POST /api/auth/register '{"username":"admin","password":"smoke-password-1"}' | jq -r .accessToken)
+relogin='{"username":"admin","password":"smoke-password-1"}'
+token=$(api POST /api/auth/register "$relogin" | jq -r .accessToken)
 token_at=$SECONDS
 backend=$(api POST /api/storage-backends '{"name":"smoke","settings":{"type":"Local","path":"/data/android-smoke"}}' | jq -r .id)
 pass "server on $server (the phone uses $phone_server), account admin, storage $backend"
@@ -435,6 +413,7 @@ wait_state '.settings | not' 10 && pass "the Back button closes the settings" ||
 has '.page == "DashboardViewModel"' && pass "and the app stays open" || fail "app closed on back"
 
 section "a Backup folder on a SAF tree, restored by async-cli"
+# The app may back the folder up by itself as soon as it is picked (or set up): then Sync now finds nothing new.
 adb shell "echo 'cat picture' > /sdcard/ASyncSmoke/photos/cat.jpg && mkdir -p /sdcard/ASyncSmoke/photos/2026 && dd if=/dev/urandom of=/sdcard/ASyncSmoke/photos/2026/clip.mp4 bs=1024 count=3000 2>/dev/null"
 settle /sdcard/ASyncSmoke/photos/cat.jpg /sdcard/ASyncSmoke/photos/2026/clip.mp4
 photos=$(api POST /api/folders "{\"name\":\"Phone photos\",\"mode\":\"Backup\",\"encryption\":\"Transport\",\"kind\":\"Files\",\"storageBackendId\":$backend,\"rootPath\":\"photos\",\"intervalMinutes\":60,\"retention\":{\"last\":5}}" | jq -r .id)
@@ -445,7 +424,7 @@ sleep 3; dismiss_anr
 tap_text '^use this folder$' 30 && tap_text '^allow$' 20 && pass "picked ASyncSmoke/photos" || fail "photos picker" "$(ui_dump | head -c 600)"
 wait_state '.folders[] | select(.name == "Phone photos") | .path | startswith("content://")' 30 || fail "photos path" "$(state)"
 f=$(sync_phone "$photos" 180)
-jq -e '.ok and (.message | startswith("Snapshot"))' <<<"$f" >/dev/null && pass "backed up: $(jq -r .message <<<"$f")" || fail "backup" "$f"
+jq -e '.ok and (.message | test("^(Snapshot|No changes since snapshot) "))' <<<"$f" >/dev/null && pass "backed up: $(jq -r .message <<<"$f")" || fail "backup" "$f"
 api PUT "/api/folders/$photos/devices" "{\"deviceId\":\"$cli_device\",\"localPath\":\"$work/cli-photos-unused\"}" >/dev/null
 cli snapshots --folder "$photos" | grep -q "files" && pass "async-cli lists the phone's snapshot" || fail "cli snapshots"
 rm -rf "$work/restored"
@@ -473,7 +452,7 @@ wait_for 30 bash -c "curl -fsS -H 'Authorization: Bearer $token' $server/api/fol
   && pass "the server knows the repository is ready" || fail "repository ready" "$(api GET "/api/folders/$secret" | jq -c '{repositoryReady}')"
 wait_state ".folders[] | select(.name == \"Phone secrets\") | (.needsSetup | not) and (.locked | not)" 30 && pass "and the folder is unlocked on the phone" || fail "unlocked" "$(state)"
 f=$(sync_phone "$secret" 180)
-jq -e '.ok and (.message | startswith("Snapshot"))' <<<"$f" >/dev/null && pass "backed up end-to-end encrypted: $(jq -r .message <<<"$f")" || fail "e2e backup" "$f"
+jq -e '.ok and (.message | test("^(Snapshot|No changes since snapshot) "))' <<<"$f" >/dev/null && pass "backed up end-to-end encrypted: $(jq -r .message <<<"$f")" || fail "e2e backup" "$f"
 api PUT "/api/folders/$secret/devices" "{\"deviceId\":\"$cli_device\",\"localPath\":\"$work/cli-secrets-unused\"}" >/dev/null
 printf 'correct horse battery staple' > "$work/passphrase"
 cli unlock --folder "$secret" --passphrase-file "$work/passphrase" >/dev/null 2>&1 && pass "async-cli unlocks it with the passphrase chosen on the phone" || fail "cli unlock"
@@ -693,7 +672,10 @@ shot folder-conditions
 ctl "editconditions $docs" >/dev/null
 adb shell svc data enable
 adb shell svc wifi disable
-wait_bg '.conditions.metered == true' 60 && pass "Wi-Fi off: the phone is on the emulator's (metered) mobile network" || fail "metered network" "$(bgstate | jq -c .conditions)"
+# Some emulators (GitHub's runners) bring no mobile network up at all: then there is nothing metered to test on.
+wait_bg '.conditions.metered == true' 60 || { adb shell svc data enable; wait_bg '.conditions.metered == true' 60; } && cellular=1 || cellular=0
+if [[ $cellular == 1 ]]; then
+pass "Wi-Fi off: the phone is on the emulator's (metered) mobile network"
 unsatisfied() { job_dump "${docs_job#* }" | grep -m1 'Unsatisfied constraints'; }
 unsatisfied_network() { [[ "$(unsatisfied)" == *CONNECTIVITY* ]]; }
 wait_for 30 unsatisfied_network \
@@ -709,6 +691,9 @@ sleep 5
 adb shell ls /sdcard/ASyncSmoke/docs/on-mobile-data-$stamp.txt >/dev/null 2>&1 && fail "the file came down over mobile data" || pass "nothing was downloaded over mobile data"
 wait_state ".folders[] | select(.name == \"Phone docs\") | .waiting | strings | test(\"Wi-Fi\")" 20 && pass "the app shows why it waits" || fail "waiting shown" "$(state)"
 shot folder-waiting
+else
+  note "no mobile network on this emulator with Wi-Fi off ($(bgstate | jq -c .conditions)): the mobile-data checks are left out"
+fi
 adb shell svc wifi enable
 # The emulator's Wi-Fi does not always join its network again by itself.
 sleep 5; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
@@ -971,8 +956,8 @@ jq -e '(.open | not) and (.message | test("was created"))' <<<"$page" >/dev/null
 wait_state '.folders | any(.name == "Phone new" and .path == "/storage/emulated/0/ASyncNew")' 30 \
   && pass "it is on the dashboard at once, syncing /storage/emulated/0/ASyncNew" || fail "new folder appears" "$(state)"
 newf=$(api GET /api/folders | jq -r '.[] | select(.name == "Phone new") | .id')
-api GET "/api/folders/$newf" | jq -e --arg d "$device" '.addedFromDevice != null and (.devices | length == 1 and .[0].deviceId == $d) and .mode == "TwoWay"' >/dev/null \
-  && pass "the web UI sees it: TwoWay, only the phone, \"added from $(api GET "/api/folders/$newf" | jq -r .addedFromDevice)\"" || fail "server folder" "$(api GET "/api/folders/$newf")"
+api GET "/api/folders/$newf" | jq -e --arg d "$device" '(.devices | length == 1 and .[0].deviceId == $d) and .mode == "TwoWay"' >/dev/null \
+  && pass "the web UI sees it: TwoWay, only the phone" || fail "server folder" "$(api GET "/api/folders/$newf")"
 r=$(sync_phone "$newf")
 server_has "$newf" new-from-phone.txt >/dev/null && pass "up: the phone's file is on the server ($(jq -r .message <<<"$r"))" || fail "new folder upload" "$r"
 mkdir -p "$work/cli-new"

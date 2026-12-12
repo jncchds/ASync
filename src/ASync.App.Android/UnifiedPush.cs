@@ -232,6 +232,8 @@ public sealed class PushReceiver : BroadcastReceiver
 /// </summary>
 internal sealed class AndroidBackgroundServices : IBackgroundServices
 {
+    public BackgroundTexts Texts => AndroidTexts.Background;
+
     public static readonly AndroidBackgroundServices Instance = new();
 
     private static Context Context => Application.Context;

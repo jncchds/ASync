@@ -16,8 +16,9 @@ public record UpdateProfileRequest(string? DisplayName);
 
 // ── Admin: users ──────────────────────────────────────────────────────────────
 /// <summary><paramref name="QuotaBytes"/>: null = no limit. <paramref name="UsedBytes"/>: as last counted plus uploads since (see <see cref="QuotaStatusDto"/>).</summary>
-public record AdminUserDto(int Id, string Username, string DisplayName, bool IsAdmin, bool HasPassword, bool HasOidc, DateTime CreatedAt,
-    long? QuotaBytes = null, long UsedBytes = 0);
+/// <param name="Quota">What their folders use (last count plus uploads since) against their quota over all folders.</param>
+public record AdminUserDto(int Id, string Username, string DisplayName, bool IsAdmin, bool HasOidc, DateTime CreatedAt,
+    QuotaStatusDto Quota);
 
 public record CreateUserRequest(string Username, string Password, bool IsAdmin = false);
 

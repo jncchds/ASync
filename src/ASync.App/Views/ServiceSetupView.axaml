@@ -16,7 +16,7 @@
           <Button Classes="secondary" Content="Look again" Command="{Binding RetryCommand}" />
         </WrapPanel>
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
-        <Border Classes="notice danger" IsVisible="{Binding HasError}">
+        <Border Classes="notice error" IsVisible="{Binding HasError}">
           <TextBlock Text="{Binding Error}" />
         </Border>
         <TextBlock Classes="muted small"

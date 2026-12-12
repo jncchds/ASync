@@ -2,7 +2,7 @@
 # video backups (task 19). Seeds the emulator's library with test images and a video in two albums (adb push + media scan), shows
 # the permission's explanation, allows it in the system's dialog, makes a Photos folder in the web UI's API, picks one album from
 # the phone's live album list, backs it up, checks the snapshot's permanent tree and byte-identical originals with async-cli
-# (offline, from a copy of the repository, with the folder's recovery key) and the web snapshot browser, adds a photo and sees the
+# (offline, from a copy of the folder, with its recovery key) and the web snapshot browser, adds a photo and sees the
 # media content trigger start a backup by itself, then restores into a wiped album and checks it again byte for byte.
 # shellcheck shell=bash disable=SC2015,SC2154
 
@@ -55,6 +55,7 @@ pf=$(jq -r .id <<<"$created"); photo_key=$(jq -r .recoveryKey <<<"$created")
 [[ "$pf" =~ ^[0-9]+$ && "$photo_key" != null ]] && pass "a Photos folder made in the web UI (folder $pf, with its recovery key)" || fail "photos folder" "$created"
 api PUT "/api/folders/$pf/devices" "{\"deviceId\":\"$device\",\"localPath\":\"\"}" >/dev/null
 wait_state '.folders | any(.name == "Phone library")' 30 && pass "it is on the phone's dashboard" || fail "photos folder on the phone" "$(state)"
+front_app # the system asks only an app in front
 p=$(ctl "photos-dialog $pf")
 jq -e '.needsPermission and .access == "None"' <<<"$p" >/dev/null && pass "without permission the Photos screen explains why ASync asks" || fail "photos explanation" "$p"
 shot photos-permission
@@ -87,7 +88,8 @@ ctl "photos-albums SmokeCamera" >/dev/null
 shot photos-albums
 ctl back >/dev/null
 
-# async-cli, offline: a copy of the repository and the folder's recovery key; the tree and the originals.
+# async-cli, offline: a copy of the folder (open layout: its history in .async/history) and its recovery key; the tree (the
+# path template's default, {yyyy}/{MM}/{name}) with the sidecars under .async/media, and the originals.
 server_container=$(compose ps -q async-server)
 rm -rf "$work/photo-repo" "$work/photo-restored"
 docker cp "$server_container:/data/android-smoke/$photo_root" "$work/photo-repo" >/dev/null
@@ -95,27 +97,33 @@ printf '%s' "$photo_key" > "$work/photo-key"
 ASYNC_RECOVERY_KEY="" "$CLI" restore --repo "$work/photo-repo" --key-file "$work/photo-key" --snapshot latest --target "$work/photo-restored" >"$work/photo-restore.log" 2>&1 \
   && pass "async-cli restored the snapshot offline (copy of the repository + recovery key)" || fail "cli photo restore" "$(cat "$work/photo-restore.log")"
 tree=$(cd "$work/photo-restored" 2>/dev/null && find . -type f | sed 's|^\./||' | sort)
-printf '%s\n' "$tree" | grep -Eq '^[0-9]{4}/[0-9]{2}/cam-1~[0-9]+\.jpg$' && printf '%s\n' "$tree" | grep -Eq '^[0-9]{4}/[0-9]{2}/cam-1~[0-9]+\.json$' \
-  && printf '%s\n' "$tree" | grep -Eq '^[0-9]{4}/[0-9]{2}/clip~[0-9]+\.mp4$' && [[ $(printf '%s\n' "$tree" | wc -l) -eq 6 ]] \
+printf '%s\n' "$tree" | grep -Eq '^[0-9]{4}/[0-9]{2}/cam-1\.jpg$' && printf '%s\n' "$tree" | grep -Eq '^\.async/media/[0-9]{4}/[0-9]{2}/cam-1\.jpg\.json$' \
+  && printf '%s\n' "$tree" | grep -Eq '^[0-9]{4}/[0-9]{2}/clip\.mp4$' && [[ $(printf '%s\n' "$tree" | wc -l) -eq 6 ]] \
   && ! printf '%s\n' "$tree" | grep -q trip \
-  && pass "the tree is <year>/<month>/<name>~<id>.<ext> plus a .json each, SmokeCamera only: $(printf '%s ' $tree)" || fail "photo tree" "$tree"
+  && pass "the tree is <year>/<month>/<name>, each with a sidecar under .async/media, SmokeCamera only: $(printf '%s ' $tree)" || fail "photo tree" "$tree"
 same() { [[ "$(sha256sum "$1" | cut -d' ' -f1)" == "$(adb shell sha256sum "$2" | cut -d' ' -f1 | tr -d '\r')" ]]; }
-c1=$(printf '%s\n' "$tree" | grep -E 'cam-1~[0-9]+\.jpg$'); c2=$(printf '%s\n' "$tree" | grep -E 'cam-2~[0-9]+\.jpg$'); cv=$(printf '%s\n' "$tree" | grep -E 'clip~[0-9]+\.mp4$')
+c1=$(printf '%s\n' "$tree" | grep -E '^[0-9].*/cam-1\.jpg$'); c2=$(printf '%s\n' "$tree" | grep -E '^[0-9].*/cam-2\.jpg$'); cv=$(printf '%s\n' "$tree" | grep -E '^[0-9].*/clip\.mp4$')
 same "$work/photo-restored/$c1" /sdcard/DCIM/SmokeCamera/cam-1.jpg && same "$work/photo-restored/$c2" /sdcard/DCIM/SmokeCamera/cam-2.jpg \
   && same "$work/photo-restored/$cv" /sdcard/DCIM/SmokeCamera/clip.mp4 && same "$work/photo-restored/$c1" "/sdcard/DCIM/SmokeCamera/cam-1.jpg" \
   && cmp -s "$work/photo-restored/$c1" "$media_dir/cam-1.jpg" \
   && pass "the originals are byte-identical to the phone's files (EXIF location kept: requireOriginal)" || fail "photo bytes"
-side="$work/photo-restored/${c1%.jpg}.json"
+side="$work/photo-restored/.async/media/$c1.json"
 jq -e '.format == 1 and .source == "android-mediastore" and (.id | startswith("android:external_primary:")) and .fileName == "cam-1.jpg"
        and .mime == "image/jpeg" and .width == 64 and .height == 48 and (.albums[0].name == "SmokeCamera") and .relativePath == "DCIM/SmokeCamera/"
        and (.location.latitude | . > 50.44 and . < 50.46) and (.resources[0].role == "original")' "$side" >/dev/null \
   && pass "its sidecar: id, name, type, size, dates, dimensions, location, album, relative path" || fail "sidecar" "$(cat "$side" 2>&1)"
 
+# A snapshot download as the web UI does it: ask for a link, then fetch it (no token needed). Args: folder snapshot path merge out.
+snapshot_download() {
+  local url
+  url=$(api POST "/api/folders/$1/snapshots/$2/download-link" "$(jq -cn --arg p "$3" --argjson m "$4" '{path: $p, merge: $m}')" | jq -r .url) \
+    && curl -fsS "$server$url" -o "$5"
+}
 # The web UI's snapshot browser shows it and downloads an original.
 sid=$(api GET "/api/folders/$pf/snapshots" | jq -r '.[0].id')
 year=${c1%%/*}; rest=${c1#*/}; month=${rest%%/*}
 api GET "/api/folders/$pf/snapshots/$sid/tree?path=$year/$month" | jq -e --arg n "${c1##*/}" '.nodes | any(.name == $n)' >/dev/null \
-  && curl -fsS -H "Authorization: Bearer $token" "$server/api/folders/$pf/snapshots/$sid/file?path=$(enc "$c1")" -o "$work/photo-web.jpg" \
+  && snapshot_download "$pf" "$sid" "$c1" false "$work/photo-web.jpg" \
   && cmp -s "$work/photo-web.jpg" "$media_dir/cam-1.jpg" && pass "the web snapshot browser lists $year/$month and downloads the original" || fail "web snapshot browser"
 
 # A new photo starts a backup by itself (the MediaStore content trigger), with the app in the background.

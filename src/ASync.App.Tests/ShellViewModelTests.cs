@@ -200,4 +200,152 @@ public class ShellViewModelTests
         await f.Shell.OpenRepositoryCommand.ExecuteAsync(null);
         Assert.Equal(["https://github.com/jncchds/ASync"], f.Platform.Opened);
     }
+
+    // ── Overlay stack ─────────────────────────────────────────────────────────
+
+    private sealed class Overlay(bool dialog = false) : IOverlay
+    {
+        public int Closed { get; private set; }
+        public bool IsDialog => dialog;
+        public void OnClosed() => Closed++;
+    }
+
+    private sealed class OtherOverlay : IOverlay;
+
+    [Fact]
+    public async Task BusyFlag_IsSetWhileTheWorkRuns_AndClearedWhenItEndsOrThrows()
+    {
+        var seen = new List<bool>();
+        var gate = new TaskCompletionSource<int>();
+        var run = BusyFlag.Run(seen.Add, () => gate.Task);
+        Assert.Equal([true], seen);
+        gate.SetResult(7);
+        Assert.Equal(7, await run);
+        Assert.Equal([true, false], seen);
+
+        await Assert.ThrowsAsync<IOException>(() => BusyFlag.Run(seen.Add, () => Task.FromException(new IOException("gone"))));
+        Assert.Equal([true, false, true, false], seen);
+    }
+
+    [Fact]
+    public async Task TryAsync_ReturnsTheError_ForAFormToShow_InsteadOfTheBanner()
+    {
+        await using var f = new ShellFixture().Start(Statuses.Connected());
+        await ShellFixture.Until(() => f.Shell.Session is not null, "the session");
+        Assert.Equal("refused", await f.Shell.TryAsync((_, _) => Task.FromException<string?>(new ControlException("refused"))));
+        Assert.Null(f.Shell.Message);
+        Assert.Null(await f.Shell.TryAsync((_, _) => Task.FromResult<string?>("done")));
+        Assert.Equal("done", f.Shell.Message);
+    }
+
+    [Fact]
+    public async Task Overlays_PushAndPop_DialogsSitOverCovers_AndEachIsClosedOnce()
+    {
+        await using var f = new ShellFixture().Start(Statuses.Connected());
+        var shell = f.Shell;
+        Assert.Null(shell.Current);
+        Assert.False(shell.Pop());
+
+        var dialog = new Overlay(dialog: true);
+        var cover = new OtherOverlay();
+        shell.Push(dialog);
+        shell.Push(cover); // a cover opened later still sits below the dialog
+        Assert.Same(dialog, shell.Current);
+        Assert.Same(dialog, shell.CurrentDialog);
+        Assert.Same(cover, shell.CurrentCover);
+
+        Assert.True(shell.Pop());
+        Assert.Equal(1, dialog.Closed);
+        Assert.Same(cover, shell.Current);
+        Assert.Null(shell.CurrentDialog);
+
+        shell.Close(dialog); // not open any more: nothing happens
+        Assert.Equal(1, dialog.Closed);
+        Assert.True(shell.Pop());
+        Assert.Empty(shell.Overlays);
+    }
+
+    [Fact]
+    public async Task Overlays_PushReplacesOneOfTheSameType_AndMovesTheSameOneToTheTop()
+    {
+        await using var f = new ShellFixture().Start(Statuses.Connected());
+        var shell = f.Shell;
+        var first = new Overlay();
+        var other = new OtherOverlay();
+        shell.Push(first);
+        shell.Push(other);
+        shell.Push(first); // already open: to the top, not closed
+        Assert.Equal(0, first.Closed);
+        Assert.Equal([other, first], shell.Overlays);
+
+        var second = new Overlay();
+        shell.Push(second);
+        Assert.Equal(1, first.Closed);
+        Assert.Equal([other, second], shell.Overlays);
+        Assert.Same(second, shell.Open<Overlay>());
+    }
+
+    [Fact]
+    public async Task Back_ClosesTheLog_ThenSettings_ThenTheMessage()
+    {
+        await using var f = new ShellFixture().Start(Statuses.Connected(Statuses.Folder()));
+        await ShellFixture.Until(() => f.Shell.Page is DashboardViewModel);
+        f.Shell.OpenSettingsCommand.Execute(null);
+        await f.Shell.OpenLogCommand.ExecuteAsync(null);
+        f.Shell.ShowMessage("Synced.");
+        Assert.True(f.Shell.CoverFillsHeight);
+
+        Assert.True(f.Shell.GoBack());
+        Assert.Null(f.Shell.Open<LogViewModel>());
+        Assert.IsType<SettingsViewModel>(f.Shell.Current);
+        Assert.False(f.Shell.CoverFillsHeight);
+        Assert.True(f.Shell.GoBack());
+        Assert.Null(f.Shell.Current);
+        Assert.True(f.Shell.GoBack());
+        Assert.Null(f.Shell.Message);
+        Assert.False(f.Shell.GoBack());
+    }
+
+    // ── Pairing links ─────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task AnOpenedLink_WaitsForTheEnrollmentForm_AndIsDroppedOnceEnrolled()
+    {
+        var inbox = new PairingLinkInbox();
+        Assert.False(inbox.Offer("https://example.com/"));
+        Assert.True(inbox.Offer("async://pair?s=http%3A%2F%2F192.168.1.5%3A5100&c=ABCD-EFGH-JKMN"));
+        Assert.False(inbox.Deliver(null)); // launched by the link: no shell yet
+
+        await using var f = new ShellFixture();
+        f.Agent.Status = Statuses.NotEnrolled();
+        f.Start();
+        inbox.Attach(f.Shell);
+        await ShellFixture.Until(() => f.Shell.Page is EnrollViewModel, "the enrollment form");
+        await ShellFixture.Until(() => !inbox.HasPending, "the link delivered");
+        Assert.Equal(("http://192.168.1.5:5100", "ABCD-EFGH-JKMN"), (f.Shell.Enroll.Server, f.Shell.Enroll.Code));
+        Assert.True(f.Shell.Enroll.UseCode);
+
+        await using var enrolled = await new ShellFixture().StartAndWait(Statuses.Connected());
+        await ShellFixture.Until(() => enrolled.Shell.Page is DashboardViewModel);
+        Assert.True(inbox.Offer("ASYNC://pair?s=https%3A%2F%2Fother&c=QQQQ-RRRR-SSSS"));
+        Assert.False(inbox.Deliver(enrolled.Shell));
+        Assert.False(inbox.HasPending); // of no use when enrolled: dropped
+    }
+
+    [Fact]
+    public async Task ALinkArrivingWhileTheFormShows_IsDeliveredAtOnce_AndAnotherShellIsNotFilled()
+    {
+        await using var f = new ShellFixture();
+        f.Agent.Status = Statuses.NotEnrolled();
+        f.Start();
+        var inbox = new PairingLinkInbox();
+        inbox.Attach(f.Shell);
+        await ShellFixture.Until(() => f.Shell.Page is EnrollViewModel, "the enrollment form");
+        Assert.False(inbox.Deliver(f.Shell)); // nothing pending
+
+        Assert.True(inbox.Offer("async://pair?s=https%3A%2F%2Fsync.example&c=WXYZ-2345-6789"));
+        Assert.True(inbox.Deliver(f.Shell));
+        Assert.Equal(("https://sync.example", "WXYZ-2345-6789"), (f.Shell.Enroll.Server, f.Shell.Enroll.Code));
+        Assert.False(inbox.HasPending);
+    }
 }

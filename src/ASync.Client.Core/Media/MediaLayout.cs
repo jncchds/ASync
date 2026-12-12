@@ -41,6 +41,22 @@ public static class MediaLayout
 
     public static string SidecarName(MediaAsset asset) => BaseName(asset) + ".json";
 
+    /// <summary>
+    /// Open layout: where a resource goes when the asset's original is at <paramref name="original"/> (its path template's path).
+    /// Further resources go beside it: <c>2026/03/IMG_0001.live.mov</c> for <c>2026/03/IMG_0001.HEIC</c>.
+    /// </summary>
+    public static string PlacedPath(string original, MediaResource resource)
+    {
+        if (resource.Role == MediaResource.Original) return original;
+        var slash = original.LastIndexOf('/');
+        var dot = original.LastIndexOf('.');
+        var stem = dot > slash + 1 ? original[..dot] : original;
+        return $"{stem}.{Safe(resource.Role.ToLowerInvariant(), 20, "extra")}{Extension(resource.FileName)}";
+    }
+
+    /// <summary>Open layout: where the sidecar of the asset whose original is at <paramref name="original"/> goes.</summary>
+    public static string SidecarPath(string original) => $"{ASync.Engine.Open.OpenFolder.MediaPath}/{original}.json";
+
     /// <summary>".jpg", ".heic", "" (lower case, at most 10 characters, only letters and digits).</summary>
     private static string Extension(string fileName)
     {
@@ -82,10 +98,12 @@ public sealed record MediaSidecar(
 {
     public const int Format = 1;
 
-    public static MediaSidecar For(MediaAsset asset, IReadOnlyDictionary<string, string> albumNames, MediaDetails details, string source) => new(
+    /// <param name="fileName">The name each resource is stored under (open layout); default <see cref="MediaLayout.ResourceName"/>.</param>
+    public static MediaSidecar For(MediaAsset asset, IReadOnlyDictionary<string, string> albumNames, MediaDetails details, string source,
+        Func<MediaResource, string>? fileName = null) => new(
         asset.Id, asset.Kind, asset.FileName, asset.OriginalResource.Mime, asset.Size, asset.Modified, asset.Taken,
         [.. asset.AlbumIds.Select(id => new MediaAlbumRef(id, albumNames.TryGetValue(id, out var n) ? n : ""))],
-        [.. asset.Resources.Select(r => (r.Role, MediaLayout.ResourceName(asset, r), r.Size, r.Mime))],
+        [.. asset.Resources.Select(r => (r.Role, fileName?.Invoke(r) ?? MediaLayout.ResourceName(asset, r), r.Size, r.Mime))],
         asset.Width, asset.Height, asset.DurationMs, details.Latitude, details.Longitude, asset.Favourite, asset.Screenshot, asset.RelativePath, source);
 
     private static string Iso(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);

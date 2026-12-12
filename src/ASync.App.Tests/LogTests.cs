@@ -19,7 +19,7 @@ public class LogTests
         lines?.Invoke(f.Agent);
         await f.StartAndWait(Statuses.Connected());
         await f.Shell.OpenLogCommand.ExecuteAsync(null);
-        return (f, f.Shell.LogPage!);
+        return (f, f.Shell.Open<LogViewModel>()!);
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class LogTests
         await ShellFixture.Until(() => log.Lines.Count == 1, "the followed line");
 
         log.TogglePauseCommand.Execute(null);
-        Assert.Equal("▶ Follow live", log.PauseText);
+        Assert.Equal("Follow live", log.PauseText);
         f.Agent.Log.Write(LogSeverity.Information, "Docs", "Comparing the two sides…");
         await Task.Delay(LogViewModel.FollowEvery * 2.5, TestContext.Current.CancellationToken);
         Assert.Single(log.Lines);
@@ -75,11 +75,15 @@ public class LogTests
         await using var _ = f;
         Assert.Equal(3, log.Lines.Count);
 
-        await log.SetLevelCommand.ExecuteAsync(LogFilterLevel.Warnings);
+        Assert.Equal(["Debug", "Info", "Warning", "Error"], LogViewModel.Levels.Select(l => l.Label));
+        Assert.Equal("Info", log.SelectedLevel.Label);
+        log.SelectedLevel = LogViewModel.Levels[2];
+        await ShellFixture.Until(() => log.Lines.Count == 1, "warnings and up");
         Assert.Equal(["Could not read IMG_1.jpg"], log.Lines.Select(l => l.Message));
-        Assert.True(log.IsWarnings);
+        Assert.Equal("No log lines that match the filter.", log.SelectedLevel == LogViewModel.Levels[1] ? "" : log.EmptyText);
 
-        await log.SetLevelCommand.ExecuteAsync(LogFilterLevel.Info);
+        log.SelectedLevel = LogViewModel.Levels[1];
+        await ShellFixture.Until(() => log.Lines.Count == 3, "info and up");
         log.SelectedSource = "Docs";
         await ShellFixture.Until(() => log.Lines.Count == 1, "the folder's lines");
         Assert.Equal("Listing the storage…", log.Lines[0].Message);
@@ -120,7 +124,7 @@ public class LogTests
         Assert.False(log.IsEmpty);
 
         Assert.True(f.Shell.GoBack());
-        Assert.Null(f.Shell.LogPage);
+        Assert.Null(f.Shell.Open<LogViewModel>());
     }
 
     [AvaloniaFact]
@@ -139,10 +143,10 @@ public class LogTests
 
         Named<Button>(window, "LogButton").Command!.Execute(null);
         await Pump(() => window.GetVisualDescendants().OfType<LogView>().Any(v => v.IsEffectivelyVisible)
-                         && f.Shell.LogPage is { Lines.Count: 4 });
+                         && f.Shell.Open<LogViewModel>() is { Lines.Count: 4 });
         Assert.Equal(4, Named<ListBox>(window, "LogLines").ItemCount);
 
-        f.Shell.LogPage!.Lines[0].IsOpen = true;
+        f.Shell.Open<LogViewModel>()!.Lines[0].IsOpen = true;
         await Pump(() => true);
         Screenshot(window, "desktop-log");
         Assert.True(Named<TextBlock>(window, "LogButtonLabel").IsEffectivelyVisible);
@@ -156,10 +160,10 @@ public class LogTests
         window.Width = 1000;
         await Pump(() => true);
 
-        Named<Button>(window, "LevelErrors").Command!.Execute(Named<Button>(window, "LevelErrors").CommandParameter);
-        await Pump(() => f.Shell.LogPage!.Lines.Count == 1);
+        Named<ComboBox>(window, "LogLevel").SelectedItem = LogViewModel.Levels[3]; // Error
+        await Pump(() => f.Shell.Open<LogViewModel>()!.Lines.Count == 1);
         Named<Button>(window, "CloseLog").Command!.Execute(null);
-        await Pump(() => f.Shell.LogPage is null);
+        await Pump(() => f.Shell.Open<LogViewModel>() is null);
     }
 
     [AvaloniaFact]
@@ -178,8 +182,8 @@ public class LogTests
         await Pump(() => f.Shell.Status is not null);
 
         await f.Shell.OpenLogCommand.ExecuteAsync(null);
-        await Pump(() => window.GetVisualDescendants().OfType<LogView>().Any(v => v.IsEffectivelyVisible) && f.Shell.LogPage is { Lines.Count: 4 });
-        f.Shell.LogPage!.Lines[0].IsOpen = true;
+        await Pump(() => window.GetVisualDescendants().OfType<LogView>().Any(v => v.IsEffectivelyVisible) && f.Shell.Open<LogViewModel>() is { Lines.Count: 4 });
+        f.Shell.Open<LogViewModel>()!.Lines[0].IsOpen = true;
         await Pump(() => true);
         window.UpdateLayout();
 

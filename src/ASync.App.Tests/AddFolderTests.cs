@@ -11,7 +11,7 @@ using Avalonia.VisualTree;
 namespace ASync.App.Tests;
 
 /// <summary>
-/// Adding folders from the app (task 18): New folder and Add this device to a folder against a fake agent: what is sent,
+/// Adding folders from the app: New folder and Add this device to a folder against a fake agent: what is sent,
 /// the defaults, the local folder from the platform's pickers (the All files access picker on a phone), the refusal with
 /// "May add folders" off, the server's errors, the encryption setup and the recovery key afterwards; and the view.
 /// </summary>
@@ -37,7 +37,7 @@ public sealed class AddFolderTests : IDisposable
     private static async Task<AddFolderViewModel> OpenAsync(ShellFixture f, bool join = false)
     {
         await f.Shell.OpenAddFolderAsync(join);
-        return f.Shell.AddFolderPage ?? throw new InvalidOperationException("No page.");
+        return f.Shell.Open<AddFolderViewModel>() ?? throw new InvalidOperationException("No page.");
     }
 
     // ── New folder ────────────────────────────────────────────────────────────
@@ -51,7 +51,7 @@ public sealed class AddFolderTests : IDisposable
         Assert.Contains("folder-options", f.Agent.Calls);
         Assert.True(page.ShowNewForm);
         Assert.False(page.IsRefused);
-        Assert.Equal(["NAS (SFTP)", "Server disk (server disk, shared)"], page.Storages.Select(s => s.Label));
+        Assert.Equal(["NAS (SFTP)", "Server disk (Server disk, shared)"], page.Storages.Select(s => s.Label));
         Assert.Equal(7, page.SelectedStorage?.Id);
         Assert.Equal(SyncMode.TwoWay, page.Mode);
         Assert.Equal(60, page.SelectedInterval.Minutes);
@@ -74,7 +74,7 @@ public sealed class AddFolderTests : IDisposable
         f.Platform.NextPick = "/home/me/Camera";
         var page = await OpenAsync(f);
         page.Name = "Camera";
-        page.IsMirror = true;
+        page.Choose(FolderKind.Files, SyncMode.Mirror);
         Assert.True(page.ShowDirection);
         page.IsDownload = true;
         page.SelectedStorage = page.Storages[1];
@@ -85,10 +85,11 @@ public sealed class AddFolderTests : IDisposable
 
         await page.SubmitCommand.ExecuteAsync(null);
 
-        Assert.Contains("create-folder Camera Mirror Transport 8 camera 15 /home/me/Camera Download", f.Agent.Calls);
-        Assert.Null(f.Shell.AddFolderPage);
+        Assert.Equal(FolderEncryption.None, page.Encryption); // ordinary files on the storage unless asked
+        Assert.Contains("create-folder Camera Mirror None 8 camera 15 /home/me/Camera Download", f.Agent.Calls);
+        Assert.Null(f.Shell.Open<AddFolderViewModel>());
         Assert.Equal("\"Camera\" was created.", f.Shell.Message);
-        Assert.Null(f.Shell.Dialog);
+        Assert.Null(f.Shell.Open<UnlockViewModel>());
     }
 
     [Fact]
@@ -104,11 +105,11 @@ public sealed class AddFolderTests : IDisposable
         page.SelectedChangeDelay = AddFolderViewModel.ChangeDelays.Single(d => d.Seconds == 1800);
         Assert.Contains("at the latest 120 minutes after the first change", page.ChangeDelayHint);
         Assert.Contains("conflict", page.ChangeDelayHint); // TwoWay
-        page.IsMirror = true;
+        page.Choose(FolderKind.Files, SyncMode.Mirror);
         Assert.DoesNotContain("conflict", page.ChangeDelayHint);
-        page.IsBackup = true;
+        page.Choose(FolderKind.Files, SyncMode.Backup);
         Assert.False(page.ShowChangeDelay);
-        page.IsTwoWay = true;
+        page.Choose(FolderKind.Files, SyncMode.TwoWay);
 
         page.Name = "Work";
         await page.ChooseLocalCommand.ExecuteAsync(null);
@@ -117,26 +118,20 @@ public sealed class AddFolderTests : IDisposable
     }
 
     [Fact]
-    public async Task NewFolder_EndToEnd_IsBackupOnly_AndGoesStraightIntoTheEncryptionSetup()
+    public async Task NewFolder_EndToEnd_InAnyMode_GoesStraightIntoTheEncryptionSetup()
     {
         await using var f = await StartAsync();
         var page = await OpenAsync(f);
         page.Name = "Vault";
         page.LocalPath = "/home/me/vault";
-        Assert.False(page.CanEncrypt);
-        page.IsBackup = true;
-        Assert.True(page.CanEncrypt);
-        page.EndToEnd = true;
-        page.IsTwoWay = true; // switching away turns it off
-        Assert.False(page.EndToEnd);
-        page.IsBackup = true;
-        page.EndToEnd = true;
+        page.Choose(FolderKind.Files, SyncMode.TwoWay);
+        page.SelectedEncryption = AddFolderViewModel.EncryptionChoices[2]; // End-to-end
 
         await page.SubmitCommand.ExecuteAsync(null);
 
-        Assert.Contains("create-folder Vault Backup EndToEnd 7 vault 60 /home/me/vault -", f.Agent.Calls);
-        Assert.Null(f.Shell.AddFolderPage);
-        Assert.True(f.Shell.Dialog is { IsSetup: true, FolderId: 42, FolderName: "Vault" });
+        Assert.Contains("create-folder Vault TwoWay EndToEnd 7 vault 60 /home/me/vault -", f.Agent.Calls);
+        Assert.Null(f.Shell.Open<AddFolderViewModel>());
+        Assert.True(f.Shell.Open<UnlockViewModel>() is { IsSetup: true, FolderId: 42, FolderName: "Vault" });
     }
 
     [Fact]
@@ -145,18 +140,18 @@ public sealed class AddFolderTests : IDisposable
         await using var f = await StartAsync(s => s.Agent.CreatedRecoveryKey = "AAAA-BBBB-CCCC-DDDD");
         var page = await OpenAsync(f);
         page.Name = "Phone";
-        page.IsBackup = true;
+        page.Choose(FolderKind.Files, SyncMode.Backup);
         page.LocalPath = "/home/me/phone";
 
         await page.SubmitCommand.ExecuteAsync(null);
 
-        Assert.Same(page, f.Shell.AddFolderPage);
+        Assert.Same(page, f.Shell.Open<AddFolderViewModel>());
         Assert.Equal("AAAA-BBBB-CCCC-DDDD", page.RecoveryKey);
         Assert.False(page.ShowNewForm);
         Assert.False(page.SubmitCommand.CanExecute(null));
         page.CloseCommand.Execute(null);
         Assert.Null(page.RecoveryKey); // not kept
-        Assert.Null(f.Shell.AddFolderPage);
+        Assert.Null(f.Shell.Open<AddFolderViewModel>());
     }
 
     [Fact]
@@ -170,7 +165,7 @@ public sealed class AddFolderTests : IDisposable
 
         await page.SubmitCommand.ExecuteAsync(null);
 
-        Assert.Same(page, f.Shell.AddFolderPage);
+        Assert.Same(page, f.Shell.Open<AddFolderViewModel>());
         Assert.Contains("overlaps the folder", page.Error);
         Assert.False(page.IsRefused);
 
@@ -208,7 +203,7 @@ public sealed class AddFolderTests : IDisposable
     public async Task TurnedOffWhileTheFormWasOpen_The403BecomesTheRefusal()
     {
         await using var f = await StartAsync(s => s.Agent.AddFails =
-            new ControlException("Adding folders from this device is turned off. Allowed in the web UI under Devices (\"May add folders\")."));
+            new ControlException("Adding folders from this device is turned off. Allowed in the web UI under Devices (\"May add folders\").", refused: true));
         var page = await OpenAsync(f, join: true);
         page.SelectedFolder = page.JoinableFolders[0];
         page.LocalPath = "/home/me/p";
@@ -236,10 +231,10 @@ public sealed class AddFolderTests : IDisposable
     {
         await using var f = await StartAsync();
         var page = await OpenAsync(f, join: true);
-        Assert.Equal("Add this computer to a folder", page.Title);
+        Assert.Equal("Add folder", page.Title);
         Assert.Equal(["Music", "Photos", "Vault"], page.JoinableFolders.Select(j => j.Name));
-        Assert.Equal("Mirror · NAS: music · no devices yet", page.JoinableFolders[0].Description);
-        Assert.Equal("Backup, end-to-end · NAS: vault · laptop", page.JoinableFolders[2].Description);
+        Assert.Equal("Mirror · 🔒 Encrypted · NAS: music · no devices yet", page.JoinableFolders[0].Description);
+        Assert.Equal("Backup · 🔒 End-to-end · NAS: vault · laptop", page.JoinableFolders[2].Description);
         Assert.False(page.SubmitCommand.CanExecute(null));
 
         page.SelectedFolder = page.JoinableFolders[0];
@@ -249,7 +244,7 @@ public sealed class AddFolderTests : IDisposable
         await page.SubmitCommand.ExecuteAsync(null);
 
         Assert.Contains("join-folder 6 /home/me/Music Upload", f.Agent.Calls);
-        Assert.Null(f.Shell.AddFolderPage);
+        Assert.Null(f.Shell.Open<AddFolderViewModel>());
         Assert.Equal("joined", f.Shell.Message);
     }
 
@@ -265,7 +260,7 @@ public sealed class AddFolderTests : IDisposable
         await page.SubmitCommand.ExecuteAsync(null);
 
         Assert.Contains("join-folder 9 /home/me/Vault -", f.Agent.Calls);
-        Assert.True(f.Shell.Dialog is { IsUnlock: true, FolderId: 9 });
+        Assert.True(f.Shell.Open<UnlockViewModel>() is { IsUnlock: true, FolderId: 9 });
     }
 
     [Fact]
@@ -274,9 +269,9 @@ public sealed class AddFolderTests : IDisposable
         await using var f = await StartAsync(s => s.Agent.FolderOptions = s.Agent.FolderOptions with { Folders = [] });
         var page = await OpenAsync(f, join: true);
         Assert.True(page.HasNothingToJoin);
-        page.SwitchCommand.Execute("new");
+        page.IsCreating = true;
         Assert.True(page.ShowNewForm);
-        Assert.Equal("New folder", page.Title);
+        Assert.Equal("Add folder", page.Title);
     }
 
     // ── On a phone: the All files access picker ───────────────────────────────
@@ -300,23 +295,23 @@ public sealed class AddFolderTests : IDisposable
         page.Name = "Camera";
 
         await page.ChooseLocalCommand.ExecuteAsync(null);
-        var picker = f.Shell.FolderDialog ?? throw new InvalidOperationException("no picker");
+        var picker = f.Shell.Open<LocalFolderViewModel>() ?? throw new InvalidOperationException("no picker");
         Assert.True(picker.IsPicking);
         Assert.Contains("\"Camera\"", picker.Title);
         picker.OpenCommand.Execute("DCIM");
         await picker.UseThisFolderCommand.ExecuteAsync(null);
 
-        Assert.Null(f.Shell.FolderDialog);
+        Assert.Null(f.Shell.Open<LocalFolderViewModel>());
         Assert.Equal(Path.Combine(internalStorage, "DCIM"), page.LocalPath);
-        Assert.Same(page, f.Shell.AddFolderPage); // back on the form
+        Assert.Same(page, f.Shell.Open<AddFolderViewModel>()); // back on the form
         Assert.DoesNotContain(f.Agent.Calls, c => c.StartsWith("set-path", StringComparison.Ordinal));
 
         // Without the permission: the explanation, whose system picker fills the form too.
         storage.HasAllFilesAccess = false;
         f.Platform.NextPick = "content://com.android.externalstorage.documents/tree/primary%3ACamera";
         await page.ChooseLocalCommand.ExecuteAsync(null);
-        Assert.True(f.Shell.FolderDialog!.IsExplaining);
-        await f.Shell.FolderDialog.UseSystemPickerCommand.ExecuteAsync(null);
+        Assert.True(f.Shell.Open<LocalFolderViewModel>()!.IsExplaining);
+        await f.Shell.Open<LocalFolderViewModel>()!.UseSystemPickerCommand.ExecuteAsync(null);
         Assert.Equal("Internal storage › Camera", page.LocalDisplay);
     }
 
@@ -333,18 +328,17 @@ public sealed class AddFolderTests : IDisposable
         var page = await OpenAsync(f);
         await page.ChooseLocalCommand.ExecuteAsync(null);
         Assert.True(f.Shell.GoBack());
-        Assert.Null(f.Shell.FolderDialog);
-        Assert.Same(page, f.Shell.AddFolderPage);
+        Assert.Null(f.Shell.Open<LocalFolderViewModel>());
+        Assert.Same(page, f.Shell.Open<AddFolderViewModel>());
         Assert.True(f.Shell.GoBack());
-        Assert.Null(f.Shell.AddFolderPage);
+        Assert.Null(f.Shell.Open<AddFolderViewModel>());
     }
 
     [Fact]
-    public async Task TheDashboard_PointsToTheNewButtons()
+    public async Task TheDashboard_PointsToAddFolder()
     {
         await using var f = await StartAsync();
-        Assert.Contains("New folder…", f.Shell.Dashboard.NoFoldersHint);
-        Assert.Contains("Add to a folder…", f.Shell.Dashboard.NoFoldersHint);
+        Assert.Contains("Add folder…", f.Shell.Dashboard.NoFoldersHint);
     }
 
     // ── The view ──────────────────────────────────────────────────────────────
@@ -373,14 +367,14 @@ public sealed class AddFolderTests : IDisposable
         window.Show();
         await Pump(() => f.Shell.Status is not null && window.GetVisualDescendants().OfType<DashboardView>().Any());
 
-        Named<Button>(window, "NewFolder").Command!.Execute(null);
-        await Pump(() => f.Shell.AddFolderPage is { Loaded: true } && window.GetVisualDescendants().OfType<AddFolderView>().Any(v => v.IsEffectivelyVisible));
-        var page = f.Shell.AddFolderPage!;
+        Named<Button>(window, "AddFolder").Command!.Execute(null);
+        await Pump(() => f.Shell.Open<AddFolderViewModel>() is { Loaded: true } && window.GetVisualDescendants().OfType<AddFolderView>().Any(v => v.IsEffectivelyVisible));
+        var page = f.Shell.Open<AddFolderViewModel>()!;
 
         Named<TextBox>(window, "FolderName").Text = "Photos";
         Assert.Equal("Photos", page.Name);
         Assert.Equal("photos", Named<TextBox>(window, "RootPath").Text);
-        Named<RadioButton>(window, "ModeMirror").IsChecked = true;
+        window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.DataContext is FolderTypeChoice { Label: "Mirror" }).IsChecked = true;
         Assert.Equal(SyncMode.Mirror, page.Mode);
         Assert.True(Named<RadioButton>(window, "DirectionUpload").IsEffectivelyVisible);
         Named<TextBox>(window, "LocalPath").Text = "/home/me/Photos";
@@ -400,7 +394,7 @@ public sealed class AddFolderTests : IDisposable
         Assert.Equal("Photos", page.SelectedFolder?.Name);
 
         Named<Button>(window, "CloseAddFolder").Command!.Execute(null);
-        await Pump(() => f.Shell.AddFolderPage is null);
+        await Pump(() => f.Shell.Open<AddFolderViewModel>() is null);
     }
 
     /// <summary>
@@ -433,9 +427,9 @@ public sealed class AddFolderTests : IDisposable
         }
 
         await f.Shell.OpenAddFolderAsync(join: false);
-        var page = f.Shell.AddFolderPage!;
+        var page = f.Shell.Open<AddFolderViewModel>()!;
         page.Name = "Holiday photos";
-        page.IsMirror = true;
+        page.Choose(FolderKind.Files, SyncMode.Mirror);
         page.LocalPath = "/home/alice/Pictures/Holiday";
         await Save("add-folder");
 
@@ -446,19 +440,21 @@ public sealed class AddFolderTests : IDisposable
         await Save("add-folder-join");
     }
 
+    private const string Refused = "Adding folders from this device is turned off. Allowed in the web UI under Devices (\"May add folders\").";
+
     [AvaloniaFact]
     public async Task TheView_ShowsTheRefusal()
     {
         var f = new ShellFixture();
-        f.Agent.FolderOptions = new DeviceFolderOptionsDto(false, AddFolderViewModel.FolderOptionsRefusal, [], []);
+        f.Agent.FolderOptions = new DeviceFolderOptionsDto(false, Refused, [], []);
         f.Start(Statuses.Connected());
         await using var _ = f;
         var window = new Window { Width = 360, Height = 760, Content = new ShellView { DataContext = f.Shell } };
         window.Show();
         await Pump(() => f.Shell.Status is not null);
         await f.Shell.OpenAddFolderAsync(join: false);
-        await Pump(() => f.Shell.AddFolderPage is { Loaded: true });
-        Assert.Equal(AddFolderViewModel.FolderOptionsRefusal, Named<TextBlock>(window, "RefusalText").Text);
+        await Pump(() => f.Shell.Open<AddFolderViewModel>() is { Loaded: true });
+        Assert.Equal(Refused, Named<TextBlock>(window, "RefusalText").Text);
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), c => c.Name == "NewFolderForm" && c.IsEffectivelyVisible);
     }
 }

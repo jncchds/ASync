@@ -20,12 +20,14 @@ using Stream = System.IO.Stream;
 namespace ASync.App.Android;
 
 /// <summary>
-/// The permission to read photos and videos (task 19): READ_MEDIA_IMAGES and READ_MEDIA_VIDEO on Android 13+, with Android 14's
+/// The permission to read photos and videos: READ_MEDIA_IMAGES and READ_MEDIA_VIDEO on Android 13+, with Android 14's
 /// READ_MEDIA_VISUAL_USER_SELECTED ("Select photos": partial access); READ_EXTERNAL_STORAGE before 13; All files access also lets
 /// MediaStore show everything. ACCESS_MEDIA_LOCATION keeps the location in the originals (<see cref="MediaStore.SetRequireOriginal"/>).
 /// </summary>
 public sealed class AndroidPhotoAccess : IPhotoAccess
 {
+    public PhotoTexts Texts => AndroidTexts.Photos;
+
     public static readonly AndroidPhotoAccess Instance = new();
     public const int RequestCode = 3;
 
@@ -266,7 +268,7 @@ public sealed class AndroidMediaLibrary(Context context) : IMediaLibrary
 }
 
 /// <summary>
-/// New photos and videos start a backup (task 19): a one-time WorkManager job with MediaStore content-URI triggers on the image and
+/// New photos and videos start a backup: a one-time WorkManager job with MediaStore content-URI triggers on the image and
 /// video collections (JobScheduler's TriggerContentUri: it fires on changes made after it was scheduled), a few seconds' update delay
 /// so a burst of photos is one run, and the network as its constraint. When it fires it runs every Photos folder as an automatic run
 /// (their run conditions apply: on mobile data a Wi-Fi-only folder waits for its periodic job), then schedules the next trigger

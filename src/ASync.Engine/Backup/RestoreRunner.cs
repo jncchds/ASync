@@ -1,4 +1,5 @@
 using ASync.Engine.Repository;
+using ASync.Engine.Storage;
 
 namespace ASync.Engine.Backup;
 
@@ -39,7 +40,8 @@ public sealed class RestoreRunner(Repository.Repository repository)
                    ?? throw new FileNotFoundException($"'{options.SubPath}' is not in the snapshot.");
         }
 
-        async Task RestoreNodeAsync(TreeNode n, string path)
+        // Snapshot-relative paths: open-layout snapshots may find a file's content in the live file at that path.
+        async Task RestoreNodeAsync(TreeNode n, string path, string relative)
         {
             ct.ThrowIfCancellationRequested();
             try
@@ -49,7 +51,7 @@ public sealed class RestoreRunner(Repository.Repository repository)
                     case NodeType.Directory:
                         Directory.CreateDirectory(path);
                         foreach (var child in (await repository.LoadTreeAsync(n.Subtree!.Value, ct)).Nodes)
-                            await RestoreNodeAsync(child, Path.Combine(path, SafeName(child.Name)));
+                            await RestoreNodeAsync(child, Path.Combine(path, SafeName(child.Name)), relative.Length == 0 ? child.Name : $"{relative}/{child.Name}");
                         if (n.Name.Length > 0) Directory.SetLastWriteTimeUtc(path, FromMs(n.Modified));
                         break;
                     case NodeType.Symlink:
@@ -58,7 +60,7 @@ public sealed class RestoreRunner(Repository.Repository repository)
                         restored++;
                         break;
                     case NodeType.File:
-                        await RestoreFileAsync(n, path);
+                        await RestoreFileAsync(n, path, relative);
                         break;
                 }
             }
@@ -68,7 +70,7 @@ public sealed class RestoreRunner(Repository.Repository repository)
             }
         }
 
-        async Task RestoreFileAsync(TreeNode n, string path)
+        async Task RestoreFileAsync(TreeNode n, string path, string relative)
         {
             var existing = new FileInfo(path);
             if (options.SkipUnchanged && existing.Exists && existing.Length == n.Size && BackupRunner.Ms(existing.LastWriteTimeUtc) == n.Modified)
@@ -82,10 +84,8 @@ public sealed class RestoreRunner(Repository.Repository repository)
             try
             {
                 await using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))
-                {
-                    foreach (var id in n.Content ?? [])
-                        await output.WriteAsync(await repository.ReadBlobAsync(id, ct), ct);
-                }
+                await using (var input = await repository.OpenFileAsync(n, relative, ct))
+                    await input.CopyToAsync(output, ct);
                 if (new FileInfo(temp).Length != n.Size) throw new InvalidDataException("Restored size does not match the snapshot.");
                 File.SetLastWriteTimeUtc(temp, FromMs(n.Modified));
                 if (n.Mode is int mode && !OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, (UnixFileMode)mode);
@@ -100,7 +100,7 @@ public sealed class RestoreRunner(Repository.Repository repository)
         }
 
         var destination = node.Name.Length == 0 ? target : Path.Combine(target, SafeName(node.Name));
-        await RestoreNodeAsync(node, destination);
+        await RestoreNodeAsync(node, destination, StoragePath.Normalize(options.SubPath));
         return new RestoreResult(restored, skipped, bytes, errors);
     }
 

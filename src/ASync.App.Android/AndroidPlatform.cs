@@ -148,8 +148,6 @@ public sealed class AndroidPlatform(Func<MainActivity?> activity) : IPlatformSer
         manager.Notify(Math.Abs(HashCode.Combine(title, message)), notification);
     }
 
-    public void ApplyTheme(ThemeChoice theme) => App.ApplyTheme(theme);
-
     /// <summary>Android checks all three run conditions.</summary>
     public string? ConditionsNote => null;
 
@@ -161,8 +159,4 @@ public sealed class AndroidPlatform(Func<MainActivity?> activity) : IPlatformSer
 
     public ICollectionAccess? Contacts => AndroidCollectionAccess.Contacts;
     public ICollectionAccess? Calendars => AndroidCollectionAccess.Calendars;
-
-    public bool SupportsStartAtLogin => false;
-    public bool IsStartAtLoginEnabled() => false;
-    public void SetStartAtLogin(bool enabled) { }
 }

@@ -370,15 +370,11 @@ namespace ASync.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(10);
 
+                    b.Property<string>("ConversionJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("CreatedByDeviceId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CreatedByDeviceName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Encryption")
                         .IsRequired()
@@ -430,6 +426,13 @@ namespace ASync.Infrastructure.Migrations
                     b.Property<bool?>("LastPruneOk")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("Layout")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Repository");
+
                     b.Property<string>("Mode")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -439,6 +442,10 @@ namespace ASync.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PathTemplate")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("ProtectedRepositoryKey")
                         .HasColumnType("text");

@@ -51,7 +51,7 @@ public class SyncHub(DeviceConnections connections, ISyncNotifier notifier) : Hu
     }
 
     /// <summary>
-    /// A device telling that local changes of a folder wait for its quiet period (task 26) and when they will run, or (null) that
+    /// A device telling that local changes of a folder wait for its quiet period and when they will run, or (null) that
     /// none wait any more. Devices only; kept in memory while the device is connected, shown on the person's Folders page.
     /// </summary>
     public async Task ReportChangesWaiting(int folderId, DateTimeOffset? until)
@@ -62,7 +62,7 @@ public class SyncHub(DeviceConnections connections, ISyncNotifier notifier) : Hu
     }
 }
 
-/// <summary>One open hub connection of a device. <see cref="Browse"/>: what it last reported (null: an older agent).</summary>
+/// <summary>One open hub connection of a device. <see cref="Browse"/>: what it last reported (null: nothing yet).</summary>
 public sealed record DeviceConnection(string ConnectionId, Guid DeviceId, int UserId, HubCallerContext? Context, DateTime OpenedAt,
     DeviceBrowseState? Browse = null);
 

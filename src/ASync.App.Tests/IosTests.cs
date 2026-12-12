@@ -432,30 +432,4 @@ public sealed class IosTests : IDisposable
         Assert.Equal("Sync", Assert.Single(reply.Listing.Entries).Name);
         Assert.Equal(DeviceBrowseRefusal.OutOfReach, browser.Browse(new BrowseRequest(_home + "/Library", false, 100)).Refusal);
     }
-
-    // ── Pairing links ─────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task AnOpenedLink_WaitsForTheEnrollmentForm_AndIsDroppedOnceEnrolled()
-    {
-        var inbox = new PairingLinkInbox();
-        Assert.False(inbox.Offer("https://example.com/"));
-        Assert.True(inbox.Offer("async://pair?s=http%3A%2F%2F192.168.1.5%3A5100&c=ABCD-EFGH-JKMN"));
-        Assert.False(inbox.Deliver(null)); // launched by the link: no shell yet
-
-        await using var f = new ShellFixture();
-        f.Agent.Status = Statuses.NotEnrolled();
-        f.Start();
-        inbox.Attach(f.Shell);
-        await ShellFixture.Until(() => f.Shell.Page is EnrollViewModel, "the enrollment form");
-        await ShellFixture.Until(() => !inbox.HasPending, "the link delivered");
-        Assert.Equal(("http://192.168.1.5:5100", "ABCD-EFGH-JKMN"), (f.Shell.Enroll.Server, f.Shell.Enroll.Code));
-        Assert.True(f.Shell.Enroll.UseCode);
-
-        await using var enrolled = await new ShellFixture().StartAndWait(Statuses.Connected());
-        await ShellFixture.Until(() => enrolled.Shell.Page is DashboardViewModel);
-        Assert.True(inbox.Offer("ASYNC://pair?s=https%3A%2F%2Fother&c=QQQQ-RRRR-SSSS"));
-        Assert.False(inbox.Deliver(enrolled.Shell));
-        Assert.False(inbox.HasPending); // of no use when enrolled: dropped
-    }
 }

@@ -12,11 +12,19 @@ namespace ASync.Client.Core;
 /// A folder's storage, reached through the server's gateway (<c>/api/sync/folders/{id}/storage</c>). The sync engine
 /// runs on the device against this exactly as it would against a local disk.
 /// </summary>
-public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : IStorageBackend
+public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : IStorageBackend, IContentHashing
 {
     private string Base => $"api/sync/folders/{folderId}/storage";
 
     private static string Q(string value) => Uri.EscapeDataString(value);
+
+    public async Task<byte[]?> Sha256Async(string path, CancellationToken ct = default)
+    {
+        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Base}/hash?path={Q(StoragePath.Normalize(path))}"), ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await CheckAsync(response, path, ct);
+        return Convert.FromHexString((await response.Content.ReadFromJsonAsync<StorageHashDto>(AsyncApiClient.Json, ct))!.Sha256);
+    }
 
     public async Task<StorageEntry?> StatAsync(string path, CancellationToken ct = default)
     {
@@ -231,6 +239,12 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
     public async Task DeleteAsync(string path, CancellationToken ct = default)
     {
         using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Delete, $"{Base}/file?path={Q(StoragePath.Normalize(path))}"), ct);
+        await CheckAsync(response, path, ct);
+    }
+
+    public async Task DeleteDirectoryIfEmptyAsync(string path, CancellationToken ct = default)
+    {
+        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Delete, $"{Base}/directory?path={Q(StoragePath.Normalize(path))}"), ct);
         await CheckAsync(response, path, ct);
     }
 

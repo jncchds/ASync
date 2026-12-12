@@ -19,7 +19,7 @@ namespace ASync.Tests.Api;
 public class ApiAddFoldersTests(ApiWorld world) : IClassFixture<ApiWorld>
 {
     private static SaveFolderRequest Folder(string name, string root, int backend, SyncMode mode = SyncMode.TwoWay,
-        FolderEncryption encryption = FolderEncryption.Transport) =>
+        FolderEncryption encryption = FolderEncryption.None) =>
         new(name, mode, encryption, FolderKind.Files, backend, root, IntervalMinutes: 15);
 
     private async Task<HttpResponseMessage> CreateAsync(string deviceToken, SaveFolderRequest folder, string localPath = "/home/alice/new",
@@ -128,18 +128,14 @@ public class ApiAddFoldersTests(ApiWorld world) : IClassFixture<ApiWorld>
         for (var i = 0; i < 50 && !events.Contains(SyncEvents.ConfigChanged); i++) await Task.Delay(100);
         Assert.Contains(SyncEvents.ConfigChanged, events);
 
-        // Alice's folder, with only the phone attached, marked where it came from; the phone syncs it.
+        // Alice's folder, with only the phone attached; the phone syncs it.
         using (var get = await world.SendAsync(HttpMethod.Get, $"api/folders/{created}", world.AliceToken))
         {
             var folder = (await get.Content.ReadFromJsonAsync<FolderDto>(ApiWorld.Json))!;
-            Assert.Equal("alice-phone", folder.AddedFromDevice);
             Assert.Equal([phone], folder.Devices.Select(d => d.DeviceId));
         }
         using (var mine = await world.SendAsync(HttpMethod.Get, "api/sync/folders", phoneToken))
             Assert.Contains(created, (await mine.Content.ReadFromJsonAsync<List<DeviceFolderDto>>(ApiWorld.Json))!.Select(f => f.FolderId));
-        // Folders made in the web UI say nothing.
-        using (var docs = await world.SendAsync(HttpMethod.Get, $"api/folders/{world.AliceFolder}", world.AliceToken))
-            Assert.Null((await docs.Content.ReadFromJsonAsync<FolderDto>(ApiWorld.Json))!.AddedFromDevice);
 
         // The same rules as the web UI: overlapping roots, someone else's back-end, Mirror without a direction,
         // end-to-end Mirror, no local path.
@@ -155,21 +151,21 @@ public class ApiAddFoldersTests(ApiWorld world) : IClassFixture<ApiWorld>
         }
         using (var mirror = await CreateAsync(phoneToken, Folder("Mirror", "mirror", world.AliceBackend, SyncMode.Mirror)))
             Assert.Contains("uploads or downloads", await MessageAsync(mirror));
-        using (var e2e = await CreateAsync(phoneToken, Folder("E2E", "e2e", world.AliceBackend, SyncMode.Mirror, FolderEncryption.EndToEnd), direction: MirrorDirection.Upload))
-            Assert.Contains("Backup folders", await MessageAsync(e2e));
         using (var noPath = await CreateAsync(phoneToken, Folder("Nowhere", "nowhere", world.AliceBackend), localPath: " "))
             Assert.Contains("location on the device", await MessageAsync(noPath));
         Assert.False(Directory.Exists(Path.Combine(world.StorageRoot, "alice", "nowhere")));
 
         // A Transport Backup folder: its repository and recovery key, once (not cached).
-        using (var backup = await CreateAsync(phoneToken, Folder("Phone backup", "phone-backup", world.AliceBackend, SyncMode.Backup)))
+        using (var backup = await CreateAsync(phoneToken, Folder("Phone backup", "phone-backup", world.AliceBackend, SyncMode.Backup, FolderEncryption.Transport)))
         {
             Assert.Equal(HttpStatusCode.OK, backup.StatusCode);
             Assert.Equal("no-store", backup.Headers.CacheControl?.ToString());
             Assert.False(string.IsNullOrEmpty((await backup.Content.ReadFromJsonAsync<DeviceFolderCreatedDto>(ApiWorld.Json))!.RecoveryKey));
         }
-        // An end-to-end one waits for this device to set it up.
+        // An end-to-end one (Backup, Mirror or two-way) waits for this device to set it up.
         using (var e2e = await CreateAsync(phoneToken, Folder("Private", "private", world.AliceBackend, SyncMode.Backup, FolderEncryption.EndToEnd)))
+            Assert.False((await e2e.Content.ReadFromJsonAsync<DeviceFolderCreatedDto>(ApiWorld.Json))!.Folder.RepositoryReady);
+        using (var e2e = await CreateAsync(phoneToken, Folder("E2E", "e2e", world.AliceBackend, SyncMode.Mirror, FolderEncryption.EndToEnd), direction: MirrorDirection.Upload))
             Assert.False((await e2e.Content.ReadFromJsonAsync<DeviceFolderCreatedDto>(ApiWorld.Json))!.Folder.RepositoryReady);
 
         // The owner edits and removes it in the web UI as usual.

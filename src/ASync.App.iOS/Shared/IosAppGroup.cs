@@ -5,9 +5,8 @@ using ASync.Contracts;
 namespace ASync.App.iOS;
 
 // Plain C# (BCL and the client library): built into the iOS head and the File Provider extension, and linked into
-// ASync.App.Tests. What the app and its File Provider extension (task 25) share: the app group's container with the store,
-// the decision whether the group is there at all (an unsigned or re-signed build may lack it), the move of task 21's store
-// into it, and the two small files the app writes for the extension (the folder list, the change signals).
+// ASync.App.Tests. What the app and its File Provider extension share: the app group's container with the store,
+// the decision whether the group is there at all (an unsigned or re-signed build may lack it), and the two small files the app writes for the extension (the folder list, the change signals).
 
 /// <summary>The identifiers the app and the extension agree on.</summary>
 public static class IosAppGroup
@@ -20,8 +19,7 @@ public static class IosAppGroup
 
     /// <summary>
     /// The Keychain group of the device key and the store's key (<c>$(AppIdentifierPrefix)ua.pp.chds.async</c>): the app's
-    /// own application identifier, so items the app made before the extension existed (task 21) are in it already. The
-    /// extension reaches it through its <c>keychain-access-groups</c> entitlement.
+    /// own application identifier. The extension reaches it through its <c>keychain-access-groups</c> entitlement.
     /// </summary>
     public const string KeychainGroupSuffix = "ua.pp.chds.async";
 
@@ -53,7 +51,7 @@ public static class AppGroupSupport
     /// <c>containerURLForSecurityApplicationGroupIdentifier</c> (nil without the entitlement: the unsigned .ipa, a sideloader
     /// that strips or renames the group), <paramref name="groupWritable"/> a write probe in it, <paramref name="replicatedProviders"/>
     /// iOS 16 or later (<c>NSFileProviderReplicatedExtension</c>). Without the group the store stays in the app's container
-    /// (task 21's place) and no domain is registered; the app runs as before.
+    /// and no domain is registered; the app runs as before.
     /// </summary>
     public static AppGroupDecision Decide(string home, string? groupContainer, bool groupWritable, bool replicatedProviders)
     {
@@ -65,117 +63,11 @@ public static class AppGroupSupport
             return new AppGroupDecision(false, own, null, IosAppGroup.NeedsSignedBuild,
                 "The app group's container cannot be written: the store stays in the app, the Files app shows no ASync location.");
         if (!replicatedProviders)
-            // The group is there; the store moves anyway (a later iOS update needs nothing more), but iOS 15 has no replicated
+            // The group is there and holds the store (a later iOS update needs nothing more), but iOS 15 has no replicated
             // File Provider extensions.
             return new AppGroupDecision(true, IosAppGroup.StoreIn(groupContainer), groupContainer, "The Files app location needs iOS 16 or later",
                 "iOS 15: no replicated File Provider; the store is in the app group already.");
         return new AppGroupDecision(true, IosAppGroup.StoreIn(groupContainer), groupContainer, null, "App group present: the store is shared with the File Provider.");
-    }
-}
-
-/// <summary>How the store's move into the app group went.</summary>
-public enum StoreMigrationResult
-{
-    /// <summary>No store in the app's container: a new install, or moved long ago.</summary>
-    NothingToMove,
-    /// <summary>Moved now.</summary>
-    Moved,
-    /// <summary>Both had a store: the group's (newer) one is used, the app's is left as it was (logged).</summary>
-    KeptShared,
-    /// <summary>Could not be moved (the reason is returned): the app's store stays in use this time.</summary>
-    Failed,
-}
-
-/// <summary>
-/// Moves task 21's store (Library/Application Support/async of the app's container) into the app group's container when
-/// the group is there. Both containers are on the same volume, so each entry is a rename; across volumes (never seen, but
-/// cheap to handle) it is copied to a temporary name and renamed. Entry by entry, so a move cut short (the app killed)
-/// continues at the next start: an entry already in the group is not moved again. The old directory goes once it is empty.
-/// The Keychain items do not move: they are in the app's own Keychain group, which the extension shares by entitlement.
-/// </summary>
-public static class StoreMigration
-{
-    private const string Marker = ".moved-to-app-group";
-
-    public static (StoreMigrationResult Result, string? Problem) Run(string from, string to)
-    {
-        try
-        {
-            if (!Directory.Exists(from)) return (StoreMigrationResult.NothingToMove, null);
-            var entries = Directory.EnumerateFileSystemEntries(from).Where(e => Path.GetFileName(e) != Marker).ToList();
-            if (entries.Count == 0)
-            {
-                TryDeleteDirectory(from);
-                return (StoreMigrationResult.NothingToMove, null);
-            }
-            Directory.CreateDirectory(to);
-            var targetHasIdentity = File.Exists(Path.Combine(to, "identity.json"));
-            var sourceHasIdentity = File.Exists(Path.Combine(from, "identity.json"));
-            var resumed = File.Exists(Path.Combine(from, Marker));
-            if (targetHasIdentity && sourceHasIdentity && !resumed)
-                return (StoreMigrationResult.KeptShared, "Both the app and the app group have a store; the app group's is used.");
-            File.WriteAllText(Path.Combine(from, Marker), DateTimeOffset.UtcNow.ToString("O"));
-            foreach (var entry in entries)
-            {
-                var target = Path.Combine(to, Path.GetFileName(entry));
-                if (File.Exists(target) || Directory.Exists(target))
-                {
-                    // Moved in a start that was cut short, or written by the group's side since: the group's copy wins.
-                    if (File.Exists(entry)) File.Delete(entry); else Directory.Delete(entry, recursive: true);
-                    continue;
-                }
-                MoveEntry(entry, target);
-            }
-            File.Delete(Path.Combine(from, Marker));
-            TryDeleteDirectory(from);
-            return (StoreMigrationResult.Moved, null);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return (StoreMigrationResult.Failed, e.Message);
-        }
-    }
-
-    private static void MoveEntry(string entry, string target)
-    {
-        var directory = Directory.Exists(entry);
-        try
-        {
-            if (directory) Directory.Move(entry, target); else File.Move(entry, target);
-            return;
-        }
-        catch (IOException) when (!File.Exists(target) && !Directory.Exists(target))
-        {
-            // Another volume: copy under a temporary name, then rename (a cut-short copy never looks moved).
-        }
-        var temp = target + ".moving";
-        if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true);
-        if (File.Exists(temp)) File.Delete(temp);
-        if (directory)
-        {
-            CopyDirectory(entry, temp);
-            Directory.Move(temp, target);
-            Directory.Delete(entry, recursive: true);
-        }
-        else
-        {
-            File.Copy(entry, temp);
-            File.Move(temp, target);
-            File.Delete(entry);
-        }
-    }
-
-    private static void CopyDirectory(string from, string to)
-    {
-        Directory.CreateDirectory(to);
-        foreach (var file in Directory.EnumerateFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
-        foreach (var dir in Directory.EnumerateDirectories(from)) CopyDirectory(dir, Path.Combine(to, Path.GetFileName(dir)));
-    }
-
-    private static void TryDeleteDirectory(string path)
-    {
-        try { if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }
 

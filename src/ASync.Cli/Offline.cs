@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ASync.Contracts;
+using ASync.Engine.Open;
 using ASync.Engine.Repository;
 using ASync.Engine.Storage;
 using ASync.Storage;
@@ -17,7 +18,8 @@ namespace ASync.Cli;
 ///   (<c>{"type": "S3", "endpoint": …, "bucket": …, …}</c>).</item>
 /// </list>
 /// It opens with a recovery key (standard or end-to-end folders), an end-to-end passphrase, or a key that the
-/// server's <c>secrets export-folder-keys</c> printed.
+/// server's <c>secrets export-folder-keys</c> printed. A folder of the open layout (<c>.async/layout.json</c>) is opened
+/// through its history store, so files still in the folder's tree restore from there; an unencrypted one needs no key.
 /// </summary>
 internal static class Offline
 {
@@ -53,8 +55,22 @@ internal static class Offline
         return prefix.Length == 0 ? backend : new PrefixedBackend(backend, prefix);
     }
 
+    /// <summary>The history of an unencrypted open-layout folder; null when the directory is something else.</summary>
+    public static async Task<Repository?> OpenUnencryptedAsync(IStorageBackend backend, CancellationToken ct) =>
+        (await OpenFolder.ReadLayoutAsync(backend, ct))?.Encryption == LayoutFile.None
+            ? (await OpenFolder.OpenUnencryptedAsync(backend, ct)).History
+            : null;
+
     public static async Task<Repository> OpenAsync(IStorageBackend backend, string secret, CancellationToken ct)
     {
+        if (await OpenFolder.ReadLayoutAsync(backend, ct) is not null)
+        {
+            try { return (await OpenFolder.OpenAsync(backend, history => Repository.OpenWithSecretAsync(history, secret, ct), ct)).History; }
+            catch (WrongKeyException)
+            {
+                throw new CliException("That key does not open this folder. Use the folder's recovery key (or, for an end-to-end folder, its passphrase).");
+            }
+        }
         if (!await Repository.ExistsAsync(backend, ct))
             throw new CliException("There is no backup repository there (no `config` file). Point --repo at the folder's directory on the storage.");
         try

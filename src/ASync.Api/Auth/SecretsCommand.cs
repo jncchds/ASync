@@ -70,7 +70,7 @@ public static class SecretsCommand
             .AddDataProtection().SetApplicationName("ASync").PersistKeysToDbContext<AppDbContext>().Services
             .BuildServiceProvider();
         var dataProtection = services.GetRequiredService<IDataProtectionProvider>();
-        var protector = dataProtection.CreateProtector(FolderService.RepositoryKeyPurpose);
+        var protector = dataProtection.CreateProtector(BackupRepositoryService.RepositoryKeyPurpose);
         var storage = new StorageBackendService(null!, dataProtection, configuration, TimeProvider.System);
 
         await using var scope = services.CreateAsyncScope();
@@ -92,7 +92,7 @@ public static class SecretsCommand
             Console.WriteLine();
             Console.WriteLine($"# Folder {f.Id} \"{f.Name}\" of {f.User?.Username ?? $"user {f.UserId}"}");
             Console.WriteLine($"#   storage   {where}");
-            Console.WriteLine($"#   directory {FolderService.StorageLocation(f)}");
+            Console.WriteLine($"#   directory {FolderMapper.StorageLocation(f)}");
             try
             {
                 Console.WriteLine($"folder-{f.Id}={RecoveryKey.Format(Convert.FromBase64String(protector.Unprotect(f.ProtectedRepositoryKey!)))}");
