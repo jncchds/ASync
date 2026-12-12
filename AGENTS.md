@@ -374,7 +374,8 @@ code lives in `Services/DeviceProvisioningService.cs` (API: `DevicesController` 
    takes the reinstall's public key, app version, push registration and reported albums/calendars, and is active again;
    the reinstall is revoked with `Device.ReplacedById` = the earlier one. `IDeviceRepository.ReclaimAsync` (one
    transaction) moves the reinstall's memberships to the earlier device where it is not in the folder yet and drops the
-   rest. Both devices get `device.revoked` and are disconnected.
+   rest. Both devices get `device.revoked` and are disconnected. The agent connects again by itself: SignalR does not
+   reconnect a connection the server closed, so its `Closed` event starts `SyncAgent.KeepConnectingAsync` (not when revoked).
    - **Sign-in follows the replacement:** a challenge for a revoked id with `ReplacedById` (up to 5 hops) is verified with the
      replacement's key over the id the client signed, and the token is for the replacement. `DeviceTokenDto` carries
      `DeviceId` and `DeviceName`; a client whose id differs switches (`AsyncApiClient.IdentityReplaced`: `AgentRuntime` and the
@@ -2769,7 +2770,7 @@ NSURL as the picker does), add-folder…, setup/unlock, signout, keyinfo, haskey
 **Contacts and calendars** (task 24): the Contacts framework and EventKit into task 20's collection trees, see "Contacts and calendars"
 → "iOS contacts and calendars (task 24)".
 
-**The Files app location** (task 25): the File Provider extension, the app group and the store's move into it, see "iOS File
+**The Files app location** (task 25): the File Provider extension, and the app group (the store lives there), see "iOS File
 Provider (task 25)". Since then the store is in the group's container when the build has the group.
 
 **Not yet:** the File Provider's search, recents and thumbnails (task 25's limits). The camera

@@ -26,6 +26,8 @@ public static class FileProviderDomains
     private static readonly Lock Gate = new();
     private static AgentRuntime? _runtime;
     private static string _signature = "";
+    /// <summary>The domain of the account signed in now (null: signed out); adding one takes iOS a while.</summary>
+    private static volatile string? _wanted;
     private static string? _registered;
     private static NSFileProviderDomain? _domain;
     private static Timer? _signal;
@@ -134,6 +136,7 @@ public static class FileProviderDomains
                 SharedAccount.Delete(shared);
                 FileProviderSignals.Reset(shared);
                 TryDelete(Path.Combine(shared, "known.json"));
+                _wanted = null;
                 if (Replicated) RemoveDomains(keep: null);
                 return;
             }
@@ -156,6 +159,7 @@ public static class FileProviderDomains
     private static void AddDomain(DeviceIdentity identity)
     {
         var id = SharedAccount.DomainId(identity.DeviceId);
+        _wanted = id;
         if (_registered == id) return;
         var domain = new NSFileProviderDomain(id, SharedAccount.DomainTitle(identity.ServerUrl));
         // Tests only: iOS adds a new location switched off until the person turns it on in Files (Browse → ⋯ → Edit); the smoke
@@ -166,6 +170,11 @@ public static class FileProviderDomains
             if (error is not null)
             {
                 Problem($"addDomain: {error.LocalizedDescription} ({error.Domain} {error.Code})");
+                return;
+            }
+            if (_wanted != id)
+            {
+                RemoveDomains(keep: _wanted); // signed out (or enrolled again) while iOS was still adding it
                 return;
             }
             _registered = id;
