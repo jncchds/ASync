@@ -162,20 +162,8 @@ jobs:
       - name: Build for the simulator
         run: scripts/package-ios.sh --simulator
 
-      - name: PostgreSQL for the smoke test's server
-        run: brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
-
-      # Into the server's wwwroot, which the smoke test publishes: its web UI screenshots of the iPhone's lists (scripts/web-shot.mjs).
-      - name: The web UI (for the smoke test's web screenshots)
-        working-directory: src/async-ui
-        run: npm ci --no-audit --no-fund && npm run build
-
-      # The server runs natively here (no Docker on macOS runners): a CI-only exception, see scripts/smoke-ios.sh.
-      - name: Smoke test on the simulator
-        run: |
-          mkdir -p artifacts/ios-screenshots
-          APP=artifacts/packages/ios/simulator/ASync.app SCREENSHOTS=artifacts/ios-screenshots scripts/smoke-ios.sh
-
+      # Signing and App Store Connect's check come before the smoke test, which takes half an hour: their problems show early.
+      # Unsigned first: it must not pick up anything of the signed build. Nothing is published before the smoke test passed.
       - name: The unsigned .ipa (SideStore / AltStore)
         run: scripts/package-ios.sh
 
@@ -228,6 +216,20 @@ jobs:
           echo "$APPSTORE_API_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_$APPSTORE_API_KEY_ID.p8"
           xcrun altool --validate-app -t ios -f "artifacts/packages/ios/ASync-$(tr -d '[:space:]' < VERSION).ipa" \
             --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_API_ISSUER_ID"
+
+      - name: PostgreSQL for the smoke test's server
+        run: brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
+
+      # Into the server's wwwroot, which the smoke test publishes: its web UI screenshots of the iPhone's lists (scripts/web-shot.mjs).
+      - name: The web UI (for the smoke test's web screenshots)
+        working-directory: src/async-ui
+        run: npm ci --no-audit --no-fund && npm run build
+
+      # The server runs natively here (no Docker on macOS runners): a CI-only exception, see scripts/smoke-ios.sh.
+      - name: Smoke test on the simulator
+        run: |
+          mkdir -p artifacts/ios-screenshots
+          APP=artifacts/packages/ios/simulator/ASync.app SCREENSHOTS=artifacts/ios-screenshots scripts/smoke-ios.sh
 
       - name: Upload to TestFlight
         if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && github.ref_type == 'tag'
