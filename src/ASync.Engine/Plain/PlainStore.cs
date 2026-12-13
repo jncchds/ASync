@@ -22,6 +22,7 @@ public sealed record TrashedFile(string Path, string StoragePath, DateTimeOffset
 /// kept for a while, under <c>.async/</c>:
 /// <code>
 /// .async/versions/&lt;path&gt;~&lt;stamp&gt;        an earlier version of &lt;path&gt;
+/// .async/versions/&lt;path&gt;/~&lt;stamp&gt;       the same, when the name is too long to take the stamp (see <see cref="IsLongName"/>)
 /// .async/trash/&lt;stamp&gt;/&lt;path&gt;            a deleted file
 /// .async/incoming/…                                 uploads in progress
 /// </code>
@@ -107,6 +108,7 @@ public sealed class PlainStore(IStorageBackend backend, Func<string, Cancellatio
         path = CheckPath(path);
         var directory = StoragePath.Combine(Versions, StoragePath.Parent(path));
         var prefix = path[(path.LastIndexOf('/') + 1)..] + "~";
+        if (IsLongName(path)) (directory, prefix) = (StoragePath.Combine(Versions, path), "~");
         var result = new List<FileVersion>();
         await foreach (var entry in backend.ListAsync(directory, ct: ct))
             if (!entry.IsDirectory && entry.Name.StartsWith(prefix, StringComparison.Ordinal) && ParseStamp(entry.Name[prefix.Length..]) is { } at)
@@ -122,7 +124,7 @@ public sealed class PlainStore(IStorageBackend backend, Func<string, Cancellatio
             var relative = entry.Path[(Versions.Length + 1)..];
             var tilde = relative.LastIndexOf('~');
             if (tilde > 0 && ParseStamp(relative[(tilde + 1)..]) is { } at)
-                result.Add(new FileVersion(relative[..tilde], entry.Path, at, entry.Size, entry.LastModified));
+                result.Add(new FileVersion(relative[..tilde].TrimEnd('/'), entry.Path, at, entry.Size, entry.LastModified));
         }
         return result;
     }
@@ -161,7 +163,7 @@ public sealed class PlainStore(IStorageBackend backend, Func<string, Cancellatio
 
     /// <summary>Where the version <paramref name="stamp"/> of <paramref name="path"/> is stored. Validates both.</summary>
     public static string VersionStoragePath(string path, string stamp) =>
-        IsStamp(stamp) ? $"{Versions}/{CheckPath(path)}~{stamp}" : throw new ArgumentException($"'{stamp}' is not a version.", nameof(stamp));
+        IsStamp(stamp) ? VersionPath(CheckPath(path), stamp) : throw new ArgumentException($"'{stamp}' is not a version.", nameof(stamp));
 
     /// <summary>Where the trashed file <paramref name="path"/> deleted at <paramref name="stamp"/> is stored. Validates both.</summary>
     public static string TrashStoragePath(string stamp, string path) =>
@@ -213,7 +215,16 @@ public sealed class PlainStore(IStorageBackend backend, Func<string, Cancellatio
         return normalized;
     }
 
-    private static string VersionPath(string path, DateTimeOffset at) => $"{Versions}/{path}~{Stamp(at)}";
+    private static string VersionPath(string path, DateTimeOffset at) => VersionPath(path, Stamp(at));
+
+    private static string VersionPath(string path, string stamp) => $"{Versions}/{path}{(IsLongName(path) ? "/" : "")}~{stamp}";
+
+    /// <summary>
+    /// Whether the name of <paramref name="path"/> leaves no room for <c>~&lt;stamp&gt;</c> within what file systems allow
+    /// (<see cref="StoragePath.MaxNameBytes"/>): its versions are then in a directory of that name.
+    /// </summary>
+    public static bool IsLongName(string path) =>
+        System.Text.Encoding.UTF8.GetByteCount(path.AsSpan(path.LastIndexOf('/') + 1)) > StoragePath.MaxNameBytes - 25;
 
     private static string Stamp(DateTimeOffset at) =>
         at.UtcDateTime.ToString(StampFormat, CultureInfo.InvariantCulture) + "-" + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(2));

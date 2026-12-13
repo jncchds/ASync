@@ -107,6 +107,29 @@ public sealed class OpenConversionTests : IDisposable
         Assert.Equal((0, 0, states[^1].Files.Count), (next.Stats.FilesNew, next.Stats.FilesChanged, next.Stats.FilesUnmodified));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFileWithAVeryLongName_IsConverted_ChangesEncryption_AndIsRestored(bool encrypted)
+    {
+        using var source = new TempDir();
+        source.File("Downloads/" + TestData.LongName, "torrent"u8.ToArray(), T0);
+        var storage = new LocalBackend(_dir.Sub("store"));
+        var repo = await TestData.NewRepositoryAsync(storage);
+        var snapshot = await new BackupRunner(repo).RunAsync(source.Path, new BackupOptions { Source = "laptop" });
+
+        var folder = await OpenLayoutConverter.FromRepositoryAsync(storage, OpenRepo, encrypted, encrypted ? [] : [KeyFile.ForOpen(repo.Keys)]);
+        Assert.Equal("torrent"u8.ToArray(), Assert.Single(await LiveTreeAsync(folder)).Value);
+        folder = await OpenLayoutConverter.ChangeEncryptionAsync(folder, !encrypted,
+            [encrypted ? KeyFile.ForOpen(repo.Keys) : KeyFile.ForServerKey(repo.Keys, ServerKey)]);
+        Assert.Equal("Downloads/" + TestData.LongName, Assert.Single(await LiveTreeAsync(folder)).Key);
+
+        await folder.History.LoadIndexAsync();
+        var target = _dir.Sub("restored");
+        Assert.Empty((await new RestoreRunner(folder.History).RunAsync(snapshot, target)).Errors);
+        Assert.Equal("Downloads/" + TestData.LongName, Assert.Single(TestData.ReadTree(target)).Key);
+    }
+
     [Fact]
     public async Task AnOlderSnapshot_CanBecomeTheTree()
     {

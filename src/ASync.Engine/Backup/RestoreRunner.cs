@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ASync.Engine.Repository;
 using ASync.Engine.Storage;
 
@@ -79,8 +81,12 @@ public sealed class RestoreRunner(Repository.Repository repository)
                 return;
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temp = path + ".async-tmp";
+            var directory = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(directory);
+            // Short, as the file's own name may already be as long as the file system allows; the same for the same file, so
+            // a restore run again replaces what an interrupted one left.
+            var nameHash = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(path)));
+            var temp = Path.Combine(directory, $".{Convert.ToHexStringLower(nameHash.AsSpan(0, 16))}.async-tmp");
             try
             {
                 await using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))

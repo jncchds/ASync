@@ -24,6 +24,7 @@ that old folders keep working and can be converted (section 9).
 .async/history/                the history store: a repository, format v2 (section 3): config, keys/, data/, index/, snapshots/, locks/, pending/, contents/
 .async/names/<siv>             encrypted folders: the full encrypted form of a name too long for the storage (section 2)
 .async/versions/<path>~<stamp> Mirror/TwoWay: an earlier version of a file (as today's plain layout)
+                               (<path>/~<stamp> when the name is over 230 bytes)
 .async/trash/<stamp>/<path>    Mirror/TwoWay: a deleted file (as today)
 .async/incoming/<key>          uploads in progress, moved into place when complete (as today)
 .async/media/<path>.json       Photos folders: the sidecar of the asset stored at <path> (section 7)

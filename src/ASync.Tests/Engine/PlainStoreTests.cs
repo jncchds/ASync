@@ -38,6 +38,35 @@ public class PlainStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task AFileWithAVeryLongName_KeepsVersions_CanBeTrashed_AndRestored()
+    {
+        var path = "d/" + TestData.LongName;
+        await _store.PutAsync(path, Text("v1"));
+        await _store.PutAsync(path, Text("v2"));
+        await _store.PutAsync("d/short.txt", Text("s1"));
+        await _store.PutAsync("d/short.txt", Text("s2"));
+
+        var version = Assert.Single(await _store.ListVersionsAsync(path));
+        Assert.Equal(version.StoragePath, PlainStore.VersionStoragePath(path, version.Stamp));
+        Assert.Equal((string[])["d/short.txt", path], (await _store.ListAllVersionsAsync()).Select(v => v.Path).Order(StringComparer.Ordinal));
+        await _store.RestoreAsync(version.StoragePath, path);
+        Assert.Equal("v1", await ReadAsync(path));
+
+        Assert.True(await _store.DeleteAsync(path));
+        Assert.Equal(path, Assert.Single(await _store.ListTrashAsync()).Path);
+        Assert.Equal(2, await _store.CleanUpAsync(TimeSpan.Zero, TimeSpan.FromDays(1)));
+    }
+
+    [Fact]
+    public void FitName_CutsTheStem_NeverTheLabelOrTheExtension()
+    {
+        Assert.Equal("a (1).txt", StoragePath.FitName("a", " (1)", ".txt"));
+        var fitted = StoragePath.FitName(new string('ю', 130), " (1)", ".txt");
+        Assert.Equal(new string('ю', 123) + " (1).txt", fitted); // 246 + 8 bytes: whole characters only
+        Assert.EndsWith(" (1)", StoragePath.FitName("1", " (1)", "." + new string('x', 253)));
+    }
+
+    [Fact]
     public async Task Delete_MovesToTrash_AndRestoreBringsItBack()
     {
         await _store.PutAsync("x.txt", Text("hello"));

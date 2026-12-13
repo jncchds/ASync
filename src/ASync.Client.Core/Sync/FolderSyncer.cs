@@ -653,7 +653,7 @@ public sealed class FolderSyncer
         var stamp = DateTime.Now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture);
         for (var n = 1; ; n++)
         {
-            var candidate = $"{name} (conflict {device} {stamp}{(n > 1 ? $" {n}" : "")}){ext}";
+            var candidate = StoragePath.FitName(name, $" (conflict {device} {stamp}{(n > 1 ? $" {n}" : "")})", ext);
             var full = dir.Length == 0 ? candidate : $"{dir}/{candidate}";
             if (_tree.Stat(StoragePath.Normalize(full)) is null) return full;
         }

@@ -43,6 +43,10 @@ public class PlainBrowserTests : IDisposable
         await _store.PutAsync("docs/notes.md", Text("n"));
         await _store.DeleteAsync("A.txt");
         await _store.PutAsync("A.txt", Text("again"));
+        await _store.PutAsync("long/" + TestData.LongName, Text("1"));
+        await _store.PutAsync("long/" + TestData.LongName, Text("2"));
+        Assert.Equal(1, Assert.Single((await _browser.ListDirectoryAsync("long")).Entries).Versions);
+        Directory.Delete(Path.Combine(_dir.Path, "long"), recursive: true);
 
         var root = await _browser.ListDirectoryAsync("");
         Assert.Equal("", root.Path);

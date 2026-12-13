@@ -51,6 +51,20 @@ public class FolderSyncerTests : IDisposable
     }
 
     [Fact]
+    public async Task AVeryLongName_Syncs_IsReplaced_AndGetsAConflictCopyThatFits()
+    {
+        Write(_a, TestData.LongName, "v1");
+        await SyncA();
+        Assert.Equal(1, (await SyncB()).Downloaded);
+        Write(_a, TestData.LongName, "from a", minutes: 5);
+        Write(_b, TestData.LongName, "from b!", minutes: 6);
+        await SyncA();
+        Assert.Equal(1, (await SyncB()).Conflicts);
+        Assert.Equal("from a", Files(_b)[TestData.LongName]);
+        Assert.Equal("from b!", Files(_b).Single(f => f.Key.Contains("(conflict B")).Value);
+    }
+
+    [Fact]
     public async Task Edits_And_Deletions_Propagate_WithVersionsAndTrash()
     {
         Write(_a, "doc.txt", "v1");
