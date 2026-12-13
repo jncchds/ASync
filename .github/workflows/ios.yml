@@ -194,6 +194,7 @@ jobs:
           fp_uuid=$(security cms -D -i "$RUNNER_TEMP/fileprovider.mobileprovision" | plutil -extract UUID raw -)
           cp "$RUNNER_TEMP/fileprovider.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$fp_uuid.mobileprovision"
           identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Apple Distribution[^"]*\)".*/\1/p' | head -1)
+          echo "::add-mask::$identity"   # it names the account's holder, and the logs are public
           { echo "ASYNC_IOS_CODESIGN_KEY=$identity"; echo "ASYNC_IOS_PROVISION=$uuid"; echo "ASYNC_IOS_FP_PROVISION=$fp_uuid"; } >> "$GITHUB_ENV"
 
       # With the push entitlement (aps-environment): the profile in IOS_PROVISIONING_PROFILE needs the Push Notifications

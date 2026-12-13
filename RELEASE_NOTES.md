@@ -2,6 +2,7 @@
 
 ## v0.2.3 — 2026-12-13
 
+- **The iOS icon** fills its square (the App Store takes no transparency).
 - **TestFlight:** the iOS app carries the privacy manifest App Store Connect asks for, and `scripts/apple-signing.cs` sets up
   its signing (certificate, profiles, GitHub secrets) from an App Store Connect API key, without a Mac. Once that is done,
   version tags upload the app to TestFlight. README: "Publishing the iOS app to TestFlight".
