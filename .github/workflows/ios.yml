@@ -146,7 +146,14 @@ jobs:
           key: nuget-ios-${{ hashFiles('Directory.Packages.props') }}-${{ env.IOS_WORKLOAD_SET }}
 
       - name: The ios workload
-        run: dotnet workload install ios --version "$IOS_WORKLOAD_SET"
+        run: |
+          # nuget.org answers 500 now and then, and the install does not retry by itself.
+          for try in 1 2 3; do
+            if dotnet workload install ios --version "$IOS_WORKLOAD_SET"; then exit 0; fi
+            echo "::warning::Installing the ios workload failed (try $try of 3)."
+            sleep 60
+          done
+          exit 1
 
       # The shared iOS code on macOS itself (/var and /private/var, the real container layout of paths).
       - name: Unit tests (IosTests, IosBackgroundTests, IosPhotosTests, IosCollectionsTests, IosFileProviderTests)
