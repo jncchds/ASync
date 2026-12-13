@@ -244,11 +244,12 @@ jobs:
           xcrun altool --upload-app -t ios -f "artifacts/packages/ios/ASync-$(tr -d '[:space:]' < VERSION).ipa" \
             --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_API_ISSUER_ID"
 
+      # Not the signed one: its profile names the account's holder, and artifacts of a public repository are public.
       - name: Upload the .ipa
         uses: actions/upload-artifact@v7
         with:
           name: packages-ios
-          path: artifacts/packages/ios/*.ipa
+          path: artifacts/packages/ios/*-unsigned.ipa
           if-no-files-found: error
 
       - name: Upload the build log (failures)
