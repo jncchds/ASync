@@ -406,7 +406,8 @@ users").
   `.` and `..`.
 - Directories are implicit: writing creates parents.
 - Writes are atomic: back-ends write to a temporary name (`*.async-tmp`, hidden from listings) and then
-  rename, or use atomic uploads (S3).
+  rename, or use atomic uploads (S3). The temporary name is never made from the file's own, which may already be as long as
+  the file system allows (255 bytes on Linux); a name that must be added to goes through `StoragePath.FitName`.
 - **Part uploads** (`IPartUploadBackend`, optional, `src/ASync.Engine/Storage/PartUploads.cs`): Begin (→ a
   handle), WritePart (number, offset; writing a part again replaces it), Complete (all parts, in order; the file
   appears at once, like a write), Abort, and AbortStaleParts (leftovers no listing shows). No state in memory
@@ -670,6 +671,7 @@ still shows normal folders:
 
 ```
 .async/versions/<path>~<stamp>     earlier versions (stamp = UTC time + random suffix, e.g. 20261111T120000123Z-3fa2)
+.async/versions/<path>/~<stamp>    the same for a name over 230 bytes, which has no room for the stamp (`PlainStore.IsLongName`)
 .async/trash/<stamp>/<path>        deleted files
 .async/incoming/<id>               uploads in progress; moved into place when complete
 ```

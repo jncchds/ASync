@@ -36,6 +36,9 @@ internal sealed class TempDir : IDisposable
 
 internal static class TestData
 {
+    /// <summary>A name of 252 bytes: allowed by Linux file systems (255), with no room to add anything to it.</summary>
+    public static readonly string LongName = new string('ю', 120) + " x.torrent.x";
+
     /// <summary>Small chunks, so a few KB of test data already spans many chunks and packs.</summary>
     public static readonly ChunkerParameters SmallChunks = new(MinSize: 1024, AverageSize: 4096, MaxSize: 16384);
 

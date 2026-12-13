@@ -271,5 +271,14 @@ public sealed class LocalBackendTests : BackendConformanceTests, IDisposable
 
     protected override Task<IStorageBackend?> CreateAsync() => Task.FromResult<IStorageBackend?>(new LocalBackend(_dir.Path));
 
+    [Fact]
+    public async Task ANameAsLongAsTheFileSystemAllows_IsWritten()
+    {
+        await Backend.WriteAllBytesAsync("d/" + TestData.LongName, [1, 2]);
+        await Backend.WriteAllBytesAsync("d/" + TestData.LongName, [3]);
+        Assert.Equal([3], await Backend.ReadAllBytesAsync("d/" + TestData.LongName));
+        Assert.Single(Directory.GetFiles(Path.Combine(_dir.Path, "d")));
+    }
+
     public void Dispose() => _dir.Dispose();
 }

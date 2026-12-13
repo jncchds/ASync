@@ -1,5 +1,11 @@
 # Release notes
 
+## v0.2.2 — 2026-12-13
+
+- **Very long file names** (more than about 210 bytes, e.g. 110 Cyrillic letters) no longer fail with "The path … is too
+  long": converting a folder, restoring, replacing a file whose earlier version is kept, and conflict copies. A conversion
+  that stopped at such a file continues by itself after the update.
+
 ## v0.2.1 — 2026-12-12
 
 - **A Log page in the web UI** (admins): what the server is doing, newest first and following live, like the apps'

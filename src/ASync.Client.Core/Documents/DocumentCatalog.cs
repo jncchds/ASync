@@ -723,7 +723,7 @@ public sealed class DocumentCatalog
         var (stem, ext) = dot > 0 ? (name[..dot], name[dot..]) : (name, "");
         for (var i = 1; ; i++)
         {
-            var candidate = $"{stem} ({i}){ext}";
+            var candidate = StoragePath.FitName(stem, $" ({i})", ext);
             if (!set.Contains(candidate)) return candidate;
         }
     }

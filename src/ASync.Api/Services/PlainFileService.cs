@@ -43,6 +43,9 @@ public sealed class PlainBrowser(PlainStore store)
             var name = v.Name[..tilde];
             versions[name] = versions.GetValueOrDefault(name) + 1;
         }
+        foreach (var e in entries)
+            if (!e.IsDirectory && PlainStore.IsLongName(e.Name))
+                versions[e.Name] = (await Store.ListVersionsAsync(StoragePath.Combine(dir, e.Name), ct)).Count;
 
         var result = entries
             .OrderBy(e => e.IsDirectory ? 0 : 1).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
@@ -213,7 +216,7 @@ public sealed class PlainBrowser(PlainStore store)
         var label = $"restored {now.UtcDateTime.ToString("yyyy-MM-dd HHmm", CultureInfo.InvariantCulture)}";
         for (var n = 1; ; n++)
         {
-            var candidate = StoragePath.Combine(parent, $"{stem} ({label}{(n == 1 ? "" : $" {n}")}){ext}");
+            var candidate = StoragePath.Combine(parent, StoragePath.FitName(stem, $" ({label}{(n == 1 ? "" : $" {n}")})", ext));
             if (await Backend.StatAsync(candidate, ct) is null) return candidate;
         }
     }

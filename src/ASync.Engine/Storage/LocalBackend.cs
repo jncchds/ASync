@@ -72,8 +72,10 @@ public sealed class LocalBackend : IStorageBackend, IPartUploadBackend
     public async Task WriteAsync(string path, Stream content, DateTimeOffset? lastModified = null, CancellationToken ct = default)
     {
         var full = Full(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        var temp = $"{full}.{Guid.NewGuid():N}{TempSuffix}";
+        var directory = Path.GetDirectoryName(full)!;
+        Directory.CreateDirectory(directory);
+        // Not made from the file's name: that may already be as long as the file system allows.
+        var temp = Path.Combine(directory, $".{Guid.NewGuid():N}{TempSuffix}");
         try
         {
             await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
