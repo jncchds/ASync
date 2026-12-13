@@ -1033,6 +1033,24 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   run on iOS's slots, when opened, and you still get the reminder and the server's overdue alerts. Settings shows which
   applies.
 
+### Publishing the iOS app to TestFlight
+
+For whoever signs the app (a paid Apple developer account; no Mac needed). On Apple's websites, once:
+1. [Identifiers](https://developer.apple.com/account/resources/identifiers/list): the app group `group.ua.pp.chds.async`; the App
+   IDs `ua.pp.chds.async` (App Groups, Push Notifications) and `ua.pp.chds.async.fileprovider` (App Groups), both with that group
+   selected (*Configure* in the saved App ID).
+2. [App Store Connect](https://appstoreconnect.apple.com): the app (bundle id `ua.pp.chds.async`), and a team API key with the
+   *Admin* role (*Users and Access → Integrations*); note the Issuer ID.
+
+Then put the key into `.secrets/apple/` (ignored by git) and run, with the .NET SDK and a signed-in GitHub CLI:
+```bash
+dotnet run scripts/apple-signing.cs -- --key .secrets/apple/AuthKey_XXXXXXXXXX.p8 --issuer <issuer id> --check   # only looks
+dotnet run scripts/apple-signing.cs -- --key .secrets/apple/AuthKey_XXXXXXXXXX.p8 --issuer <issuer id>
+```
+It makes the certificate and the profiles and stores them as the GitHub secrets. Every version tag then uploads that version to
+TestFlight. Certificate and profiles last a year: move `dist.p12` away and run it again for new ones. For push, the server needs
+an APNs key as well (`Push__Apns__*` in the settings table).
+
 ### Installing the iOS app
 
 There is no App Store or TestFlight build yet (that needs a paid Apple developer account). Each release has

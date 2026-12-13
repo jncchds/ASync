@@ -1,5 +1,11 @@
 # Release notes
 
+## v0.2.3 — 2026-12-13
+
+- **TestFlight:** the iOS app carries the privacy manifest App Store Connect asks for, and `scripts/apple-signing.cs` sets up
+  its signing (certificate, profiles, GitHub secrets) from an App Store Connect API key, without a Mac. Once that is done,
+  version tags upload the app to TestFlight. README: "Publishing the iOS app to TestFlight".
+
 ## v0.2.2 — 2026-12-13
 
 - **Very long file names** (more than about 210 bytes, e.g. 110 Cyrillic letters) no longer fail with "The path … is too

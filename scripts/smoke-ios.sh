@@ -449,11 +449,13 @@ section "a pairing link opened through iOS"
 # Last: if iOS asked "Open in ASync?" here, the question would cover the screens after it (simctl cannot tap it).
 # iOS confirms a domain a while after the launch; the sign-out checks its removal, so it has to be there first.
 domain_registered() { ctl fp-state | jq -e '.registered != null'; }
-wait_for 90 domain_registered || note "the domain is not registered yet: $(ctl fp-state | jq -c '{registered, domains, problem}')"
+# Up to six minutes: the Files app part removes a domain seconds after adding it, and when iOS was still starting the extension
+# for it, its fileproviderd answers nothing else until that start times out (4 min 46 s in v0.2.1's run, then all went through).
+wait_for 360 domain_registered || note "the domain is not registered yet: $(ctl fp-state | jq -c '{registered, domains, problem}')"
 ctl signout >/dev/null
 wait_state '.page == "EnrollViewModel"' 30 || fail "signed out again" "$(state)"
 no_domains() { ctl fp-state | jq -e '.domains | length == 0'; }
-wait_for 30 no_domains \
+wait_for 60 no_domains \
   && pass "signing out removed the Files app location (no File Provider domain)" || fail "domain after sign-out" "$(ctl fp-state)"
 code3=$(api POST /api/devices/enrollments '{"reusable":false,"label":"ios link"}' | jq -r .code)
 link="async://pair?s=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$server")&c=$code3"

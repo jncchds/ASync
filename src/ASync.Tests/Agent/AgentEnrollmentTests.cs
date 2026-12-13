@@ -34,7 +34,9 @@ public class AgentEnrollmentTests : IAsyncLifetime
         }, NullLoggerFactory.Instance);
         _runtime.Start();
         _running = _runtime.RunAsync(_stop.Token);
-        _client = await ControlClient.TryConnectAsync(_config.Path) ?? throw new InvalidOperationException("no agent");
+        // The agent starts listening in the background; on a slow runner the first try can come before that.
+        for (var i = 0; i < 100 && (_client = (await ControlClient.TryConnectAsync(_config.Path))!) is null; i++) await Task.Delay(100);
+        if (_client is null) throw new InvalidOperationException("no agent");
     }
 
     public async Task DisposeAsync()

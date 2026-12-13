@@ -209,6 +209,19 @@ jobs:
           ASYNC_IOS_PUSH: ${{ vars.IOS_PUSH || '1' }}
         run: scripts/package-ios.sh --signed
 
+      # Not a tag: App Store Connect checks the .ipa (signing, entitlements, privacy manifest, icons) without taking it.
+      - name: Validate with App Store Connect
+        if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && github.ref_type != 'tag'
+        env:
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$APPSTORE_API_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_$APPSTORE_API_KEY_ID.p8"
+          xcrun altool --validate-app -t ios -f "artifacts/packages/ios/ASync-$(tr -d '[:space:]' < VERSION).ipa" \
+            --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_API_ISSUER_ID"
+
       - name: Upload to TestFlight
         if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && github.ref_type == 'tag'
         env:
