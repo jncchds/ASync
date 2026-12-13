@@ -26,6 +26,8 @@ src/ASync.Api/wwwroot/
 # Local developer overrides (machine-specific or secret config)
 docker-compose.override.yml
 appsettings.Local.json
+# Signing keys (scripts/apple-signing.cs)
+.secrets/
 
 # Tests
 [Tt]est[Rr]esult*/

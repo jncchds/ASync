@@ -4025,8 +4025,12 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     automation socket, screenshots with `xcrun simctl io … screenshot`; then builds the **unsigned .ipa**
     (`scripts/package-ios.sh`: Release for `ios-arm64` with `EnableCodeSigning=false`, zipped as `Payload/ASync.app`), and uploads
     `packages-ios`, `ios-screenshots` and `ios-logs` (server, PostgreSQL, the app's stdout and agent log, the simulator's log).
-  - **Signing and TestFlight** are written and skipped until their secrets exist (`HAS_IOS_SIGNING`, `HAS_APPSTORE_API` job
-    variables, since `if:` cannot read secrets): `IOS_DISTRIBUTION_P12` (base64) and `IOS_DISTRIBUTION_P12_PASSWORD` go into a
+  - **Signing and TestFlight** are skipped until their secrets exist (`HAS_IOS_SIGNING`, `HAS_APPSTORE_API` job
+    variables, since `if:` cannot read secrets). `scripts/apple-signing.cs` makes them with the App Store Connect API (Admin key):
+    it checks the App IDs, capabilities and app record, creates the certificate and both profiles (checking that they hold the app
+    group and push; the API cannot create groups or the app record) and runs `gh secret set`; files in `.secrets/`, ignored.
+    Runs that are not tags end with `altool --validate-app`. `PrivacyInfo.xcprivacy` (app and extension) is the privacy manifest.
+    The secrets: `IOS_DISTRIBUTION_P12` (base64) and `IOS_DISTRIBUTION_P12_PASSWORD` go into a
     temporary keychain, `IOS_PROVISIONING_PROFILE` (base64) is installed by its UUID, `scripts/package-ios.sh --signed` publishes a
     signed .ipa, and on tags `xcrun altool --upload-app` sends it to TestFlight with an App Store Connect API key
     (`APPSTORE_API_KEY_ID`, `APPSTORE_API_ISSUER_ID`, `APPSTORE_API_KEY_P8`). Until then APNs and the File Provider extension

@@ -1,6 +1,6 @@
 // Renders the app icon for the installers into packaging/icons: async-<size>.png (16…1024), async.ico (Windows) and
 // async.icns (macOS). The same logo the app draws at run time (src/ASync.App.Desktop/TrayIcons.cs): a fuchsia rounded
-// square with the white sync arrows. The files are committed; run this again only when the logo changes:
+// square with the white sync arrows. Also the iOS app's icon (src/ASync.App.iOS/Assets.xcassets), on a full square. The files are committed; run this again only when the logo changes:
 //   dotnet run scripts/render-icons.cs
 #:property TargetFramework=net10.0
 #:property ManagePackageVersionsCentrally=false
@@ -16,11 +16,12 @@ var root = Path.GetFullPath(Path.Combine(AppContext.GetData("EntryPointFileDirec
 var outDir = Path.Combine(root, "packaging", "icons");
 Directory.CreateDirectory(outDir);
 
-byte[] Render(int size)
+// opaque: to the edges and without an alpha channel, as the App Store wants its icon (iOS rounds the corners itself).
+byte[] Render(int size, bool opaque = false)
 {
-    using var surface = SKSurface.Create(new SKImageInfo(size, size, SKColorType.Rgba8888, SKAlphaType.Premul));
+    using var surface = SKSurface.Create(new SKImageInfo(size, size, opaque ? SKColorType.Rgb888x : SKColorType.Rgba8888, opaque ? SKAlphaType.Opaque : SKAlphaType.Premul));
     var c = surface.Canvas;
-    c.Clear(SKColors.Transparent);
+    c.Clear(opaque ? SKColor.Parse("#a21caf") : SKColors.Transparent);
     var s = size / 64f;
     using var fill = new SKPaint { Color = SKColor.Parse("#a21caf"), IsAntialias = true };
     c.DrawRoundRect(new SKRect(2 * s, 2 * s, 62 * s, 62 * s), 14 * s, 14 * s, fill);
@@ -78,4 +79,5 @@ using (var file = File.Create(Path.Combine(outDir, "async.icns")))
         file.Write(pngs[size]);
     }
 }
+File.WriteAllBytes(Path.Combine(root, "src", "ASync.App.iOS", "Assets.xcassets", "AppIcon.appiconset", "icon-1024.png"), Render(1024, opaque: true));
 Console.WriteLine($"Wrote {outDir}: async-*.png, async.ico, async.icns");

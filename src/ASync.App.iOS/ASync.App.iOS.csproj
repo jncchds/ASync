@@ -31,6 +31,9 @@
     (group.ua.pp.chds.async) the extension shares; FileProviderDomains.cs decides at start whether the build has it (the
     unsigned build does not: no domain, the store stays in the app). The signed mode of package-ios.sh passes the extension's
     own provisioning profile (AsyncFileProviderProvision, a property of the extension project).
+    PrivacyInfo.xcprivacy: the privacy manifest App Store Connect asks for: nothing collected or tracked, and why .NET and the
+    sync engine read file times (their own files and those the person picked), free space and the time since boot. The
+    extension carries the same file.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0-ios</TargetFramework>
@@ -43,7 +46,7 @@
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <ApplicationVersion>$(Version)</ApplicationVersion>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <!-- Assets.xcassets/AppIcon.appiconset: the logo (packaging/icons/async-1024.png), one 1024 px image as Xcode 14+ takes it. -->
+    <!-- Assets.xcassets/AppIcon.appiconset: the logo (scripts/render-icons.cs), one 1024 px image as Xcode 14+ takes it, without alpha (the App Store refuses that). -->
     <AppIcon>AppIcon</AppIcon>
     <!-- Devices run ahead-of-time compiled code only. The client library and the engine serialize some state by reflection
          (as on Android): the interpreter is there for what AOT cannot compile ahead (-all: everything else is AOT). -->
@@ -66,6 +69,10 @@
   <ItemGroup>
     <!-- The local tree contract of the unit tests, run against a bookmarked folder on the simulator (automation "selftest"). -->
     <Compile Include="..\ASync.Tests\Local\LocalTreeContract.cs" Link="Tests\LocalTreeContract.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <BundleResource Include="PrivacyInfo.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
   </ItemGroup>
 
   <ItemGroup>

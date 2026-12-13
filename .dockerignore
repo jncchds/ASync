@@ -9,3 +9,4 @@ src/ASync.Api/wwwroot/
 *.user
 *.log
 .worktrees/
+.secrets/

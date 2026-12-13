@@ -146,7 +146,14 @@ jobs:
           key: nuget-ios-${{ hashFiles('Directory.Packages.props') }}-${{ env.IOS_WORKLOAD_SET }}
 
       - name: The ios workload
-        run: dotnet workload install ios --version "$IOS_WORKLOAD_SET"
+        run: |
+          # nuget.org answers 500 now and then, and the install does not retry by itself.
+          for try in 1 2 3; do
+            if dotnet workload install ios --version "$IOS_WORKLOAD_SET"; then exit 0; fi
+            echo "::warning::Installing the ios workload failed (try $try of 3)."
+            sleep 60
+          done
+          exit 1
 
       # The shared iOS code on macOS itself (/var and /private/var, the real container layout of paths).
       - name: Unit tests (IosTests, IosBackgroundTests, IosPhotosTests, IosCollectionsTests, IosFileProviderTests)
@@ -155,20 +162,8 @@ jobs:
       - name: Build for the simulator
         run: scripts/package-ios.sh --simulator
 
-      - name: PostgreSQL for the smoke test's server
-        run: brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
-
-      # Into the server's wwwroot, which the smoke test publishes: its web UI screenshots of the iPhone's lists (scripts/web-shot.mjs).
-      - name: The web UI (for the smoke test's web screenshots)
-        working-directory: src/async-ui
-        run: npm ci --no-audit --no-fund && npm run build
-
-      # The server runs natively here (no Docker on macOS runners): a CI-only exception, see scripts/smoke-ios.sh.
-      - name: Smoke test on the simulator
-        run: |
-          mkdir -p artifacts/ios-screenshots
-          APP=artifacts/packages/ios/simulator/ASync.app SCREENSHOTS=artifacts/ios-screenshots scripts/smoke-ios.sh
-
+      # Signing and App Store Connect's check come before the smoke test, which takes half an hour: their problems show early.
+      # Unsigned first: it must not pick up anything of the signed build. Nothing is published before the smoke test passed.
       - name: The unsigned .ipa (SideStore / AltStore)
         run: scripts/package-ios.sh
 
@@ -199,6 +194,7 @@ jobs:
           fp_uuid=$(security cms -D -i "$RUNNER_TEMP/fileprovider.mobileprovision" | plutil -extract UUID raw -)
           cp "$RUNNER_TEMP/fileprovider.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$fp_uuid.mobileprovision"
           identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Apple Distribution[^"]*\)".*/\1/p' | head -1)
+          echo "::add-mask::$identity"   # it names the account's holder, and the logs are public
           { echo "ASYNC_IOS_CODESIGN_KEY=$identity"; echo "ASYNC_IOS_PROVISION=$uuid"; echo "ASYNC_IOS_FP_PROVISION=$fp_uuid"; } >> "$GITHUB_ENV"
 
       # With the push entitlement (aps-environment): the profile in IOS_PROVISIONING_PROFILE needs the Push Notifications
@@ -208,6 +204,33 @@ jobs:
         env:
           ASYNC_IOS_PUSH: ${{ vars.IOS_PUSH || '1' }}
         run: scripts/package-ios.sh --signed
+
+      # Not a tag: App Store Connect checks the .ipa (signing, entitlements, privacy manifest, icons) without taking it.
+      - name: Validate with App Store Connect
+        if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && github.ref_type != 'tag'
+        env:
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$APPSTORE_API_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_$APPSTORE_API_KEY_ID.p8"
+          xcrun altool --validate-app -t ios -f "artifacts/packages/ios/ASync-$(tr -d '[:space:]' < VERSION).ipa" \
+            --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_API_ISSUER_ID"
+
+      - name: PostgreSQL for the smoke test's server
+        run: brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
+
+      # Into the server's wwwroot, which the smoke test publishes: its web UI screenshots of the iPhone's lists (scripts/web-shot.mjs).
+      - name: The web UI (for the smoke test's web screenshots)
+        working-directory: src/async-ui
+        run: npm ci --no-audit --no-fund && npm run build
+
+      # The server runs natively here (no Docker on macOS runners): a CI-only exception, see scripts/smoke-ios.sh.
+      - name: Smoke test on the simulator
+        run: |
+          mkdir -p artifacts/ios-screenshots
+          APP=artifacts/packages/ios/simulator/ASync.app SCREENSHOTS=artifacts/ios-screenshots scripts/smoke-ios.sh
 
       - name: Upload to TestFlight
         if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && github.ref_type == 'tag'
@@ -221,11 +244,12 @@ jobs:
           xcrun altool --upload-app -t ios -f "artifacts/packages/ios/ASync-$(tr -d '[:space:]' < VERSION).ipa" \
             --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_API_ISSUER_ID"
 
+      # Not the signed one: its profile names the account's holder, and artifacts of a public repository are public.
       - name: Upload the .ipa
         uses: actions/upload-artifact@v7
         with:
           name: packages-ios
-          path: artifacts/packages/ios/*.ipa
+          path: artifacts/packages/ios/*-unsigned.ipa
           if-no-files-found: error
 
       - name: Upload the build log (failures)

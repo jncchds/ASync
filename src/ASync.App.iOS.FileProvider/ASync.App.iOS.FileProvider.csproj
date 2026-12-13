@@ -46,6 +46,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <BundleResource Include="..\ASync.App.iOS\PrivacyInfo.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ASync.Client.Core\ASync.Client.Core.csproj" />
   </ItemGroup>
 </Project>
