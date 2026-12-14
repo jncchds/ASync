@@ -169,7 +169,7 @@ internal static class PhotosAutomation
         for (nint i = 0; i < all.Count; i++)
         {
             if (all[i] is not PHAsset a) continue;
-            if (PHAssetResource.GetAssetResources(a).Any(r => wanted.Contains(r.OriginalFilename ?? ""))) found.Add(a);
+            if (PHAssetResource.GetAssetResources(a).Any(r => wanted.Contains(PhotoKitBridge.Name(r) ?? ""))) found.Add(a);
         }
         return [.. found];
     }

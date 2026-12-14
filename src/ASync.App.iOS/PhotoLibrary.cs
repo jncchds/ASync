@@ -57,8 +57,14 @@ public sealed class PhotoKitBridge : IPhotoKit
     {
         if (Asset(assetId) is not { } asset) return [];
         return [.. PHAssetResource.GetAssetResources(asset).Select(r => new PhotoKitResource((PhotoKitResourceType)(int)r.ResourceType,
-            r.OriginalFilename ?? "asset", Uti(r), FileSize(r)))];
+            Name(r) ?? "asset", Uti(r), FileSize(r)))];
     }
+
+    /// <summary>The name the photo came with. iOS 27 wants <c>Filename</c> instead, but existing backups are named by this one, which still
+    /// works: changing over needs proof on real libraries that both give the same name (or photos would be stored twice).</summary>
+#pragma warning disable CA1422 // obsolete on iOS 27
+    internal static string? Name(PHAssetResource r) => r.OriginalFilename;
+#pragma warning restore CA1422
 
     private static string Uti(PHAssetResource r) =>
         OperatingSystem.IsIOSVersionAtLeast(26) ? r.ContentType?.Identifier ?? "" : r.UniformTypeIdentifier ?? "";
@@ -95,7 +101,7 @@ public sealed class PhotoKitBridge : IPhotoKit
     public IDisposable Read(string assetId, PhotoKitResourceType type, string fileName, bool allowNetwork, Action<byte[]> data, Action<PhotoKitError?> done)
     {
         var resource = Asset(assetId) is { } asset
-            ? PHAssetResource.GetAssetResources(asset).FirstOrDefault(r => (int)r.ResourceType == (int)type && r.OriginalFilename == fileName)
+            ? PHAssetResource.GetAssetResources(asset).FirstOrDefault(r => (int)r.ResourceType == (int)type && Name(r) == fileName)
               ?? PHAssetResource.GetAssetResources(asset).FirstOrDefault(r => (int)r.ResourceType == (int)type)
             : null;
         if (resource is null)

@@ -3996,8 +3996,8 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   emulator starts. Uploads `android-screenshots` and `android-logs` (logcat, the server, the script's logs). Runs only when
   asked for, like iOS: a push to `android-ci/**` (`git push origin HEAD:android-ci/<task>`, deleted afterwards), version
   tags, and `workflow_dispatch`.
-- **iOS** (`.github/workflows/ios.yml`, task 21): GitHub's macOS runners are the only Mac, and they are slow and few, so the
-  Mac job runs **only when asked for**, never on a schedule, and a newer push to the same ref cancels the run before it
+- **iOS** (`.github/workflows/ios.yml`, task 21): GitHub's macOS runners are the only Mac; they cost nothing for a public
+  repository (a private one pays per minute), but they are slow and few, so the Mac jobs run **only when asked for**, never on a schedule, and a newer push to the same ref cancels the run before it
   (`concurrency: ios-<ref>`):
   - **`ios-ci/**` branches: the explicit request.** Agents may not use `workflow_dispatch`, so a worker whose iOS part is
     ready pushes its commit to such a branch (`git push origin HEAD:ios-ci/<task>`), watches the run (`gh run watch`, `gh run
@@ -4006,25 +4006,43 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     git, cannot start by accident (no other branch matches), states which commit is tested, and pushing `task/**` branches
     stays free.
   - **`main`:** a push runs the Mac job only when it changes the iOS head or how it is built (`src/ASync.App.iOS/`,
-    `scripts/*ios*.sh`, `ios.yml`, `Directory.Packages.props`, `Directory.Build.props`), decided by the `decide` job from the
+    `scripts/*ios*.sh`, `ios.yml`, `Directory.Packages.props`, `Directory.Build.props`) and its sources have not passed the smoke test before, decided by the `decide` job from the
     push's compare (a path filter on the trigger would also filter `ios-ci/**` and tags). Shared code (ASync.App, the client
     library, the engine) changes in nearly every task and is covered on every push by the Linux `check` job instead:
     `scripts/check-ios.sh` and `IosTests` on `ubuntu-24.04`, a few minutes.
-  - **Version tags:** the full Mac job, then the unsigned .ipa is **attached to that tag's GitHub Release** once
+  - **Version tags:** the device job (and the smoke test, unless the same sources passed it), then the unsigned .ipa is **attached to that tag's GitHub Release** once
     `docker-publish.yml` has published it (polling up to 90 minutes, `gh release upload --clobber`): the desktop and Android
     release never waits for a macOS runner, and a slow or failed iOS build leaves the rest of the release alone (the .ipa is
     then in the run's `packages-ios` artifact). `docker-publish.yml` is unchanged.
   - Pull requests touching the iOS head or its scripts (path-filtered), and `workflow_dispatch` for a person.
-  - **The Mac job** (`macos-26`, pinned with its Xcode, `/Applications/Xcode_26.6.app`, and the ios workload through the
-    workload set `10.0.111.1` (the CLI's spelling of the NuGet package version 10.111.1) = Microsoft.NET.Sdk.iOS 26.5.10315, whose minimum is Xcode 26.6; `check-ios.sh` uses the same
-    reference pack: move the three together; the image also has a .NET 11 SDK whose workload manifests clash, so the job pins the
-    10.0.1xx SDK it installed with a global.json it writes, not committed): restores the workload and NuGet (cached), runs `IosTests` on macOS, builds for
-    the simulator (`scripts/package-ios.sh --simulator`), runs **`scripts/smoke-ios.sh`**: the server built and run natively
-    with PostgreSQL from Homebrew (macOS runners have no Docker; a CI-only exception to "the server only in Docker", which
-    stays the rule everywhere else), the app installed in a new booted simulator (`xcrun simctl`), driven through its
-    automation socket, screenshots with `xcrun simctl io … screenshot`; then builds the **unsigned .ipa**
-    (`scripts/package-ios.sh`: Release for `ios-arm64` with `EnableCodeSigning=false`, zipped as `Payload/ASync.app`), and uploads
-    `packages-ios`, `ios-screenshots` and `ios-logs` (server, PostgreSQL, the app's stdout and agent log, the simulator's log).
+  - **Two Mac jobs side by side** (`xcode-27`, pinned with its Xcode, `/Applications/Xcode_27.2.app`, and the ios workload through
+    the workload set `10.0.116.1` (the CLI's spelling of the NuGet package version 10.116.1) = Microsoft.NET.Sdk.iOS 27.2.10029,
+    which needs Xcode 27.2; `check-ios.sh` uses the same reference pack: move the four together; the image also has a .NET 11 SDK
+    whose workload manifests clash, so the jobs pin the 10.0.1xx SDK they installed with a global.json, not committed). Apple
+    takes only iOS 27 SDK builds from April 2027.
+    - **`simulator`:** `IosTests` on macOS, the simulator build (`scripts/package-ios.sh --simulator`), **`scripts/smoke-ios.sh`**:
+      the server built and run natively with PostgreSQL from Homebrew (macOS runners have no Docker; a CI-only exception to "the
+      server only in Docker"), the app in a new simulator (`xcrun simctl`, booted while the app builds), driven through its
+      automation socket. Uploads `ios-logs` (server, PostgreSQL, the app's stdout and agent log, the simulator's log), and
+      `ios-screenshots` only for a branch with "screenshots" in its name or a manual run that asks for them.
+      The simulator build sets `MtouchInterpreter=all`: with the project's `-all` the SDK compiled every untrimmed assembly ahead
+      of time, 22 minutes for code no device runs.
+    - **`device`:** the **unsigned .ipa** (tags: `scripts/package-ios.sh`, Release for `ios-arm64` with `EnableCodeSigning=false`,
+      zipped as `Payload/ASync.app`, artifact `packages-ios`) and the signed one, then App Store Connect. A run that is no release
+      builds without LLVM (`ASYNC_IOS_FAST=1`). A release waits for the `simulator` job before it uploads anything.
+  - **Tested once:** a passed smoke test leaves the artifact `ios-smoke-<hash>`, the hash of the sources it ran (`git ls-tree` of
+    `src` without tests and other heads, the iOS scripts, the props files and `ios.yml`; not `VERSION`). The `decide` job skips the
+    smoke test when that artifact exists, so a release tested on `ios-ci/**` is only built for its tag. Artifacts can be found
+    from every ref (caches cannot); only those of the repository's own runs count.
+  - **Versions:** `VERSION` is X.Y.Z. CFBundleShortVersionString is X.Y and CFBundleVersion X.Y.Z (Apple takes at most three
+    numbers), so builds that differ in Z are one version in TestFlight. `scripts/testflight.cs next` gives the first Z that
+    TestFlight does not have; it is written into VERSION only in the job.
+  - **TestFlight refresh** (`.github/workflows/testflight-refresh.yml`): builds expire after 90 days. On the 1st, 11th, 21st and 31st
+    it asks App Store Connect for the newest build's age (`scripts/testflight.cs due --days 79`, on Linux) and when due calls
+    `ios.yml` with the last tag: device job only, upload with Z raised, no tag, commit or GitHub Release. Pushes to `ios-ci/**` only
+    run the look. Each scheduled run enables its own workflow again, because GitHub switches schedules of a public repository off
+    after 60 days without activity (whether this counts is not documented by GitHub: if it ever is switched off, GitHub writes an
+    e-mail and *Actions → TestFlight refresh → Enable* brings it back).
   - **Signing and TestFlight** are skipped until their secrets exist (`HAS_IOS_SIGNING`, `HAS_APPSTORE_API` job
     variables, since `if:` cannot read secrets). `scripts/apple-signing.cs` makes them with the App Store Connect API (Admin key):
     it checks the App IDs, capabilities and app record, creates the certificate and both profiles (checking that they hold the app
@@ -4038,7 +4056,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     (`IOS_FILEPROVIDER_PROVISIONING_PROFILE`, for `ua.pp.chds.async.fileprovider`; `HAS_IOS_SIGNING` needs it too), and both App
     IDs the App Groups capability with `group.ua.pp.chds.async`. Every build embeds the extension (`PlugIns/ASyncFileProvider.appex`,
     its size printed by `package-ios.sh`); the unsigned .ipa has neither the group nor a domain.
-  - Validated with `actionlint` (1.7.12, which knows `macos-26`) and shellcheck.
+  - Validated with `actionlint` (1.7.12, which does not know the label `xcode-27` yet) and shellcheck.
 - **Not yet:** winget/Homebrew/Flathub listings, an apt/dnf repository (the .deb/.rpm are downloads), MSIX, the App Store.
 - **Android:** the sideloadable APK (above) for now; later a Play AAB and an F-Droid build, both with UnifiedPush.
 

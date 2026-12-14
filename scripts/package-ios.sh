@@ -20,7 +20,9 @@
 # Every mode embeds the File Provider extension (task 25) as PlugIns/ASyncFileProvider.appex; its size is printed. Unsigned,
 # neither the app nor the extension has the app group, so the app registers no domain (Settings says why).
 #
-# The version comes from VERSION (CFBundleShortVersionString and CFBundleVersion).
+# The version comes from VERSION, X.Y.Z: CFBundleShortVersionString is X.Y, CFBundleVersion X.Y.Z. TestFlight wants a higher Z for
+# every upload of the same X.Y (scripts/testflight.cs next says which).
+# ASYNC_IOS_FAST=1 builds for devices without LLVM: quicker to build, larger and slower code, for checks only, never a release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,6 +42,8 @@ mkdir -p "$out"
 # C# warnings are errors in scripts/check-ios.sh (and ios.yml's check job); here the iOS SDK's own build and link warnings
 # (Xcode versions, native libraries) only show.
 build=(dotnet build "$project" -c Release -f net10.0-ios -nologo)
+fast=()
+[[ "${ASYNC_IOS_FAST:-}" == 1 ]] && fast=(-p:MtouchUseLlvm=false)
 
 # The extension in the built app, and its size (an extension has a memory limit; its binary is most of what it maps).
 appex_size() {
@@ -54,7 +58,9 @@ case $mode in
     # Ad hoc ("-"): the simulator needs a signature (for the entitlements: the Keychain group) but no identity.
     mkdir -p artifacts/ios-build
     # AsyncSimulatorTesting: the File Provider testing-mode entitlement (Entitlements.Simulator.plist) for the smoke test.
-    "${build[@]}" -r "$rid" -p:CodesignKey=- -p:AsyncSimulatorTesting=true -bl:artifacts/ios-build/simulator.binlog
+    # MtouchInterpreter=all: the project's "-all" compiles every assembly ahead of time, which took 22 minutes here. The simulator
+    # proves nothing about a device's compiled code anyway, so it interprets.
+    "${build[@]}" -r "$rid" -p:MtouchInterpreter=all -p:CodesignKey=- -p:AsyncSimulatorTesting=true -bl:artifacts/ios-build/simulator.binlog
     app=src/ASync.App.iOS/bin/Release/net10.0-ios/$rid/ASync.app
     rm -rf "$out/simulator" && mkdir -p "$out/simulator"
     cp -R "$app" "$out/simulator/ASync.app"
@@ -64,7 +70,7 @@ case $mode in
     ;;
   unsigned)
     # No signing identity on the runner and none wanted: SideStore/AltStore re-sign the app on the person's device.
-    "${build[@]}" -r ios-arm64 -p:EnableCodeSigning=false
+    "${build[@]}" -r ios-arm64 ${fast[@]+"${fast[@]}"} -p:EnableCodeSigning=false
     app=src/ASync.App.iOS/bin/Release/net10.0-ios/ios-arm64/ASync.app
     staging=$(mktemp -d)
     mkdir -p "$staging/Payload"
@@ -82,7 +88,7 @@ case $mode in
     : "${ASYNC_IOS_CODESIGN_KEY:?set ASYNC_IOS_CODESIGN_KEY to the signing identity}"
     : "${ASYNC_IOS_PROVISION:?set ASYNC_IOS_PROVISION to the provisioning profile}"
     : "${ASYNC_IOS_FP_PROVISION:?set ASYNC_IOS_FP_PROVISION to the File Provider extension profile}"
-    dotnet publish "$project" -c Release -f net10.0-ios -r ios-arm64 -nologo \
+    dotnet publish "$project" -c Release -f net10.0-ios -r ios-arm64 -nologo ${fast[@]+"${fast[@]}"} \
       -p:ArchiveOnBuild=false -p:BuildIpa=true -p:IpaPackageDir="$PWD/$out/signed" \
       -p:CodesignKey="$ASYNC_IOS_CODESIGN_KEY" -p:CodesignProvision="$ASYNC_IOS_PROVISION" \
       -p:AsyncFileProviderProvision="$ASYNC_IOS_FP_PROVISION" \

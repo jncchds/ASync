@@ -1,0 +1,79 @@
+name: TestFlight refresh
+
+# A TestFlight build expires 90 days after its upload. Every 10 days this looks how old the newest one is, and when it is older
+# than 79 days, builds the last release again (the same version with the last number raised, 1.0.0 → 1.0.1, "1.0 (1.0.1)" in TestFlight; no tag, no commit) and uploads it, so testers
+# always have a build that runs. Looking takes a minute on Linux; the Mac only starts when a build is due.
+on:
+  schedule:
+    - cron: '17 5 */10 * *'   # the 1st, 11th, 21st and 31st: never more than 10 days apart
+  push:
+    branches:
+      - 'ios-ci/**'           # only looks, never builds: shows that the check works
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Upload a new build whatever the age of the newest one
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  age:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write   # keeping this schedule on
+    outputs:
+      due: ${{ steps.age.outputs.due }}
+      tag: ${{ steps.age.outputs.tag }}
+    steps:
+      # GitHub switches the schedules of a public repository off after 60 days without activity, and a quiet repository is just
+      # what this workflow is for. Enabling it again (it is still on) starts those days anew.
+      - name: Keep the schedule on
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable testflight-refresh.yml --repo "$GITHUB_REPOSITORY"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.1xx'
+
+      - id: age
+        name: The newest build's age
+        env:
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          due=$(dotnet run scripts/testflight.cs -- due --days 79)
+          if [ "$FORCE" = true ]; then due=true; fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then echo "Due: $due (only looking)."; due=false; fi
+          tag=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          echo "Last release: $tag; building it again: $due"
+          { echo "due=$due"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: age
+    if: needs.age.outputs.due == 'true'
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/ios.yml
+    with:
+      ref: ${{ needs.age.outputs.tag }}
+    secrets: inherit

@@ -1048,7 +1048,9 @@ dotnet run scripts/apple-signing.cs -- --key .secrets/apple/AuthKey_XXXXXXXXXX.p
 dotnet run scripts/apple-signing.cs -- --key .secrets/apple/AuthKey_XXXXXXXXXX.p8 --issuer <issuer id>
 ```
 It makes the certificate and the profiles and stores them as the GitHub secrets. Every version tag then uploads that version to
-TestFlight. Certificate and profiles last a year: move `dist.p12` away and run it again for new ones. For push, the server needs
+TestFlight, and because TestFlight builds expire after 90 days, `.github/workflows/testflight-refresh.yml` builds the last release
+again when the newest one is older than 79 days (it looks every 10 days): the same version with its last number raised, "1.0
+(1.0.1)". To do that at any time: *Actions → TestFlight refresh → Run workflow*, with *force*. Certificate and profiles last a year: move `dist.p12` away and run it again for new ones. For push, the server needs
 an APNs key as well (`Push__Apns__*` in the settings table).
 
 ### Installing the iOS app
@@ -1234,7 +1236,7 @@ service included.
 or when a branch `android-ci/<name>` is pushed).
 The iOS app builds only on a Mac: `scripts/check-ios.sh` compiles its code on Linux against the iOS reference assemblies,
 and `.github/workflows/ios.yml` builds it, runs `scripts/smoke-ios.sh` on a simulator and makes the .ipa on GitHub's macOS
-runners, when the iOS app changes on `main`, for version tags, or when a branch `ios-ci/<name>` is pushed to ask for a run.
+runners, when the iOS app changes on `main` (unless the same sources passed before), for version tags, or when a branch `ios-ci/<name>` is pushed to ask for a run.
 
 ## License
 

@@ -1,5 +1,15 @@
 # Release notes
 
+## v1.0.0 — 2026-12-14
+
+- **Version numbers** are now X.Y.Z: X for major changes, Y for every release, Z for the same release built again (only
+  TestFlight needs that, since its builds expire). In TestFlight the app is "1.0 (1.0.0)".
+- **iOS:** built with Xcode 27.2 and the iOS 27 SDK, which Apple requires from April 2027.
+- **TestFlight never runs out:** every 10 days a workflow looks at the newest build, and when it is older than 79 days builds the
+  last release again and uploads it (1.0.0 → 1.0.1).
+- **iOS builds on GitHub take much less time:** the simulator test and the device build run side by side, the simulator build no
+  longer compiles ahead of time, and sources that passed the test are not tested again for `main` and the version tag.
+
 ## v0.2.3 — 2026-12-13
 
 - **The iOS icon** fills its square (the App Store takes no transparency).

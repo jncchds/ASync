@@ -24,7 +24,9 @@
     <AssemblyName>ASyncFileProvider</AssemblyName>
     <ApplicationId>ua.pp.chds.async.fileprovider</ApplicationId>
     <ApplicationTitle>ASync</ApplicationTitle>
-    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <!-- VERSION is X.Y.Z: X.Y is the version (CFBundleShortVersionString), all of it the build number (CFBundleVersion), so a
+         release built again for TestFlight, which only raises Z, stays the same version there. -->
+    <ApplicationDisplayVersion>$([System.Version]::Parse('$(Version)').ToString(2))</ApplicationDisplayVersion>
     <ApplicationVersion>$(Version)</ApplicationVersion>
     <MtouchInterpreter>-all</MtouchInterpreter>
     <TrimMode>partial</TrimMode>

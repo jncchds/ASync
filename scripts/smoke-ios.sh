@@ -36,12 +36,27 @@
 #   scripts/smoke-ios.sh
 #   APP=artifacts/packages/ios/simulator/ASync.app scripts/smoke-ios.sh   # a built app (scripts/package-ios.sh --simulator)
 #   SCREENSHOTS=docs/screenshots scripts/smoke-ios.sh                     # also ios-*-light.png / -dark.png
+#   udid=$(scripts/smoke-ios.sh --boot); SIMULATOR=$udid scripts/smoke-ios.sh   # a simulator made and booting beforehand
 #   KEEP=1 …                                                              # leave the server, the simulator and the work dir
 # Logs (server, app, PostgreSQL) end up in artifacts/ios-smoke/logs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib/smoke-common.sh
 [[ "$(uname -s)" == Darwin ]] || { echo "error: this needs a Mac (the iOS simulator)" >&2; exit 2; }
+
+# A new simulator of the newest iPhone on the newest runtime that has it, booting; prints its id.
+new_simulator() {
+  local choice id
+  choice=$(xcrun simctl list runtimes available -j | jq -r '
+    [.runtimes[] | select(.platform == "iOS") | . as $r | .supportedDeviceTypes[]? | select(.name | test("^iPhone [0-9]+$"))
+      | {runtime: $r.identifier, version: ($r.version | split(".") | map(tonumber)), type: .identifier, model: (.name | ltrimstr("iPhone ") | tonumber)}]
+    | sort_by(.version, .model) | last | select(. != null) | "\(.type) \(.runtime)"')
+  [[ -n "$choice" ]] || { xcrun simctl list >&2; echo "error: no iOS runtime with an iPhone" >&2; return 2; }
+  id=$(xcrun simctl create "async-smoke-$$" "${choice% *}" "${choice#* }")
+  xcrun simctl boot "$id"
+  echo "$id"
+}
+if [[ "${1:-}" == --boot ]]; then new_simulator; exit; fi
 
 root=$PWD
 work="$root/artifacts/ios-smoke"
@@ -187,13 +202,10 @@ if [[ -z "$APP" ]]; then
   scripts/package-ios.sh --simulator >"$logs/app-build.log" 2>&1 || { tail -80 "$logs/app-build.log"; exit 1; }
   APP=artifacts/packages/ios/simulator/ASync.app
 fi
-runtime=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS")] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
-devtype=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone [0-9]+$"))] | sort_by(.name | ltrimstr("iPhone ") | tonumber) | last | .identifier')
-[[ -n "$runtime" && "$runtime" != null && -n "$devtype" && "$devtype" != null ]] || { xcrun simctl list; echo "error: no iOS runtime or iPhone type" >&2; exit 2; }
-udid=$(xcrun simctl create "async-smoke-$$" "$devtype" "$runtime")
-xcrun simctl boot "$udid"
+udid="${SIMULATOR:-}"
+[[ -n "$udid" ]] || udid=$(new_simulator)
 xcrun simctl bootstatus "$udid" -b >/dev/null
-pass "booted $(xcrun simctl list devices -j | jq -r --arg u "$udid" '.devices[][] | select(.udid == $u) | .name') ($devtype, $runtime)"
+pass "booted $(xcrun simctl list devices -j | jq -r --arg u "$udid" '.devices | to_entries[] | .key as $runtime | .value[] | select(.udid == $u) | "\(.name) (\(.deviceTypeIdentifier), \($runtime))"')"
 xcrun simctl install "$udid" "$APP"
 pass "installed $(basename "$APP") ($(du -sh "$APP" | cut -f1))"
 

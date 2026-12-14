@@ -123,18 +123,18 @@ system_log() { # NAME: what tccd and the photo library daemons said in the last 
     --predicate 'process == "tccd" OR process == "assetsd" OR process == "photolibraryd" OR subsystem == "com.apple.TCC" OR subsystem BEGINSWITH "com.apple.photos"' \
     >"$logs/privacy-$1.log" 2>&1 || true
 }
-xcrun simctl privacy "$udid" grant photos "$bundle" >>"$logs/privacy.log" 2>&1 || fail "simctl privacy grant photos" "$(tail -3 "$logs/privacy.log")"
-tcc_rows "after simctl privacy grant photos"
-launch 3
-echo "app: $(photos | jq -c '{access, authorization, addOnly}')" >>"$logs/privacy.log"
 granted=""
+tcc_write 2 3 # first what works since iOS 26: every try costs a restart of the simulator
 if wait_for 30 access_is Full; then
-  granted="xcrun simctl privacy … grant photos"
+  granted="a TCC row of auth version 2 (what PhotoKit asks for since iOS 26)"
 else
-  system_log grant
-  note "simctl's grant (a TCC row of auth version 1) left PhotoKit at $(photos | jq -r .authorization): the row with auth version 2"
-  tcc_write 2 3b
-  wait_for 20 access_is Full && granted="a TCC row of auth version 2 (what PhotoKit asks for on iOS 26)"
+  system_log row
+  note "the TCC row of auth version 2 left PhotoKit at $(photos | jq -r .authorization): simctl's own grant"
+  xcrun simctl privacy "$udid" grant photos "$bundle" >>"$logs/privacy.log" 2>&1 || note "simctl privacy grant photos: $(tail -1 "$logs/privacy.log")"
+  tcc_rows "after simctl privacy grant photos"
+  launch 3b
+  ctl "notifications off" >/dev/null
+  wait_for 20 access_is Full && granted="xcrun simctl privacy … grant photos"
 fi
 if [[ -z "$granted" ]]; then
   system_log csreq
