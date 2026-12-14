@@ -83,6 +83,14 @@ async Task<int> RunAsync(string? command)
     var groups = await GetAsync(http, $"/v1/betaGroups?filter[app]={app}&limit=200");
     bool Is(JsonNode g, string attribute) => (bool?)g["attributes"]?[attribute] == true;
     Console.Error.WriteLine($"Tester groups: {groups.Count(g => Is(g, "isInternalGroup"))} internal ({groups.Count(g => Is(g, "isInternalGroup") && Is(g, "hasAccessToAllBuilds"))} get every build by themselves), {groups.Count(g => !Is(g, "isInternalGroup"))} external.");
+
+    // What Apple's reviewers get to see; only whether it is filled in, never the text.
+    void Filled(string what, JsonNode? attributes, params string[] names) =>
+        Console.Error.WriteLine($"{what}: {string.Join(", ", names.Select(n => $"{n} {(attributes?[n]?.ToString() is { Length: > 0 } v ? (v is "true" or "false" ? v : "set") : "MISSING")}"))}.");
+    Filled("Review details", (await GetOneAsync(http, $"/v1/apps/{app}/betaAppReviewDetail"))["attributes"],
+        "contactFirstName", "contactLastName", "contactEmail", "contactPhone", "demoAccountRequired", "demoAccountName", "demoAccountPassword", "notes");
+    foreach (var l in await GetAsync(http, $"/v1/apps/{app}/betaAppLocalizations"))
+        Filled($"Test information ({(string?)l["attributes"]?["locale"]})", l["attributes"], "description", "feedbackEmail", "privacyPolicyUrl", "marketingUrl");
     return 0;
 }
 
@@ -147,7 +155,7 @@ async Task<int> ReleaseAsync(HttpClient http, Action signIn, string app, string 
         }
     }
     Say($"State for external testers: {state}.");
-    if (state is "MISSING_EXPORT_COMPLIANCE" or "PROCESSING_EXCEPTION" or "BETA_REJECTED" or "EXPIRED") throw new Failure("Public testers do not get this build: see TestFlight in App Store Connect.");
+    if (!dryRun && state is ("MISSING_EXPORT_COMPLIANCE" or "PROCESSING_EXCEPTION" or "BETA_REJECTED" or "EXPIRED")) throw new Failure("Public testers do not get this build: see TestFlight in App Store Connect.");
     return 0;
 }
 
