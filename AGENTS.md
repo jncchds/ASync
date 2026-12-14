@@ -4034,8 +4034,8 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
       server only in Docker"), the app in a new simulator (`xcrun simctl`, booted while the app builds), driven through its
       automation socket. Uploads `ios-logs` (server, PostgreSQL, the app's stdout and agent log, the simulator's log), and
       `ios-screenshots` only for a branch with "screenshots" in its name or a manual run that asks for them.
-      The simulator build sets `MtouchInterpreter=all`: with the project's `-all` the SDK compiled every untrimmed assembly ahead
-      of time, 22 minutes for code no device runs.
+      The simulator's app is compiled ahead of time like the device's, which is most of the build's time. Interpreted
+      (`MtouchInterpreter=all`) it builds faster, but froze in the background, where iOS gives it little CPU time, and iOS ended it.
     - **`device`:** the **unsigned .ipa** (tags: `scripts/package-ios.sh`, Release for `ios-arm64` with `EnableCodeSigning=false`,
       zipped as `Payload/ASync.app`, artifact `packages-ios`) and the signed one, then App Store Connect. A run that is no release
       builds without LLVM (`ASYNC_IOS_FAST=1`). A release waits for the `simulator` job before it uploads anything.
