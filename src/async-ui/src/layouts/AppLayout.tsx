@@ -35,11 +35,12 @@ export default function AppLayout() {
         <SidebarLink to="/devices" icon="💻" label="Devices" />
         <SidebarLink to="/storage" icon="🗄️" label="Storage" />
         <SidebarLink to="/alerts" icon="🔔" label="Alerts" count={problems} />
+        <SidebarLink to="/log" icon="📜" label="Log" />
         {user?.isAdmin && (
           <>
             <SidebarDivider />
             <SidebarLink to="/admin/users" icon="👥" label="Users" />
-            <SidebarLink to="/admin/log" icon="📜" label="Log" />
+            <SidebarLink to="/admin/log" icon="🖥️" label="Server log" />
           </>
         )}
       </Sidebar>

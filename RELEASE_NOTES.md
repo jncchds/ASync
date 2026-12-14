@@ -2,9 +2,12 @@
 
 ## v1.0.0 — 2026-12-14
 
+- **A log of your own:** everyone has a Log page in the web UI with what their devices, folders and account did. Large uploads
+  show the file's own path there, not the temporary one. The admins' page is now called *Server log*.
+- **Server log:** filter by user and by *user/device*, so two people's "laptop" are told apart; folders are listed the same way.
 - **Version numbers** are now X.Y.Z: X for major changes, Y for every release, Z for the same release built again (only
   TestFlight needs that, since its builds expire). In TestFlight the app is "1.0 (1.0.0)".
-- **iOS:** built with Xcode 27.2 and the iOS 27 SDK, which Apple requires from April 2027.
+- **iOS:** built with Xcode 27.2 and the iOS 27 SDK (Apple requires it from April 2027), and declares the scene life cycle that SDK insists on.
 - **TestFlight never runs out:** every 10 days a workflow looks at the newest build, and when it is older than 79 days builds the
   last release again and uploads it (1.0.0 → 1.0.1).
 - **Public TestFlight testers** get every release too: it is submitted for Apple's TestFlight review by itself.

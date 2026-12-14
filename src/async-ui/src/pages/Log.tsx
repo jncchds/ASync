@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { errorMessage, getServerLog, type LogFilter, type LogLine, type LogPage, type LogSeverity, type LogSourceKind } from '../api'
+import { errorMessage, getLog, type LogFilter, type LogLine, type LogPage, type LogSeverity, type LogSourceKind } from '../api'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
 import { StatusPill, type Tone } from '../components/ui/StatusPill'
 import { formatDate } from '../utils/format'
@@ -17,7 +17,7 @@ const LEVELS: { value: LogSeverity; label: string; tone: Tone }[] = [
 ]
 
 const SOURCE_GROUPS: { kind: LogSourceKind; label: string }[] = [
-  { kind: 'Folder', label: 'Folders' }, { kind: 'Device', label: 'Devices' }, { kind: 'Server', label: 'Server' },
+  { kind: 'User', label: 'People' }, { kind: 'Folder', label: 'Folders' }, { kind: 'Device', label: 'Devices' }, { kind: 'Server', label: 'Server' },
 ]
 
 /** The time today, or the date and time for older lines. */
@@ -27,12 +27,14 @@ function lineTime(iso: string) {
 }
 
 function Line({ line }: { line: LogLine }) {
+  // In the admins' log two people may both have a "laptop": whose it is comes first.
+  const source = line.user && line.sourceKind !== 'Server' ? `${line.user}/${line.source}` : line.source
   const level = LEVELS.find(l => l.value === line.level) ?? LEVELS[1]
   return (
     <li className="log-line">
       <time className="muted" dateTime={line.at} title={formatDate(line.at)}>{lineTime(line.at)}</time>
       <StatusPill tone={level.tone}>{level.label.toLowerCase()}</StatusPill>
-      <span className="pill log-source" title={line.source}>{line.source}</span>
+      <span className="pill log-source" title={source}>{source}</span>
       <div className="log-message">
         <span className={line.level === 'Error' ? 'error-text' : undefined}>{line.message}</span>
         {line.detail && <details><summary className="muted">details</summary><pre>{line.detail}</pre></details>}
@@ -42,10 +44,10 @@ function Line({ line }: { line: LogLine }) {
 }
 
 /**
- * The server's log, newest first and following live, like the apps' Activity log: syncs and their results, devices coming and
- * going, uploads, background jobs and problems, of every account (admins only). The one page that polls: log lines have no live event.
+ * The log, newest first and following live, like the apps' Activity log. `mine`: what the person's own account, devices and folders did.
+ * Otherwise the server's, of every account, with its inner workings (admins only). The one page that polls: log lines have no live event.
  */
-export default function ServerLog() {
+export default function Log({ mine = false }: { mine?: boolean }) {
   const [level, setLevel] = useState<LogSeverity>('Information')
   const [source, setSource] = useState('')
   const [search, setSearch] = useState('')
@@ -65,14 +67,21 @@ export default function ServerLog() {
   return (
     <>
       <div className="header">
-        <h1>Log</h1>
+        <h1>{mine ? 'Log' : 'Server log'}</h1>
         <button className={paused ? undefined : 'secondary'} onClick={() => setPaused(p => !p)}>{paused ? 'Follow live' : 'Pause'}</button>
       </div>
-      <p className="hint">
-        What the server is doing: syncs and their results, devices connecting, uploads, background jobs and problems, of every account.
-        It keeps the last {(about?.capacity ?? 5000).toLocaleString()} lines since it started{about && <> ({formatDate(about.startedAt)})</>};
-        the full history is in the container's log (<code>docker compose logs async-server</code>).
-      </p>
+      {mine ? (
+        <p className="hint">
+          What your devices, folders and account did: syncs and their results, large uploads, devices connecting, sign-ins and problems.
+          The server keeps its recent lines since it started{about && <> ({formatDate(about.startedAt)})</>}; each device's app has a log of its own.
+        </p>
+      ) : (
+        <p className="hint">
+          What the server is doing: syncs and their results, devices connecting, uploads, background jobs and problems, of every account.
+          It keeps the last {(about?.capacity ?? 5000).toLocaleString()} lines since it started{about && <> ({formatDate(about.startedAt)})</>};
+          the full history is in the container's log (<code>docker compose logs async-server</code>).
+        </p>
+      )}
       <div className="log-filters">
         <select aria-label="Level" value={level} onChange={e => setLevel(e.target.value as LogSeverity)}
           title="This level and above. Debug lines are written only when the server runs with Logging__LogLevel__Default=Debug.">
@@ -87,18 +96,18 @@ export default function ServerLog() {
             )
           })}
         </select>
-        <input type="search" aria-label="Find in messages" placeholder="Find in messages…" value={search} onChange={e => setSearch(e.target.value)} />
+        <input type="search" aria-label="Find in messages" placeholder={mine ? 'Find in messages…' : 'Find in messages, or user/device…'} value={search} onChange={e => setSearch(e.target.value)} />
       </div>
       {/* Another filter is another list: it starts over, and answers for the old one are dropped. */}
-      <Lines key={JSON.stringify([level, source, text])} level={level} source={source} text={text} paused={paused} onPage={onPage}
+      <Lines key={JSON.stringify([level, source, text])} mine={mine} level={level} source={source} text={text} paused={paused} onPage={onPage}
         empty={filtered ? 'No log lines that match the filter.' : 'No log lines yet.'} />
     </>
   )
 }
 
-interface LinesProps { level: LogSeverity; source: string; text: string; paused: boolean; onPage: (page: LogPage) => void; empty: string }
+interface LinesProps { mine: boolean; level: LogSeverity; source: string; text: string; paused: boolean; onPage: (page: LogPage) => void; empty: string }
 
-function Lines({ level, source, text, paused, onPage, empty }: LinesProps) {
+function Lines({ mine, level, source, text, paused, onPage, empty }: LinesProps) {
   const [lines, setLines] = useState<LogLine[] | null>(null)
   const [atEnd, setAtEnd] = useState(true)
   const [error, setError] = useState('')
@@ -113,8 +122,8 @@ function Lines({ level, source, text, paused, onPage, empty }: LinesProps) {
 
   const fetchPage = useCallback((range: { before?: number; after?: number }) => {
     const filter: LogFilter = { minLevel: level, source: source || undefined, text: text || undefined }
-    return getServerLog(filter, { ...range, limit: PAGE_SIZE })
-  }, [level, source, text])
+    return getLog(mine, filter, { ...range, limit: PAGE_SIZE })
+  }, [mine, level, source, text])
 
   // The newest lines, then what is new every FOLLOW_MS (not while paused or in a hidden tab); one request at a time.
   useEffect(() => {

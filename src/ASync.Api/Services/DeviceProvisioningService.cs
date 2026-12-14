@@ -244,8 +244,7 @@ public class DeviceProvisioningService(
         reinstall.PushType = null;
         reinstall.PushRegisteredAt = null;
         await devices.ReclaimAsync(reclaimed, reinstall);
-        logger.LogInformation("Device {Reinstall} ({Name}) reclaimed device {Reclaimed} ({ReclaimedName}).",
-            reinstall.Id, reinstall.Name, reclaimed.Id, reclaimed.Name);
+        logger.LogInformation("A reinstall ({Reinstall}, {Name}) reclaimed device {DeviceId}.", reinstall.Id, reinstall.Name, reclaimed.Id);
         return ServiceResult<(Device, Device)>.Ok((reclaimed, reinstall));
     }
 

@@ -832,7 +832,7 @@ export const testAlertChannel = (id: number) => api.post<AlertTestResult>(`/aler
 // ── Server log (admins) ──────────────────────────────────────────────────────
 
 export type LogSeverity = 'Debug' | 'Information' | 'Warning' | 'Error'
-export type LogSourceKind = 'Folder' | 'Device' | 'Server'
+export type LogSourceKind = 'Folder' | 'Device' | 'Server' | 'User'
 
 export interface LogLine {
   id: number
@@ -842,8 +842,10 @@ export interface LogLine {
   /** The folder or device the line is about, else the server's part. */
   source: string
   message: string
-  /** The exception, if any. */
+  /** The exception, if any (admins only). */
   detail: string | null
+  /** Whose folder, device or account it is (admins only). */
+  user: string | null
 }
 
 export interface LogSource { key: string; kind: LogSourceKind; label: string }
@@ -860,5 +862,6 @@ export interface LogPage {
 export interface LogFilter { minLevel: LogSeverity; source?: string; text?: string }
 
 /** Lines before an id (paging back) or after one (following); without either, the newest. */
-export const getServerLog = (filter: LogFilter, range: { before?: number; after?: number; limit: number }) =>
-  api.get<LogPage>('/log', { params: { ...filter, ...range } }).then(r => r.data)
+/** `mine`: the caller's own lines; otherwise the whole server's (admins only). */
+export const getLog = (mine: boolean, filter: LogFilter, range: { before?: number; after?: number; limit: number }) =>
+  api.get<LogPage>(mine ? '/log/mine' : '/log', { params: { ...filter, ...range } }).then(r => r.data)

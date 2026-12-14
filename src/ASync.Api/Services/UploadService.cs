@@ -4,8 +4,11 @@ using System.Security.Cryptography;
 using ASync.Contracts;
 using ASync.Core.Interfaces;
 using ASync.Core.Models;
+using ASync.Engine.Plain;
 using ASync.Engine.Storage;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace ASync.Api.Services;
 
@@ -25,7 +28,7 @@ public class QuotaExceededException(string message) : Exception(message);
 /// <see cref="UsageService"/>); continuing an unfinished one is never refused.
 /// </remarks>
 public class UploadService(IUploadSessionRepository sessions, UploadLimits limits, FolderBackendCache backends, TimeProvider clock,
-    ILogger<UploadService> logger, UsageService usage)
+    ILogger<UploadService> logger, UsageService usage, IMemoryCache cache, IDataProtectionProvider dataProtection)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -71,8 +74,11 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
         }
         // Counted when accepted, not when complete: parallel uploads cannot each slip under the quota.
         await usage.RecordAcceptedAsync(folder.Id, req.Size);
-        logger.LogInformation("Upload {Id} started: {Path} ({Size} bytes in {Parts} parts) for folder {FolderId}",
-            session.Id, path, req.Size, session.PartCount, folder.Id);
+        logger.LogInformation(LogEvents.Internal, "Upload {Id} started by device {DeviceId}: {Path} ({Size} bytes in {Parts} parts) for folder {FolderId}",
+            session.Id, deviceId, path, req.Size, session.PartCount, folder.Id);
+        // Its real name is known only when the device moves it into place (MovedAsync).
+        if (IsIncoming(path))
+            logger.LogInformation("Device {DeviceId} is uploading a large file ({Size}) to folder {FolderId}.", deviceId, Readable(req.Size), folder.Id);
         return session;
     }
 
@@ -149,9 +155,51 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
             throw new UploadGoneException();
         }
         await sessions.DeleteAsync(session.Id);
-        logger.LogInformation("Upload {Id} completed: {Path} ({Size} bytes) for folder {FolderId}", session.Id, session.Path, session.Size, session.FolderId);
+        logger.LogInformation(LogEvents.Internal, "Upload {Id} by device {DeviceId} completed: {Path} ({Size} bytes) for folder {FolderId}", session.Id, deviceId,
+            session.Path, session.Size, session.FolderId);
+        if (IsIncoming(session.Path)) cache.Set(Waiting(folder.Id, session.Path), session.Size, TimeSpan.FromHours(1));
         return session.Path;
     }
+
+    private static bool IsIncoming(string path) => path.StartsWith(PlainStore.Incoming + "/", StringComparison.Ordinal);
+
+    private static (string, int, string) Waiting(int folderId, string path) => (nameof(UploadService), folderId, path);
+
+    /// <summary>
+    /// After a device moved <paramref name="from"/> to <paramref name="to"/>: the last step of storing a file, which is uploaded under
+    /// <see cref="PlainStore.Incoming"/> first. For a large one, whose upload the log mentions, it then says which file that was.
+    /// </summary>
+    public async Task MovedAsync(Folder folder, Guid deviceId, IStorageBackend backend, string from, string to, CancellationToken ct)
+    {
+        var key = Waiting(folder.Id, StoragePath.Normalize(from));
+        if (!cache.TryGetValue(key, out long size)) return;
+        cache.Remove(key);
+        logger.LogInformation("Device {DeviceId} uploaded {File} ({Size}) to folder {FolderId}.", deviceId,
+            await NameAsync(folder, backend, StoragePath.Normalize(to), ct) is { } name ? $"\"{name}\"" : "a large file with an encrypted name", Readable(size), folder.Id);
+    }
+
+    /// <summary>The path as its owner knows it: decrypted when the server has the folder's key; null when only the devices do.</summary>
+    private async Task<string?> NameAsync(Folder folder, IStorageBackend backend, string path, CancellationToken ct)
+    {
+        if (folder.Encryption == FolderEncryption.None || folder.Layout != FolderLayout.Open) return path;
+        if (!BackupRepositoryService.ServerReadable(folder)) return null;
+        try
+        {
+            return (await BackupRepositoryService.OpenFolderAsync(folder, backend, dataProtection, ct)).Live is Engine.Open.EncryptedTreeBackend live
+                ? await live.ToPlainAsync(path, ct)
+                : path;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The file is in place; only the log does not know its name.
+            logger.LogWarning(LogEvents.Internal, "Could not read the name of an uploaded file in folder {FolderId}: {Message}", folder.Id, e.Message);
+            return null;
+        }
+    }
+
+    private static string Readable(long bytes) => bytes >= 1L << 30
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 30):0.0} GB")
+        : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 20):0.0} MB");
 
     public async Task AbortAsync(Folder folder, Guid deviceId, IStorageBackend backend, Guid id)
     {
@@ -176,7 +224,7 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    logger.LogWarning("Could not open the storage of folder {FolderId} to abort upload {Id}: {Message}", session.FolderId, session.Id, e.Message);
+                    logger.LogWarning(LogEvents.Internal, "Could not open the storage of folder {FolderId} to abort upload {Id}: {Message}", session.FolderId, session.Id, e.Message);
                 }
             }
             await sessions.DeleteAsync(session.Id);
@@ -198,7 +246,7 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // What is left is found by PlainStore.CleanUpAsync (files) or AbortStalePartsAsync (S3) later.
-            logger.LogWarning("Could not abort upload {Id} on the storage: {Message}", session.Id, e.Message);
+            logger.LogWarning(LogEvents.Internal, "Could not abort upload {Id} on the storage: {Message}", session.Id, e.Message);
         }
     }
 }

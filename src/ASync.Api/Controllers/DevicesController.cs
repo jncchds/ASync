@@ -120,11 +120,13 @@ public class DevicesController(
     /// The row stays so the device list shows what happened; enrolling again creates a new device.
     /// </summary>
     [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Revoke(Guid id, [FromServices] DeviceConnections connections, [FromServices] ISyncNotifier notifier)
+    public async Task<IActionResult> Revoke(Guid id, [FromServices] DeviceConnections connections, [FromServices] ISyncNotifier notifier,
+        [FromServices] ILogger<DevicesController> logger)
     {
         if (User.Owned(await devices.GetAsync(id)) is not { } device) return ServiceResult.NotFound("device");
         device.RevokedAt ??= DateTime.UtcNow;
         await devices.UpdateAsync(device);
+        logger.LogInformation("User {UserId} removed device {DeviceId}: it can no longer sign in.", device.UserId, id);
         // Its live-updates connection outlives the token check. Tell the agent first: an aborted connection is not
         // always noticed at once (then only after the client's 30-second server timeout).
         await notifier.ToDevicesAsync([id], SyncEvents.DeviceRevoked);
