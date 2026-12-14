@@ -13,8 +13,9 @@
 - **TestFlight never runs out:** every 10 days a workflow looks at the newest build, and when it is older than 79 days builds the
   last release again and uploads it (1.0.0 → 1.0.1).
 - **Public TestFlight testers** get every release too: it is submitted for Apple's TestFlight review by itself.
-- **iOS builds on GitHub take much less time:** the simulator test and the device build run side by side, the simulator build no
-  longer compiles ahead of time, and sources that passed the test are not tested again for `main` and the version tag.
+- **iOS builds on GitHub take less time:** the simulator test and the device build run side by side, the simulator's app is built
+  once and used again while its sources stay the same, one part of the test can run alone, and sources that passed the test are not
+  tested again for `main` and the version tag.
 
 ## v0.2.3 — 2026-12-13
 

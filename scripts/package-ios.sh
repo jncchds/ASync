@@ -58,9 +58,9 @@ case $mode in
     # Ad hoc ("-"): the simulator needs a signature (for the entitlements: the Keychain group) but no identity.
     mkdir -p artifacts/ios-build
     # AsyncSimulatorTesting: the File Provider testing-mode entitlement (Entitlements.Simulator.plist) for the smoke test.
-    # MtouchInterpreter=all: the project's "-all" compiles every assembly ahead of time, which took 22 minutes here. The simulator
-    # proves nothing about a device's compiled code anyway, so it interprets.
-    "${build[@]}" -r "$rid" -p:MtouchInterpreter=all -p:CodesignKey=- -p:AsyncSimulatorTesting=true -bl:artifacts/ios-build/simulator.binlog
+    # Compiled ahead of time like the device's build, though that takes most of the time here: interpreted (MtouchInterpreter=all)
+    # the app froze in the background, where iOS gives it little CPU time, and iOS ended it (0x2182BAD2, on iOS 27.2).
+    "${build[@]}" -r "$rid" -p:CodesignKey=- -p:AsyncSimulatorTesting=true -bl:artifacts/ios-build/simulator.binlog
     app=src/ASync.App.iOS/bin/Release/net10.0-ios/$rid/ASync.app
     rm -rf "$out/simulator" && mkdir -p "$out/simulator"
     cp -R "$app" "$out/simulator/ASync.app"
