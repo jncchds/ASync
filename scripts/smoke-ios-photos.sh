@@ -97,25 +97,42 @@ ctl back >/dev/null
 # smoke-ios.sh). On iOS 26 PhotoKit asks TCC for kTCCServicePhotos with auth version 2 and takes "not determined" from a row
 # of version 1, which is what `xcrun simctl privacy … grant photos` writes (task 23's Mac runs: tccd answered authValue=1,
 # authVersion=2 to the app's first query and granted the version-1 query PhotoKit ignores). So the row is written into the
-# simulator's TCC database with auth_version 2, with the simulator shut down: auth_value 2 = full, 3 = limited (simctl refuses
+# simulator's TCC database with auth_version 2: auth_value 2 = full, 3 = limited (simctl refuses
 # photos-limited). privacy.log has the TCC rows of each step, privacy-*.log what tccd and the photo daemons said.
 tcc_db="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Library/TCC/TCC.db"
 sqlite3 "$tcc_db" ".schema access" >"$logs/tcc-schema.log" 2>&1 || true
 tcc_rows() {
   { echo "── $1"; sqlite3 "$tcc_db" "SELECT service, client, client_type, auth_value, auth_reason, auth_version, csreq IS NOT NULL, indirect_object_identifier, flags FROM access WHERE client = '$bundle'"; } >>"$logs/privacy.log" 2>&1 || true
 }
-tcc_write() { # AUTH_VALUE RUN: the photos row set while the simulator is shut down, then booted and the app launched
-  xcrun simctl shutdown "$udid"
-  sqlite3 "$tcc_db" "UPDATE access SET auth_value = $1, auth_reason = 2, auth_version = 2, last_modified = CAST(strftime('%s','now') AS INTEGER) WHERE client = '$bundle' AND service = 'kTCCServicePhotos';
-    INSERT OR IGNORE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags)
-    VALUES ('kTCCServicePhotos', '$bundle', 0, $1, 2, 2, 0);" >>"$logs/privacy.log" 2>&1
-  tcc_rows "written: auth_value $1"
-  xcrun simctl boot "$udid"
-  xcrun simctl bootstatus "$udid" -b >/dev/null
-  launch "$2"
-  ctl "notifications off" >/dev/null
-  wait_state '.page == "DashboardViewModel" and .state == "Connected"' 60 || true
-  echo "app: $(photos | jq -c '{access, authorization, addOnly}')" >>"$logs/privacy.log"
+# tcc_write AUTH_VALUE RUN ACCESS: the photos row written and the app launched; false when the agent does not report ACCESS then.
+# First with the simulator running: ending tccd and the photo library's daemon (launchd starts them again) makes them read the
+# row. A restart of the simulator does that too, but takes 2.5 minutes, so it is only the second try.
+tcc_write() {
+  local how pid service
+  for how in daemons restart; do
+    if [[ "$how" == daemons ]]; then xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true; else xcrun simctl shutdown "$udid"; fi
+    sqlite3 -cmd ".timeout 5000" "$tcc_db" "UPDATE access SET auth_value = $1, auth_reason = 2, auth_version = 2, last_modified = CAST(strftime('%s','now') AS INTEGER) WHERE client = '$bundle' AND service = 'kTCCServicePhotos';
+      INSERT OR IGNORE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags)
+      VALUES ('kTCCServicePhotos', '$bundle', 0, $1, 2, 2, 0);" >>"$logs/privacy.log" 2>&1 || true
+    tcc_rows "written: auth_value $1 ($how)"
+    if [[ "$how" == daemons ]]; then
+      for service in com.apple.tccd com.apple.assetsd; do
+        pid=$(xcrun simctl spawn "$udid" launchctl list 2>/dev/null | awk -v s="$service" '$3 == s && $1 ~ /^[0-9]+$/ {print $1}' || true)
+        echo "$service: ${pid:-not running}" >>"$logs/privacy.log"
+        [[ -n "$pid" ]] && kill -9 "$pid" 2>/dev/null || true
+      done
+    else
+      xcrun simctl boot "$udid"
+      xcrun simctl bootstatus "$udid" -b >/dev/null
+    fi
+    launch "$2-$how"
+    ctl "notifications off" >/dev/null
+    wait_state '.page == "DashboardViewModel" and .state == "Connected"' 60 || true
+    echo "app: $(photos | jq -c '{access, authorization, addOnly}')" >>"$logs/privacy.log"
+    if wait_for 20 access_is "$3"; then return 0; fi
+    note "$3 access not reported after writing the TCC row ($how)"
+  done
+  return 1
 }
 tcc_rows "before"
 system_log() { # NAME: what tccd and the photo library daemons said in the last minutes
@@ -123,9 +140,23 @@ system_log() { # NAME: what tccd and the photo library daemons said in the last 
     --predicate 'process == "tccd" OR process == "assetsd" OR process == "photolibraryd" OR subsystem == "com.apple.TCC" OR subsystem BEGINSWITH "com.apple.photos"' \
     >"$logs/privacy-$1.log" 2>&1 || true
 }
+if tcc_write 3 4 Partial; then
+  pass "limited access (TCC auth_value 3): the agent reports Partial and sees $(ctl photos-assets | jq length) assets (none selected)"
+else
+  note "limited access could not be set ($(photos | jq -r .authorization)): the limited state is shown forced, for the screenshot"
+  ctl "photos-force partial" >/dev/null
+fi
+ctl "photos-dialog $pf" >/dev/null
+p=$(ctl photos-state)
+jq -e '.isPartial and .canChooseMore and (.partialText | test("Limit Access"))' <<<"$p" >/dev/null \
+  && pass "limited access: the screen says only selected photos are backed up and offers Choose photos…" || fail "limited screen" "$p"
+ctl "show PartialNotice" >/dev/null || true
+shot photos-limited
+ctl "photos-force off" >/dev/null
+ctl back >/dev/null
+
 granted=""
-tcc_write 2 3 # first what works since iOS 26: every try costs a restart of the simulator
-if wait_for 30 access_is Full; then
+if tcc_write 2 5 Full; then # first what works since iOS 26
   granted="a TCC row of auth version 2 (what PhotoKit asks for since iOS 26)"
 else
   system_log row
@@ -183,30 +214,6 @@ else
   return 0
 fi
 
-tcc_write 3 4
-if wait_for 20 access_is Partial; then
-  pass "limited access (TCC auth_value 3): the agent reports Partial and sees $(ctl photos-assets | jq length) assets (none selected)"
-else
-  note "limited access could not be set ($(photos | jq -r .authorization)): the limited state is shown forced, for the screenshot"
-  ctl "photos-force partial" >/dev/null
-fi
-ctl "photos-dialog $pf" >/dev/null
-p=$(ctl photos-state)
-jq -e '.isPartial and .canChooseMore and (.partialText | test("Limit Access"))' <<<"$p" >/dev/null \
-  && pass "limited access: the screen says only selected photos are backed up and offers Choose photos…" || fail "limited screen" "$p"
-ctl "show PartialNotice" >/dev/null || true
-shot photos-limited
-ctl "photos-force off" >/dev/null
-ctl back >/dev/null
-
-tcc_write 2 5
-if wait_for 30 access_is Full; then
-  pass "full access again: ASync may read all photos and videos"
-else
-  fail "photos access" "$(photos) $(cat "$logs/privacy.log")"
-  api DELETE "/api/folders/$pf" >/dev/null
-  return 0 # the rest needs access
-fi
 assets=$(ctl photos-assets)
 jq -e '([.[].fileName | select(startswith("ios-"))] | sort) == ["ios-cam-1.jpg", "ios-cam-2.jpg", "ios-clip.mov", "ios-trip-1.jpg"]' <<<"$assets" >/dev/null \
   && pass "PhotoKit lists the 4 assets added, with their original names ($(jq length <<<"$assets") with the simulator's own sample photos)" || fail "photokit listing" "$assets"

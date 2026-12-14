@@ -113,7 +113,7 @@ scripts/
                           assemblies (no app built)
   package-ios.sh          the iOS app on a Mac: the unsigned .ipa, a simulator build, or a signed .ipa for TestFlight
   smoke-ios.sh            the iOS app on a simulator (macOS, CI): native server + Homebrew PostgreSQL, enroll, sync, bookmarks
-                          (its parts: smoke-ios-photos.sh, smoke-ios-collections.sh, smoke-ios-files.sh)
+                          (its parts: smoke-ios-background.sh, smoke-ios-photos.sh, smoke-ios-collections.sh, smoke-ios-files.sh)
   test-backends-env.sh    ASYNC_TEST_* variables for the containers of docker-compose.test.yml
 ```
 
@@ -4039,6 +4039,12 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     - **`device`:** the **unsigned .ipa** (tags: `scripts/package-ios.sh`, Release for `ios-arm64` with `EnableCodeSigning=false`,
       zipped as `Payload/ASync.app`, artifact `packages-ios`) and the signed one, then App Store Connect. A run that is no release
       builds without LLVM (`ASYNC_IOS_FAST=1`). A release waits for the `simulator` job before it uploads anything.
+  - **One part of the smoke test:** a branch `ios-ci/<task>-only-background` (also `photos`, `contacts`, `files`, several joined with
+    "-") runs the base (server, enrolling, the first folders) and just those parts (`ONLY` of `scripts/smoke-ios.sh`), without the unit
+    tests and the device job. For trying a fix; it leaves no proof, so a release still needs the whole test.
+  - **Built once:** the simulator's app is kept as the artifact `ios-app-<hash>` (7 days; the hash of only what the app is built
+    from), before the test runs. A run with the same hash takes it and skips the workload and the build: changes to the test, the
+    workflow or the server do not wait for one.
   - **Tested once:** a passed smoke test leaves the artifact `ios-smoke-<hash>`, the hash of the sources it ran (`git ls-tree` of
     `src` without tests and other heads, the iOS scripts, the props files and the pinned Xcode and workload; not `VERSION`). The `decide` job skips the
     smoke test when that artifact exists, so a release tested on `ios-ci/**` is only built for its tag. Artifacts can be found

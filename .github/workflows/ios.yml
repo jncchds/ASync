@@ -4,7 +4,8 @@ name: iOS
 # but they are few and the work is slow, so the macOS jobs run only when asked for (AGENTS.md "Packaging and CI", iOS):
 #   - a push to an ios-ci/** branch: an explicit request (`git push origin HEAD:ios-ci/<name>`, deleted afterwards), how an
 #     agent, which may not use workflow_dispatch, asks for a run when its iOS work is ready. With "screenshots" in the branch's
-#     name the smoke test also takes every screenshot (about 10 minutes more);
+#     name the smoke test also takes every screenshot (about 10 minutes more); ios-ci/<name>-only-background (or photos, contacts,
+#     files, several joined with "-") runs just those parts and no device build, for trying a fix: it proves nothing for a release;
 #   - a push to main that changes the iOS head or how it is built (the `decide` job's list), so merges of other work do not
 #     start a Mac; the shared code is covered on every push by the Linux `check` job;
 #   - a version tag: TestFlight, and the unsigned .ipa attached to that tag's GitHub Release once docker-publish.yml has
@@ -13,7 +14,8 @@ name: iOS
 #   - pull requests touching the iOS head, and workflow_dispatch (for a person).
 # Two macOS jobs side by side: `simulator` (the smoke test) and `device` (the .ipa files, signing, App Store Connect). The smoke
 # test is skipped when the same sources passed it before: the artifact ios-smoke-<hash of the sources> is the proof, so a tag
-# right after a green ios-ci/** run only builds and uploads.
+# right after a green ios-ci/** run only builds and uploads. The simulator's app is kept as well (ios-app-<hash>, a week): when
+# only the test changed, the next run takes it instead of building.
 # No schedules here. A newer push to the same ref cancels the run before it.
 on:
   push:
@@ -70,6 +72,9 @@ jobs:
       # A merge to main of sources that passed on their ios-ci/** branch needs no Mac again.
       mac: ${{ steps.decide.outputs.mac == 'true' && !(github.ref == 'refs/heads/main' && inputs.ref == '' && steps.smoke.outputs.needed == 'false') }}
       smoke: ${{ steps.smoke.outputs.needed }}
+      only: ${{ steps.smoke.outputs.only }}
+      app: ${{ steps.smoke.outputs.app }}
+      app_run: ${{ steps.smoke.outputs.app_run }}
       sources: ${{ steps.smoke.outputs.sources }}
       screenshots: ${{ steps.smoke.outputs.screenshots }}
     steps:
@@ -112,16 +117,29 @@ jobs:
             | grep -vE $'\t(src/ASync\\.(Tests|App\\.Tests|App\\.Desktop|App\\.Android)/|scripts/)' \
             | cat - <(git ls-tree -r HEAD -- scripts | grep -E $'\tscripts/(smoke-ios|package-ios|lib/|web-shot)') <(grep -E '^  (IOS_WORKLOAD_SET|XCODE):' .github/workflows/ios.yml) | sha256sum | cut -c1-16)
           needed=true
+          # ios-ci/<name>-only-background-files: just those parts of the smoke test.
+          only=""
+          if [[ "$GITHUB_REF" == refs/heads/ios-ci/*-only-* ]]; then only=$(tr '-' ' ' <<<"${GITHUB_REF##*-only-}"); fi
           # Only proofs of this repository's own runs count, not a fork's pull request.
           passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-smoke-$sources" \
             --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
           if [ -n "$REFRESH" ]; then
             needed=false; echo "A release built again: it was tested when it was released."
+          elif [ -n "$only" ]; then
+            echo "Only these parts: $only."
           elif [ "$SCREENSHOTS" = true ]; then
             echo "Screenshots asked for: running the smoke test."
           elif [ -n "$passed" ]; then
             needed=false; echo "The same sources ($sources) passed the smoke test in run $passed."
           fi
+          # What the simulator's app is built from, and a run that built just that and kept it.
+          app=$(git ls-tree -r HEAD -- src/ASync.App.iOS src/ASync.App.iOS.FileProvider src/ASync.App src/ASync.Agent src/ASync.Agent.Control \
+              src/ASync.Client.Core src/ASync.Engine src/ASync.Contracts src/ASync.Tests/Local/LocalTreeContract.cs Directory.Build.props Directory.Packages.props packaging scripts/package-ios.sh \
+            | cat - <(grep -E '^  (IOS_WORKLOAD_SET|XCODE):' .github/workflows/ios.yml) | sha256sum | cut -c1-16)
+          app_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-app-$app" \
+            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
+          echo "The simulator's app $app: $([ -n "$app_run" ] && echo "built in run $app_run" || echo "to be built")"
+          { echo "only=$only"; echo "app=$app"; echo "app_run=$app_run"; } >> "$GITHUB_OUTPUT"
           { echo "needed=$needed"; echo "sources=$sources"; echo "screenshots=$SCREENSHOTS"; } >> "$GITHUB_OUTPUT"
 
   # On Linux, every time: the iOS head compiled against the iOS reference assemblies, and its shared code's tests.
@@ -202,12 +220,14 @@ jobs:
           dotnet --version
 
       - name: NuGet cache
+        if: needs.decide.outputs.app_run == ''
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
           key: nuget-ios-${{ hashFiles('Directory.Packages.props') }}-${{ env.IOS_WORKLOAD_SET }}
 
       - name: The ios workload
+        if: needs.decide.outputs.app_run == ''
         run: |
           # nuget.org answers 500 now and then, and the install does not retry by itself.
           for try in 1 2 3; do
@@ -222,11 +242,37 @@ jobs:
         run: echo "SIMULATOR=$(scripts/smoke-ios.sh --boot)" >> "$GITHUB_ENV"
 
       # The shared iOS code on macOS itself (/var and /private/var, the real container layout of paths).
+      # (They build nothing for iOS; a run of some parts leaves them out.)
       - name: Unit tests (IosTests, IosBackgroundTests, IosPhotosTests, IosCollectionsTests, IosFileProviderTests)
+        if: needs.decide.outputs.only == ''
         run: dotnet test src/ASync.App.Tests/ASync.App.Tests.csproj -c Release --filter 'FullyQualifiedName~IosTests|FullyQualifiedName~IosBackgroundTests|FullyQualifiedName~IosPhotosTests|FullyQualifiedName~IosCollectionsTests|FullyQualifiedName~IosFileProviderTests'
 
+      - name: The app built by an earlier run
+        if: needs.decide.outputs.app_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_HASH: ${{ needs.decide.outputs.app }}
+          APP_RUN: ${{ needs.decide.outputs.app_run }}
+        run: |
+          mkdir -p artifacts/packages/ios/simulator
+          gh run download "$APP_RUN" --repo "$GITHUB_REPOSITORY" --name "ios-app-$APP_HASH" --dir "$RUNNER_TEMP/ios-app"
+          tar -xzf "$RUNNER_TEMP/ios-app/ASync.app.tar.gz" -C artifacts/packages/ios/simulator
+
       - name: Build for the simulator
-        run: scripts/package-ios.sh --simulator
+        if: needs.decide.outputs.app_run == ''
+        run: |
+          scripts/package-ios.sh --simulator
+          # A tar: artifacts lose file modes and symbolic links, which the signature covers.
+          tar -czf ASync.app.tar.gz -C artifacts/packages/ios/simulator ASync.app
+
+      - name: Keep the app for the next run
+        if: needs.decide.outputs.app_run == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-app-${{ needs.decide.outputs.app }}
+          path: ASync.app.tar.gz
+          compression-level: 0
+          retention-days: 7
 
       - name: PostgreSQL for the smoke test's server
         run: brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
@@ -241,15 +287,18 @@ jobs:
       - name: Smoke test on the simulator
         env:
           APP: artifacts/packages/ios/simulator/ASync.app
+          ONLY: ${{ needs.decide.outputs.only }}
           SCREENSHOTS: ${{ needs.decide.outputs.screenshots == 'true' && 'artifacts/ios-screenshots' || '' }}
         run: scripts/smoke-ios.sh
 
       - name: Note that these sources passed
+        if: needs.decide.outputs.only == ''
         env:
           SOURCES: ${{ needs.decide.outputs.sources }}
         run: echo "$SOURCES passed scripts/smoke-ios.sh in run $GITHUB_RUN_ID" > ios-smoke.txt
 
       - name: Keep the note
+        if: needs.decide.outputs.only == ''
         uses: actions/upload-artifact@v7
         with:
           name: ios-smoke-${{ needs.decide.outputs.sources }}
@@ -282,7 +331,7 @@ jobs:
   # The .ipa files for devices, and App Store Connect. A release is compiled with LLVM; a check without, which takes less time.
   device:
     needs: [decide, check]
-    if: needs.decide.outputs.mac == 'true'
+    if: needs.decide.outputs.mac == 'true' && needs.decide.outputs.only == ''
     runs-on: xcode-27
     outputs:
       uploaded: ${{ steps.upload.outputs.uploaded }}

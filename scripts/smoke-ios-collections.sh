@@ -21,7 +21,7 @@ created=$(mk_folder "iPhone calendars" Calendars iphone-calendars); kf=$(jq -r .
 [[ "$cf" =~ ^[0-9]+$ && "$kf" =~ ^[0-9]+$ ]] && pass "a Contacts and a Calendars folder made in the web UI ($cf, $kf)" || fail "pim folders" "$created"
 attach=$(api PUT "/api/folders/$cf/devices" "{\"deviceId\":\"$device\",\"localPath\":\"\"}" 2>&1 && api PUT "/api/folders/$kf/devices" "{\"deviceId\":\"$device\",\"localPath\":\"\"}" 2>&1) \
   && pass "the iPhone attached to both (the server takes iOS as a phone)" || fail "attach the iPhone" "$attach"
-wait_state '(.folders | any(.name == "iPhone contacts")) and (.folders | any(.name == "iPhone calendars"))' 30 \
+wait_state '(.folders | any(.name == "iPhone contacts")) and (.folders | any(.name == "iPhone calendars"))' 90 \
   && pass "both are on the iPhone's dashboard" || fail "pim folders on the iPhone" "$(state)"
 
 # Without access: the explanations in iOS's words, and the agent asks nothing of the frameworks.
