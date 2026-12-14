@@ -19,6 +19,13 @@
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<!-- The iOS 27 SDK requires it. No configurations here: Avalonia's app delegate gives the scene its delegate in code, and its
+	     scene delegate ignores a scene whose configuration has a name. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
