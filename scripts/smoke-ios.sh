@@ -73,8 +73,15 @@ need jq; need python3; need xcrun; need dotnet
 
 server_pid=""
 udid=""
+app_pid=""
+stream_pid=""
+started_at=$(mktemp) # crash reports newer than this are ours
+# Crash reports of the app and the extension (the Mac writes the simulator's too) into the logs.
+crash_reports() { find "$HOME/Library/Logs/DiagnosticReports" -name 'ASync*' -newer "$started_at" -exec cp {} "$logs/" \; 2>/dev/null || true; }
 cleanup() {
   local status=$?
+  [[ -n "$stream_pid" ]] && kill "$stream_pid" 2>/dev/null || true
+  crash_reports
   [[ -n "$udid" ]] && xcrun simctl spawn "$udid" log show --last 15m --style compact --predicate 'process == "ASync"' >"$logs/simulator-ASync.log" 2>/dev/null || true
   if [[ -n "${container:-}" && -f "$container/Library/Logs/async.log" ]]; then cp "$container/Library/Logs/async.log" "$logs/app-agent.log" || true; fi
   if [[ -n "$udid" ]] && group=$(xcrun simctl get_app_container "$udid" ua.pp.chds.async group.ua.pp.chds.async 2>/dev/null); then
@@ -212,9 +219,13 @@ pass "installed $(basename "$APP") ($(du -sh "$APP" | cut -f1))"
 # Until the Files app part (task 25), the app runs as a build without the app group does (the unsigned .ipa):
 # ASYNC_NO_APP_GROUP=1, which only simctl can set. That part then launches it with the group: task 21's store moves into it.
 no_app_group=1
+# What iOS itself says about the app's processes (suspended, killed and why), live: `log show` cannot print these lines afterwards.
+xcrun simctl spawn "$udid" log stream --level info --style compact \
+  --predicate '(process == "runningboardd" OR process == "SpringBoard" OR process == "dasd") AND eventMessage CONTAINS "ua.pp.chds.async"' >"$logs/simulator-system.log" 2>/dev/null &
+stream_pid=$!
 launch() {
-  SIMCTL_CHILD_ASYNC_APP_AUTOMATION="$auto_port" SIMCTL_CHILD_ASYNC_NO_APP_GROUP="$no_app_group" SIMCTL_CHILD_ASYNC_FP_TESTING=1 xcrun simctl launch --terminate-running-process \
-    --stdout="$logs/app-stdout-$1.log" --stderr="$logs/app-stderr-$1.log" "$udid" "$bundle" >/dev/null
+  app_pid=$(SIMCTL_CHILD_ASYNC_APP_AUTOMATION="$auto_port" SIMCTL_CHILD_ASYNC_NO_APP_GROUP="$no_app_group" SIMCTL_CHILD_ASYNC_FP_TESTING=1 xcrun simctl launch --terminate-running-process \
+    --stdout="$logs/app-stdout-$1.log" --stderr="$logs/app-stderr-$1.log" "$udid" "$bundle" | awk '{print $NF}')
   container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
   wait_for 60 ctl state || { tail -40 "$logs/app-stdout-$1.log" "$logs/app-stderr-$1.log"; echo "the app's automation did not answer" >&2; exit 1; }
 }
@@ -345,7 +356,18 @@ shot folders
 
 section "background work (task 22)"
 bg() { ctl bg; }
-in_front() { xcrun simctl launch "$udid" "$bundle" >/dev/null; wait_for 30 ctl state; } # the running app back to the front
+# The running app back to the front. A new process means that it died in the background: a failure, then the test goes on.
+in_front() {
+  local now
+  now=$(xcrun simctl launch "$udid" "$bundle" | awk '{print $NF}')
+  if [[ "$now" != "$app_pid" ]]; then
+    sleep 10 # the crash report
+    crash_reports
+    fail "the app died in the background (process $app_pid, now $now)" "$(ls "$logs" | grep -E '^ASync.*\.ips' || echo "no crash report"; grep -iE "terminat|expir|kill|exit" "$logs/simulator-system.log" | tail -15 | cut -c1-400)"
+    launch "again-$SECONDS"
+  fi
+  wait_for 30 ctl state || fail "the app does not answer at the front"
+}
 to_back() { xcrun simctl launch "$udid" com.apple.Preferences >/dev/null; } # Settings in front: ASync in the background
 b=$(bg)
 jq -e '(.requests | map(.id) == ["ua.pp.chds.async.refresh", "ua.pp.chds.async.processing"]) and all(.requests[]; .network and .delay >= 15)' <<<"$b" >/dev/null \
