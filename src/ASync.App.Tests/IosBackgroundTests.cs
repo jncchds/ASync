@@ -431,6 +431,25 @@ public sealed class IosBackgroundTests : IDisposable
     }
 
     [Fact]
+    public void WhenTheTimeIsUp_BackgroundTimeEnds_EvenWhenStoppingTheRunsHangsOrFails()
+    {
+        var system = new FakeAssertion();
+        using var never = new ManualResetEventSlim();
+        var keeper = new RunKeeper(system, () => true, () => { never.Wait(); return 1; }, _ => { }, TimeSpan.FromMilliseconds(50));
+        keeper.Update();
+        system.Expired!(); // returns: iOS would kill the app otherwise
+        Assert.Equal(["begin async-runs", "end 1"], system.Calls);
+        Assert.False(keeper.Holding);
+        never.Set();
+
+        var failing = new FakeAssertion();
+        keeper = new RunKeeper(failing, () => true, () => throw new InvalidOperationException("no"), _ => { });
+        keeper.Update();
+        failing.Expired!();
+        Assert.Equal(["begin async-runs", "end 1"], failing.Calls);
+    }
+
+    [Fact]
     public void TheState_SurvivesAProcessStart()
     {
         var store = new IosBackgroundStore(Path.Combine(_dir, "ios-background.json"));
