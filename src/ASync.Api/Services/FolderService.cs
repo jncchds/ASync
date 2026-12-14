@@ -173,6 +173,7 @@ public class FolderService(
         folder.Name = req.Name.Trim();
         Apply(folder, req);
         await SaveAndNotifyAsync(folder);
+        logger.LogInformation("The settings of folder {FolderId} were changed.", folder.Id);
         return ServiceResult<Folder>.Ok(folder);
     }
 
@@ -184,7 +185,7 @@ public class FolderService(
         var deviceIds = folder.Devices.Select(d => d.DeviceId).ToList();
         await folders.DeleteAsync(folder, purge);
         await backendCache.ForgetAsync(folder.Id);
-        logger.LogInformation("Folder {FolderId} ({Name}) was deleted.", folder.Id, folder.Name);
+        logger.LogInformation("Folder {FolderId} ({Name}) of user {UserId} was deleted.", folder.Id, folder.Name, folder.UserId);
         await notifier.ToDevicesAsync(deviceIds, SyncEvents.ConfigChanged);
     }
 

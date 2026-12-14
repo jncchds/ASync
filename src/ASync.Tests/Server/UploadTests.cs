@@ -16,8 +16,10 @@ using ASync.Tests.Engine;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ASync.Tests.Server;
@@ -89,6 +91,7 @@ public class UploadTests : IAsyncLifetime
     private readonly FakeFolderChangeRepository _changes = new();
     private FolderChangeLog _changeLog = null!;
     private readonly MaintenanceClaims _claims;
+    private readonly ServerLog _serverLog = new(TimeProvider.System);
 
     public UploadTests() => _claims = new MaintenanceClaims(_clock);
 
@@ -126,7 +129,8 @@ public class UploadTests : IAsyncLifetime
         _changeLog = new FolderChangeLog(_changes, TimeProvider.System);
         _usageService = new UsageService(_usage, _users, _folders, _services.GetRequiredService<IStorageBackendRepository>(), _cache, null!, _claims,
             new UsageOptions(config), new UsageScanSignal(), _clock, NullLogger<UsageService>.Instance);
-        _uploads = new UploadService(_sessions, _limits, _cache, _clock, NullLogger<UploadService>.Instance, _usageService);
+        _uploads = new UploadService(_sessions, _limits, _cache, _clock, LoggerFactory.Create(b => b.AddProvider(new ServerLogProvider(_serverLog))).CreateLogger<UploadService>(), _usageService,
+            new MemoryCache(new MemoryCacheOptions()), new EphemeralDataProtectionProvider());
         _gateway = new Gateway(this);
     }
 
@@ -238,6 +242,24 @@ public class UploadTests : IAsyncLifetime
         Assert.Empty(_sessions.Sessions);
         Assert.Equal("", StagingFiles(Root));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(Root, ".async/incoming")));
+    }
+
+    [Theory]
+    [InlineData(FolderEncryption.None, "\"videos/film.mkv\"")]
+    [InlineData(FolderEncryption.EndToEnd, "a large file with an encrypted name")]
+    public async Task TheLog_NamesALargeFileByItsOwnPath_OnceItIsInPlace(FolderEncryption encryption, string named)
+    {
+        _folder.Encryption = encryption;
+        await using (var source = new GeneratedStream(9L * PartSize, seed: 3))
+        await using (var file = await Seekable(source))
+            await new PlainStore(Client()).PutAsync("videos/film.mkv", file, uploadKey: "abc123");
+
+        var lines = _serverLog.Snapshot();
+        // What people see of it; the rest, with the path under .async/incoming, is for admins.
+        Assert.Equal([$"Device {_device} uploaded {named} (45.0 MB) to folder 1.", $"Device {_device} is uploading a large file (45.0 MB) to folder 1."],
+            lines.Where(l => !l.Internal).Select(l => l.Message));
+        Assert.Equal(2, lines.Count(l => l.Internal && l.Message.Contains(".async/incoming/abc123", StringComparison.Ordinal)));
+        Assert.All(lines, l => Assert.Equal((1, _device), (l.FolderId, l.DeviceId)));
     }
 
     [Fact]

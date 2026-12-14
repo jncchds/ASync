@@ -324,7 +324,11 @@ internal sealed class BgTaskScheduler : IIosTaskScheduler
                 RequiresExternalPower = request.RequiresExternalPower,
             };
         r.EarliestBeginDate = (NSDate)earliestBegin.UtcDateTime;
-        if (BGTaskScheduler.Shared.Submit(r, out var error))
+        // iOS 27 has a submit with a completion handler for a few more errors; this one answers at once, which the callers need.
+#pragma warning disable CA1422 // obsolete on iOS 27
+        var submitted = BGTaskScheduler.Shared.Submit(r, out var error);
+#pragma warning restore CA1422
+        if (submitted)
         {
             LastError = null;
             Unavailable = false;

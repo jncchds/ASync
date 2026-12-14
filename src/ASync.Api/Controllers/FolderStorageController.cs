@@ -207,6 +207,7 @@ public class FolderStorageController(
         {
             await backend.MoveAsync(req.From, req.To, ct);
             await changes.RecordAsync(folder, deviceId, req.From, req.To);
+            await uploads.MovedAsync(folder, deviceId, backend, req.From, req.To, ct);
             return NoContent();
         });
     }

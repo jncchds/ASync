@@ -36,12 +36,28 @@
 #   scripts/smoke-ios.sh
 #   APP=artifacts/packages/ios/simulator/ASync.app scripts/smoke-ios.sh   # a built app (scripts/package-ios.sh --simulator)
 #   SCREENSHOTS=docs/screenshots scripts/smoke-ios.sh                     # also ios-*-light.png / -dark.png
+#   udid=$(scripts/smoke-ios.sh --boot); SIMULATOR=$udid scripts/smoke-ios.sh   # a simulator made and booting beforehand
+#   ONLY="background files" scripts/smoke-ios.sh                          # some parts: background, photos, contacts, files
 #   KEEP=1 …                                                              # leave the server, the simulator and the work dir
 # Logs (server, app, PostgreSQL) end up in artifacts/ios-smoke/logs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib/smoke-common.sh
 [[ "$(uname -s)" == Darwin ]] || { echo "error: this needs a Mac (the iOS simulator)" >&2; exit 2; }
+
+# A new simulator of the newest iPhone on the newest runtime that has it, booting; prints its id.
+new_simulator() {
+  local choice id
+  choice=$(xcrun simctl list runtimes available -j | jq -r '
+    [.runtimes[] | select(.platform == "iOS") | . as $r | .supportedDeviceTypes[]? | select(.name | test("^iPhone [0-9]+$"))
+      | {runtime: $r.identifier, version: ($r.version | split(".") | map(tonumber)), type: .identifier, model: (.name | ltrimstr("iPhone ") | tonumber)}]
+    | sort_by(.version, .model) | last | select(. != null) | "\(.type) \(.runtime)"')
+  [[ -n "$choice" ]] || { xcrun simctl list >&2; echo "error: no iOS runtime with an iPhone" >&2; return 2; }
+  id=$(xcrun simctl create "async-smoke-$$" "${choice% *}" "${choice#* }")
+  xcrun simctl boot "$id"
+  echo "$id"
+}
+if [[ "${1:-}" == --boot ]]; then new_simulator; exit; fi
 
 root=$PWD
 work="$root/artifacts/ios-smoke"
@@ -55,11 +71,23 @@ shots="${SCREENSHOTS:-}"
 auto_port="${ASYNC_SMOKE_AUTOMATION_PORT:-47821}"
 
 need jq; need python3; need xcrun; need dotnet
+ONLY="${ONLY:-}"
+for part in $ONLY; do
+  case "$part" in background | photos | contacts | files) ;; *) echo "error: ONLY: no part '$part'" >&2; exit 2 ;; esac
+done
+want() { [[ -z "$ONLY" || " $ONLY " == *" $1 "* ]]; }
 
 server_pid=""
 udid=""
+app_pid=""
+stream_pid=""
+started_at=$(mktemp) # crash reports newer than this are ours
+# Crash reports of the app and the extension (the Mac writes the simulator's too) into the logs.
+crash_reports() { find "$HOME/Library/Logs/DiagnosticReports" -name 'ASync*' -newer "$started_at" -exec cp {} "$logs/" \; 2>/dev/null || true; }
 cleanup() {
   local status=$?
+  [[ -n "$stream_pid" ]] && kill "$stream_pid" 2>/dev/null || true
+  crash_reports
   [[ -n "$udid" ]] && xcrun simctl spawn "$udid" log show --last 15m --style compact --predicate 'process == "ASync"' >"$logs/simulator-ASync.log" 2>/dev/null || true
   if [[ -n "${container:-}" && -f "$container/Library/Logs/async.log" ]]; then cp "$container/Library/Logs/async.log" "$logs/app-agent.log" || true; fi
   if [[ -n "$udid" ]] && group=$(xcrun simctl get_app_container "$udid" ua.pp.chds.async group.ua.pp.chds.async 2>/dev/null); then
@@ -187,22 +215,23 @@ if [[ -z "$APP" ]]; then
   scripts/package-ios.sh --simulator >"$logs/app-build.log" 2>&1 || { tail -80 "$logs/app-build.log"; exit 1; }
   APP=artifacts/packages/ios/simulator/ASync.app
 fi
-runtime=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS")] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
-devtype=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone [0-9]+$"))] | sort_by(.name | ltrimstr("iPhone ") | tonumber) | last | .identifier')
-[[ -n "$runtime" && "$runtime" != null && -n "$devtype" && "$devtype" != null ]] || { xcrun simctl list; echo "error: no iOS runtime or iPhone type" >&2; exit 2; }
-udid=$(xcrun simctl create "async-smoke-$$" "$devtype" "$runtime")
-xcrun simctl boot "$udid"
+udid="${SIMULATOR:-}"
+[[ -n "$udid" ]] || udid=$(new_simulator)
 xcrun simctl bootstatus "$udid" -b >/dev/null
-pass "booted $(xcrun simctl list devices -j | jq -r --arg u "$udid" '.devices[][] | select(.udid == $u) | .name') ($devtype, $runtime)"
+pass "booted $(xcrun simctl list devices -j | jq -r --arg u "$udid" '.devices | to_entries[] | .key as $runtime | .value[] | select(.udid == $u) | "\(.name) (\(.deviceTypeIdentifier), \($runtime))"')"
 xcrun simctl install "$udid" "$APP"
 pass "installed $(basename "$APP") ($(du -sh "$APP" | cut -f1))"
 
 # Until the Files app part (task 25), the app runs as a build without the app group does (the unsigned .ipa):
 # ASYNC_NO_APP_GROUP=1, which only simctl can set. That part then launches it with the group: task 21's store moves into it.
 no_app_group=1
+# What iOS itself says about the app's processes (suspended, killed and why), live: `log show` cannot print these lines afterwards.
+xcrun simctl spawn "$udid" log stream --level info --style compact \
+  --predicate '(process == "runningboardd" OR process == "SpringBoard" OR process == "dasd") AND eventMessage CONTAINS "ua.pp.chds.async"' >"$logs/simulator-system.log" 2>/dev/null &
+stream_pid=$!
 launch() {
-  SIMCTL_CHILD_ASYNC_APP_AUTOMATION="$auto_port" SIMCTL_CHILD_ASYNC_NO_APP_GROUP="$no_app_group" SIMCTL_CHILD_ASYNC_FP_TESTING=1 xcrun simctl launch --terminate-running-process \
-    --stdout="$logs/app-stdout-$1.log" --stderr="$logs/app-stderr-$1.log" "$udid" "$bundle" >/dev/null
+  app_pid=$(SIMCTL_CHILD_ASYNC_APP_AUTOMATION="$auto_port" SIMCTL_CHILD_ASYNC_NO_APP_GROUP="$no_app_group" SIMCTL_CHILD_ASYNC_FP_TESTING=1 xcrun simctl launch --terminate-running-process \
+    --stdout="$logs/app-stdout-$1.log" --stderr="$logs/app-stderr-$1.log" "$udid" "$bundle" | awk '{print $NF}')
   container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
   wait_for 60 ctl state || { tail -40 "$logs/app-stdout-$1.log" "$logs/app-stderr-$1.log"; echo "the app's automation did not answer" >&2; exit 1; }
 }
@@ -331,114 +360,34 @@ last=$(sync_phone "$notes")
 server_has "$notes" note.txt >/dev/null && pass "synced up: note.txt is on the server" || fail "notes sync" "$last"
 shot folders
 
-section "background work (task 22)"
 bg() { ctl bg; }
-in_front() { xcrun simctl launch "$udid" "$bundle" >/dev/null; wait_for 30 ctl state; } # the running app back to the front
+# The running app back to the front. A new process means that it died in the background: a failure, then the test goes on.
+in_front() {
+  local now
+  now=$(xcrun simctl launch "$udid" "$bundle" | awk '{print $NF}')
+  if [[ "$now" != "$app_pid" ]]; then
+    sleep 10 # the crash report
+    crash_reports
+    fail "the app died in the background (process $app_pid, now $now)" "$(ls "$logs" | grep -E '^ASync.*\.ips' || echo "no crash report"; grep -iE "terminat|expir|kill|exit" "$logs/simulator-system.log" | tail -15 | cut -c1-400)"
+    launch "again-$SECONDS"
+  fi
+  wait_for 30 ctl state || fail "the app does not answer at the front"
+}
 to_back() { xcrun simctl launch "$udid" com.apple.Preferences >/dev/null; } # Settings in front: ASync in the background
-b=$(bg)
-jq -e '(.requests | map(.id) == ["ua.pp.chds.async.refresh", "ua.pp.chds.async.processing"]) and all(.requests[]; .network and .delay >= 15)' <<<"$b" >/dev/null \
-  && pass "the folders ask for a refresh and a processing task (earliest begin $(jq -r '.requests[0].delay' <<<"$b") min)" || fail "BGTask requests" "$b"
-if jq -e '.tasks | length >= 1' <<<"$b" >/dev/null; then
-  pass "BGTaskScheduler holds them: $(jq -c '[.tasks[] | {id, earliest}]' <<<"$b")"
-else
-  note "BGTaskScheduler took no request here ($(jq -r '.submitError // "no error"' <<<"$b")): the simulator does not run background tasks; their code path is run below"
-fi
-jq -e --arg id "reminder-$sync_id" '.reminders | any(.id == $id and .title == "Phone docs: nothing synced for 3 days" and .inSeconds > 255000 and .inSeconds <= 259200)' <<<"$b" >/dev/null \
-  && pass "the reminder is pending: \"Phone docs: nothing synced for 3 days\", 3 days after its last successful run" || fail "reminder pending" "$(jq -c .reminders <<<"$b")"
-ctl "bg-reminder 1" >/dev/null
-jq -e --arg id "reminder-$sync_id" '.reminders | any(.id == $id and .title == "Phone docs: nothing synced for 1 day" and .inSeconds > 86000)' <<<"$(bg)" >/dev/null \
-  && pass "choosing 1 day reschedules every folder's reminder" || fail "reminder days" "$(bg | jq -c .reminders)"
-ctl "bg-reminder 0" >/dev/null
-jq -e '.reminders | length == 0' <<<"$(bg)" >/dev/null && pass "Never: no reminders pending" || fail "reminders off" "$(bg | jq -c .reminders)"
-ctl "bg-reminder 3" >/dev/null
-jq -e '.push.register == false and (.push.why | test("simulator"))' <<<"$(bg)" >/dev/null \
-  && pass "no APNs registration without the push entitlement: $(bg | jq -r .push.why)" || fail "push decision" "$(bg | jq -c .push)"
-jq -e '.conditions.metered == false' <<<"$(bg)" >/dev/null && pass "run conditions from iOS: $(bg | jq -c .conditions)" || fail "conditions" "$(bg | jq -c .conditions)"
 
-# Conditions set in the web UI: shown in the app, the processing task then needs external power.
-api PUT "/api/folders/$notes/devices" "{\"deviceId\":\"$device\",\"localPath\":\"~/Documents/Notes\",\"conditions\":{\"unmeteredOnly\":true,\"chargingOnly\":true,\"batteryNotLow\":false}}" >/dev/null
-wait_state ".folders[] | select(.name == \"Notes\") | .conditions == \"True|True|False\"" 30 && pass "the web UI's conditions reach the app (Wi-Fi only, while charging)" || fail "conditions in app" "$(folder_json Notes)"
-processing_needs_power() { bg | jq -e '.requests[] | select(.id == "ua.pp.chds.async.processing") | .power'; }
-wait_for 20 processing_needs_power \
-  && pass "a charging-only folder: the processing task requires external power" || fail "processing power" "$(bg | jq -c .requests)"
-ctl "show Conditions" >/dev/null || true
-shot folder-conditions
-ctl "editconditions $notes" >/dev/null
-sleep 1
-shot conditions-editor
-ctl back >/dev/null
-ctl settings >/dev/null
-ctl "show BackgroundCard" >/dev/null
-shot background-settings
-ctl back >/dev/null
-
-# The silent push's code path in the app (didReceiveRemoteNotification hands the same dictionary over).
-answer=$(ctl "bg-wake test")
-[[ "$answer" == NewData || "$answer" == NoData ]] && pass "a silent push handled in the app answers its fetch completion ($answer) within 30 s" || fail "bg-wake" "$answer"
-
-# A background task's runs with the app in the background: the task's code path (what the BGTask handler calls), started
-# after the app went to the background; a change made on the server meanwhile arrives.
-answer=$(ctl "bg-simulate refresh")
-note "iOS's own simulated task launch: $answer (it needs a pending request, which the simulator refuses)"
-# The task's own result, not an earlier one: the hub's event may bring the file before the task runs (12 s on), and the task
-# writes lastTask only when its runs end, so the check waits for a new "Refresh at …" (task 24: the old single read raced).
-task_before=$(bg | jq -r '.lastTask // ""')
-ctl "bg-run refresh 12 $sync_id" >/dev/null
-to_back
-echo "made on the server while the iPhone app was in the background" >"$work/cli-docs/from-background.txt"
-cli_sync "$sync_id"
-if wait_for 60 test -f "$docs/Sync/from-background.txt"; then
-  pass "with the app in the background, the refresh task's run brought from-background.txt down"
-else
-  fail "background run" "$(ls "$docs/Sync")"
-fi
-sleep 3
-in_front
-task_reported() { local t; t=$(bg | jq -r '.lastTask // ""'); [[ "$t" == "Refresh at "* && "$t" != "$task_before" ]]; }
-wait_for 90 task_reported || true
-# A slow runner can use up the background time before the folders ran: iOS ends the task, as it may. Once more, in front.
-if [[ "$(bg | jq -r .lastTask)" == *"ended by iOS"* ]]; then
-  note "iOS ended the task ($(bg | jq -r .lastTask)): run once more"
-  task_before=$(bg | jq -r .lastTask)
-  ctl "bg-run refresh 0 $sync_id" >/dev/null
-  wait_for 90 task_reported || true
-fi
-jq -e '.lastTask | test("^Refresh at .*: done .*Phone docs")' <<<"$(bg)" >/dev/null && pass "the task reported done: $(bg | jq -r .lastTask)" || fail "task result" "$(bg | jq -r .lastTask)"
-
-# A real (simulated) push to the suspended app: xcrun simctl push, a change waiting on the server.
-to_back
-sleep 15 # suspended: no hub connection any more
-echo "pushed" >"$work/cli-docs/pushed.txt"
-cli_sync "$sync_id"
-cat >"$work/push.json" <<EOF
-{"Simulator Target Bundle": "$bundle", "aps": {"content-available": 1}, "async": "wake", "reason": "changed"}
-EOF
-xcrun simctl push "$udid" "$bundle" "$work/push.json" >/dev/null 2>&1 || true
-# The app's own log line tells whether the push reached it (the file alone could also come from a reconnect).
-push_seen() { xcrun simctl spawn "$udid" log show --last 3m --style compact --predicate 'process == "ASync"' 2>/dev/null | grep -q "Push: woken (changed)"; }
-wait_for 45 test -f "$docs/Sync/pushed.txt" || true
-if push_seen; then
-  [[ -f "$docs/Sync/pushed.txt" ]] && pass "xcrun simctl push woke the suspended app: pushed.txt came down" \
-    || fail "the push reached the app but pushed.txt did not come down" "$(ls "$docs/Sync")"
-else
-  # Seen in task 22's runs on an iOS 26.5 simulator: a content-available push to a suspended app that never registered.
-  note "the simulator did not deliver the silent push to the suspended app (no \"Push: woken (changed)\" in its log); the push handler ran above (bg-wake)"
-fi
-in_front
-wait_for 30 test -f "$docs/Sync/pushed.txt" && pass "opening the app syncs (pushed.txt is there)" || fail "app opened sync" "$(ls "$docs/Sync")"
-
-# Photos and videos (task 23): its own file, sourced here (it uses these helpers and the enrolled iPhone).
+# The parts below do not need each other, so ONLY can pick some (each is its own file, sourced here: it uses these helpers and
+# the enrolled iPhone).
+# shellcheck source=scripts/smoke-ios-background.sh
+if want background; then source "$root/scripts/smoke-ios-background.sh"; fi
 # shellcheck source=scripts/smoke-ios-photos.sh
-source "$root/scripts/smoke-ios-photos.sh"
-
-# Contacts and calendars (task 24): its own file too.
+if want photos; then source "$root/scripts/smoke-ios-photos.sh"; fi
 # shellcheck source=scripts/smoke-ios-collections.sh
-source "$root/scripts/smoke-ios-collections.sh"
-
-# The Files app location (task 25, the File Provider extension): its own file too.
+if want contacts; then source "$root/scripts/smoke-ios-collections.sh"; fi
 # shellcheck source=scripts/smoke-ios-files.sh
-source "$root/scripts/smoke-ios-files.sh"
+if want files; then source "$root/scripts/smoke-ios-files.sh"; fi
 
+# The restart and the sign-out check what the Files app part left.
+if want files; then
 section "restart"
 launch 2
 wait_state '.page == "DashboardViewModel" and .state == "Connected"' 60 && pass "after a restart: still enrolled, signed in again" || fail "restart" "$(state)"
@@ -449,9 +398,7 @@ section "a pairing link opened through iOS"
 # Last: if iOS asked "Open in ASync?" here, the question would cover the screens after it (simctl cannot tap it).
 # iOS confirms a domain a while after the launch; the sign-out checks its removal, so it has to be there first.
 domain_registered() { ctl fp-state | jq -e '.registered != null'; }
-# Up to six minutes: the Files app part removes a domain seconds after adding it, and when iOS was still starting the extension
-# for it, its fileproviderd answers nothing else until that start times out (4 min 46 s in v0.2.1's run, then all went through).
-wait_for 360 domain_registered || note "the domain is not registered yet: $(ctl fp-state | jq -c '{registered, domains, problem}')"
+wait_for 60 domain_registered || note "the domain is not registered yet: $(ctl fp-state | jq -c '{registered, domains, problem}')"
 ctl signout >/dev/null
 wait_state '.page == "EnrollViewModel"' 30 || fail "signed out again" "$(state)"
 no_domains() { ctl fp-state | jq -e '.domains | length == 0'; }
@@ -465,6 +412,7 @@ if wait_state ".enrollCode == \"$code3\" and .enrollServer == \"$server\"" 20; t
 else
   xcrun simctl io "$udid" screenshot --type=png "$logs/openurl.png" >/dev/null 2>&1 || true
   fail "link opened through iOS (screen in logs/openurl.png)" "$(state)"
+fi
 fi
 
 # iOS's photo question (the Photos screen's Allow asks it), with the permission reset first: simctl cannot answer it, and an

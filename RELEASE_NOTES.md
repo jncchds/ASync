@@ -1,5 +1,22 @@
 # Release notes
 
+## v1.0.0 — 2026-12-15
+
+- **A log of your own:** everyone has a Log page in the web UI with what their devices, folders and account did. Large uploads
+  show the file's own path there, not the temporary one. The admins' page is now called *Server log*.
+- **Server log:** filter by user and by *user/device*, so two people's "laptop" are told apart; folders are listed the same way.
+- **Version numbers** are now X.Y.Z: X for major changes, Y for every release, Z for the same release built again (only
+  TestFlight needs that, since its builds expire). In TestFlight the app is "1.0 (1.0.0)".
+- **iOS:** built with Xcode 27.2 and the iOS 27 SDK (Apple requires it from April 2027), and declares the scene life cycle that SDK insists on.
+- **iOS, in the background:** when iOS says the app's background time is up, ASync now always answers in time, even
+  when stopping a running sync takes long. The Files app location is no longer added again at every start.
+- **TestFlight never runs out:** every 10 days a workflow looks at the newest build, and when it is older than 79 days builds the
+  last release again and uploads it (1.0.0 → 1.0.1).
+- **Public TestFlight testers** get every release too: it is submitted for Apple's TestFlight review by itself.
+- **iOS builds on GitHub take less time:** the simulator test and the device build run side by side, the simulator's app is built
+  once and used again while its sources stay the same, one part of the test can run alone, and sources that passed the test are not
+  tested again for `main` and the version tag.
+
 ## v0.2.3 — 2026-12-13
 
 - **The iOS icon** fills its square (the App Store takes no transparency).

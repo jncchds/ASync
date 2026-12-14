@@ -524,8 +524,10 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
 /// app was open goes on for the time iOS grants after the app leaves the screen (about 30 s, sometimes minutes) instead of
 /// being frozen at once. When iOS says the time is up, the runs are stopped cleanly (transfers resume at the next run, "Large
 /// files") and the assertion ends, as iOS requires.
+/// iOS kills an app that has not ended it a few seconds after that, and calls the handler on the main thread. So the stopping
+/// happens on another thread, and the assertion ends after <paramref name="stopLimit"/> (1 s) even when that is not done yet.
 /// </summary>
-public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive, Func<int> cancelRuns, Action<string> log)
+public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive, Func<int> cancelRuns, Action<string> log, TimeSpan? stopLimit = null)
 {
     private readonly Lock _gate = new();
     private object? _handle;
@@ -552,15 +554,21 @@ public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive,
 
     private void Expired()
     {
-        var stopped = cancelRuns();
-        log($"Background time is up: {stopped} run(s) stopped, they continue at the next run.");
-        lock (_gate)
+        // Taken before the stopping: runs that end meanwhile call Update, which must not end it a second time.
+        object? handle;
+        lock (_gate) (handle, _handle) = (_handle, null);
+        try
         {
-            if (_handle is { } handle)
+            var stopping = Task.Run(() =>
             {
-                _handle = null;
-                system.End(handle);
-            }
+                try { log($"Background time is up: {cancelRuns()} run(s) stopped, they continue at the next run."); }
+                catch (Exception e) { log($"Background time is up; stopping the runs failed: {e.Message}"); }
+            });
+            if (!stopping.Wait(stopLimit ?? TimeSpan.FromSeconds(1))) log("Background time is up: the runs are still stopping.");
+        }
+        finally
+        {
+            if (handle is not null) system.End(handle);
         }
     }
 }

@@ -37,6 +37,7 @@ public class FolderMembershipService(IFolderRepository folders, IStorageBackendR
         membership.Paused = req.Paused;
         Apply(membership, req.Conditions);
         await folderService.SaveAndNotifyAsync(folder);
+        if (isNew) logger.LogInformation("Device {DeviceId} was added to folder {FolderId}.", device.Id, folder.Id);
         return ServiceResult<Folder>.Ok(folder);
     }
 
@@ -47,6 +48,7 @@ public class FolderMembershipService(IFolderRepository folders, IStorageBackendR
         await folders.RemoveDeviceAsync(membership);
         folder.Devices.Remove(membership);
         await folderService.SaveAndNotifyAsync(folder, extraDevices: [deviceId]);
+        logger.LogInformation("Device {DeviceId} was removed from folder {FolderId}.", deviceId, folder.Id);
         return ServiceResult<Folder>.Ok(folder);
     }
 

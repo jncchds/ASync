@@ -11,8 +11,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 root=$PWD
-pack=${IOS_REF_PACK:-microsoft.ios.ref.net10.0_26.5}
-version=${IOS_REF_VERSION:-26.5.10315}
+pack=${IOS_REF_PACK:-microsoft.ios.ref.net10.0_27.2}
+version=${IOS_REF_VERSION:-27.2.10029}
 avalonia=$(sed -n 's/.*Include="Avalonia.iOS" Version="\([^"]*\)".*/\1/p' Directory.Packages.props)
 work=artifacts/ios-check
 packs=$work/packs

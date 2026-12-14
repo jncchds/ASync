@@ -161,7 +161,32 @@ public static class FileProviderDomains
         var id = SharedAccount.DomainId(identity.DeviceId);
         _wanted = id;
         if (_registered == id) return;
-        var domain = new NSFileProviderDomain(id, SharedAccount.DomainTitle(identity.ServerUrl));
+        // Already there from an earlier start of the app: adding it again can keep iOS's fileproviderd busy for minutes (seen on
+        // the iOS 27.2 simulator), and a sign-out's removal then waits behind it.
+        NSFileProviderManager.GetDomains((domains, error) =>
+        {
+            if (_wanted != id || _registered == id) return;
+            if (error is null && domains?.FirstOrDefault(d => d.Identifier == id) is { } existing) UseDomain(id, existing);
+            else AddNewDomain(id, SharedAccount.DomainTitle(identity.ServerUrl));
+        });
+    }
+
+    [SupportedOSPlatform("ios16.0")]
+    [UnsupportedOSPlatform("maccatalyst")]
+    private static void UseDomain(string id, NSFileProviderDomain domain)
+    {
+        _registered = id;
+        _domain = domain;
+        Console.WriteLine($"ASync: File Provider domain {domain.DisplayName} registered");
+        RemoveDomains(keep: id); // an earlier enrollment's
+        CheckEnabled(id);
+    }
+
+    [SupportedOSPlatform("ios16.0")]
+    [UnsupportedOSPlatform("maccatalyst")]
+    private static void AddNewDomain(string id, string title)
+    {
+        var domain = new NSFileProviderDomain(id, title);
         // Tests only: iOS adds a new location switched off until the person turns it on in Files (Browse → ⋯ → Edit); the smoke
         // test (ASYNC_FP_TESTING=1, which only simctl sets, and the simulator build's testing-mode entitlement) keeps it on.
         if (Environment.GetEnvironmentVariable("ASYNC_FP_TESTING") == "1") domain.TestingModes = NSFileProviderDomainTestingModes.AlwaysEnabled;
@@ -177,11 +202,7 @@ public static class FileProviderDomains
                 RemoveDomains(keep: _wanted); // signed out (or enrolled again) while iOS was still adding it
                 return;
             }
-            _registered = id;
-            _domain = domain;
-            Console.WriteLine($"ASync: File Provider domain {domain.DisplayName} registered");
-            RemoveDomains(keep: id); // an earlier enrollment's
-            CheckEnabled(id);
+            UseDomain(id, domain);
         });
     }
 

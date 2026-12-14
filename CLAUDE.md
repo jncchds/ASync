@@ -58,6 +58,8 @@ XVFB=/path/to/Xvfb scripts/smoke-update.sh   # AppImage A → B self-update with
 scripts/check-ios.sh                         # the iOS head's C# compiled on Linux (iOS reference assemblies; no app built)
 scripts/check-android.sh                     # the Android head's C# compiled on Linux (Android reference assemblies; no app built)
 git push origin HEAD:ios-ci/<task>           # asks ios.yml for a macOS run (simulator smoke test, .ipa); delete the branch after
+                                             # (ios-ci/<task>-screenshots also takes the screenshots, ~10 minutes more;
+                                             # ios-ci/<task>-only-background: just that part, or photos, contacts, files)
 git push origin HEAD:android-ci/<task>       # asks android.yml for an emulator run (scripts/smoke-android.sh); delete the branch after
 dotnet run scripts/render-icons.cs           # packaging/icons from the logo (only when it changes)
 ```
@@ -108,10 +110,12 @@ Key patterns:
    - Backend: `dotnet build ASync.slnx`.
    - Frontend: `npx tsc --noEmit -p tsconfig.app.json` and `npx eslint .` in `src/async-ui`.
    - Fix all errors. Fix warnings whenever that is safe without changing behaviour.
-2. **After every committed change**, run the version check-bump flow:
+2. **After every committed change**, run the version check-bump flow. Versions are X.Y.Z: X for major changes, Y for fixes and
+   every other release, Z the build number: always 0 in `VERSION` and tags, raised only by CI when it uploads the same release to
+   TestFlight again.
    1. Check whether the current `VERSION` has been released, i.e. its tag exists on origin
       (`git fetch --tags origin && git rev-parse -q --verify "refs/tags/v$(cat VERSION)"`). If it has,
-      bump the patch number and add a new `## v{version} — {date}` heading to `RELEASE_NOTES.md`.
+      bump Y (or X for a major change), set Z to 0 and add a new `## v{version} — {date}` heading to `RELEASE_NOTES.md`.
       Otherwise reuse the current version. Pushing `main` without a tag releases nothing, so whether
       `VERSION` is on origin does not matter.
    2. Make sure the heading for the current version carries today's date.
