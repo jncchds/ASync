@@ -1,9 +1,14 @@
-// What App Store Connect knows of the iOS app's TestFlight builds, on any system. Only reads, never changes anything there.
+// The iOS app's TestFlight builds in App Store Connect, on any system. Only `release` changes anything there.
 // .github/workflows/ios.yml takes the version to upload from it, .github/workflows/testflight-refresh.yml the newest build's age.
 //
 //   dotnet run scripts/testflight.cs -- status                        the newest build, its age and expiry, how testers get builds
 //   dotnet run scripts/testflight.cs -- next --version 1.0.0        prints the version to upload: that one, or the next free build of it
 //   dotnet run scripts/testflight.cs -- due --days 79                 prints true when the newest build is older than that, else false
+//   dotnet run scripts/testflight.cs -- release --version 1.0.0 --wait 60 [--dry-run]
+//        gives an uploaded build to the public testers: waits (minutes) until Apple processed it, writes "What to Test" from
+//        RELEASE_NOTES.md, adds it to every external group and submits it for TestFlight review; Apple then notifies the testers
+//        once it is approved. Can be run again: it only does what is missing. --dry-run only reads and says what it would do
+//        (with the newest build when that version is not there). Internal groups get every build by themselves.
 //
 // Versions are X.Y.Z: TestFlight's version is X.Y and its build number X.Y.Z. A release has Z = 0; the same release built again, when
 // its build expires, only raises Z: "1.0 (1.0.1)". It never goes into VERSION or a tag (the next release raises Y).
@@ -32,15 +37,16 @@ catch (Failure e)
 
 async Task<int> RunAsync(string? command)
 {
-    if (command is not ("status" or "next" or "due"))
+    if (command is not ("status" or "next" or "due" or "release"))
     {
-        Console.Error.WriteLine("usage: dotnet run scripts/testflight.cs -- status | next --version X.Y.Z | due --days N");
+        Console.Error.WriteLine("usage: dotnet run scripts/testflight.cs -- status | next --version X.Y.Z | due --days N | release --version X.Y.Z [--wait MINUTES] [--dry-run]");
         return 2;
     }
     using var key = ECDsa.Create();
     key.ImportFromPem(Env("APPSTORE_API_KEY_P8"));
     using var http = new HttpClient { BaseAddress = new Uri("https://api.appstoreconnect.apple.com") };
-    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(key, Env("APPSTORE_API_KEY_ID"), Env("APPSTORE_API_ISSUER_ID")));
+    void SignIn() => http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(key, Env("APPSTORE_API_KEY_ID"), Env("APPSTORE_API_ISSUER_ID")));
+    SignIn();
 
     var app = (string?)(await GetAsync(http, $"/v1/apps?filter[bundleId]={BundleId}")).FirstOrDefault(a => (string?)a["attributes"]?["bundleId"] == BundleId)?["id"]
               ?? throw new Failure($"App Store Connect has no app for {BundleId}.");
@@ -57,6 +63,8 @@ async Task<int> RunAsync(string? command)
         Console.WriteLine(next);
         return 0;
     }
+
+    if (command == "release") return await ReleaseAsync(http, SignIn, app, Opt("version") ?? throw new Failure("release needs --version X.Y.Z."), args.Contains("--dry-run"));
 
     var newest = (await GetAsync(http, $"/v1/builds?filter[app]={app}&filter[processingState]=VALID&sort=-uploadedDate&limit=1&fields[builds]=version,uploadedDate,expirationDate,expired"))
         .FirstOrDefault()?["attributes"];
@@ -78,6 +86,98 @@ async Task<int> RunAsync(string? command)
     return 0;
 }
 
+async Task<int> ReleaseAsync(HttpClient http, Action signIn, string app, string version, bool dryRun)
+{
+    void Say(string text) => Console.Error.WriteLine((dryRun ? "(dry run) " : "") + text);
+    if (!double.TryParse(Opt("wait") ?? "0", CultureInfo.InvariantCulture, out var minutes)) throw new Failure("--wait needs minutes.");
+    var until = DateTimeOffset.UtcNow.AddMinutes(minutes);
+    JsonNode? build;
+    while (true)
+    {
+        var builds = await GetAsync(http, $"/v1/builds?filter[app]={app}&sort=-uploadedDate&fields[builds]=version,processingState,uploadedDate&limit=200");
+        build = builds.FirstOrDefault(b => (string?)b["attributes"]?["version"] == version) ?? (dryRun ? builds.FirstOrDefault() : null);
+        var processing = (string?)build?["attributes"]?["processingState"];
+        if (processing == "VALID") break;
+        if (processing is "FAILED" or "INVALID") throw new Failure($"Apple could not process build {version} ({processing}): the account's holder has an e-mail with the reason.");
+        if (DateTimeOffset.UtcNow >= until) throw new Failure($"Build {version} is not ready ({processing ?? "not listed"}).");
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        signIn(); // a token lasts 15 minutes
+    }
+    var id = (string)build!["id"]!;
+    Say($"Build {(string?)build["attributes"]?["version"]} is processed.");
+
+    var external = (await GetAsync(http, $"/v1/betaGroups?filter[app]={app}&limit=200")).Where(g => (bool?)g["attributes"]?["isInternalGroup"] != true).ToList();
+    if (external.Count == 0)
+    {
+        Say("There is no external group: nothing to do.");
+        return 0;
+    }
+
+    var notes = Notes(version);
+    var localizations = await GetAsync(http, $"/v1/builds/{id}/betaBuildLocalizations");
+    Say($"What to Test: {notes.Length} characters, {localizations.Count} language(s) there.");
+    if (!dryRun && notes.Length > 0)
+    {
+        foreach (var l in localizations)
+            await SendAsync(http, HttpMethod.Patch, $"/v1/betaBuildLocalizations/{(string)l["id"]!}", Body("betaBuildLocalizations", (string)l["id"]!, new JsonObject { ["whatsNew"] = notes }));
+        if (localizations.Count == 0)
+            await SendAsync(http, HttpMethod.Post, "/v1/betaBuildLocalizations", Body("betaBuildLocalizations", null, new JsonObject { ["locale"] = "en-US", ["whatsNew"] = notes }, id));
+    }
+
+    Say($"Adding it to {external.Count} external group(s).");
+    if (!dryRun)
+        await SendAsync(http, HttpMethod.Post, $"/v1/builds/{id}/relationships/betaGroups", new JsonObject
+        {
+            ["data"] = new JsonArray([.. external.Select(g => (JsonNode)new JsonObject { ["type"] = "betaGroups", ["id"] = (string)g["id"]! })]),
+        });
+
+    // Testers are told, and the build is handed out, by Apple itself once it is approved.
+    var detail = await GetOneAsync(http, $"/v1/builds/{id}/buildBetaDetail");
+    if (!dryRun && (bool?)detail["attributes"]?["autoNotifyEnabled"] != true)
+        await SendAsync(http, HttpMethod.Patch, $"/v1/buildBetaDetails/{(string)detail["id"]!}", Body("buildBetaDetails", (string)detail["id"]!, new JsonObject { ["autoNotifyEnabled"] = true }));
+
+    var state = (string?)detail["attributes"]?["externalBuildState"];
+    if (state == "READY_FOR_BETA_SUBMISSION")
+    {
+        Say("Submitting it for TestFlight review.");
+        if (!dryRun)
+        {
+            await SendAsync(http, HttpMethod.Post, "/v1/betaAppReviewSubmissions", Body("betaAppReviewSubmissions", null, null, id));
+            state = (string?)(await GetOneAsync(http, $"/v1/builds/{id}/buildBetaDetail"))["attributes"]?["externalBuildState"];
+        }
+    }
+    Say($"State for external testers: {state}.");
+    if (state is "MISSING_EXPORT_COMPLIANCE" or "PROCESSING_EXCEPTION" or "BETA_REJECTED" or "EXPIRED") throw new Failure("Public testers do not get this build: see TestFlight in App Store Connect.");
+    return 0;
+}
+
+// The release's section of RELEASE_NOTES.md as plain text; a build made again (1.0.1) has the notes of its release (1.0.0).
+static string Notes(string version)
+{
+    var release = version[..version.LastIndexOf('.')] + ".";
+    var lines = File.ReadLines("RELEASE_NOTES.md").SkipWhile(l => !l.StartsWith($"## v{release}", StringComparison.Ordinal)).Skip(1)
+        .TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal));
+    var text = string.Join('\n', lines).Replace("\n  ", " ").Replace("**", "").Replace("`", "").Trim();
+    return text.Length <= 4000 ? text : text[..3999] + "…"; // Apple's limit
+}
+
+// A JSON:API body; `build` adds the relationship to a build.
+static JsonObject Body(string type, string? id, JsonObject? attributes, string? build = null)
+{
+    var data = new JsonObject { ["type"] = type };
+    if (id is not null) data["id"] = id;
+    if (attributes is not null) data["attributes"] = attributes;
+    if (build is not null) data["relationships"] = new JsonObject { ["build"] = new JsonObject { ["data"] = new JsonObject { ["type"] = "builds", ["id"] = build } } };
+    return new JsonObject { ["data"] = data };
+}
+
+static async Task SendAsync(HttpClient http, HttpMethod method, string path, JsonObject body)
+{
+    using var request = new HttpRequestMessage(method, path) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
+    using var response = await http.SendAsync(request);
+    if (!response.IsSuccessStatusCode) throw new Failure($"{method} {path}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+}
+
 static DateTimeOffset Date(JsonNode? value) => DateTimeOffset.Parse((string?)value ?? throw new Failure("App Store Connect's answer has no date."), CultureInfo.InvariantCulture);
 
 static string Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : throw new Failure($"{name} is not set.");
@@ -94,7 +194,11 @@ static string Token(ECDsa key, string keyId, string issuer)
 }
 
 // The answer's data; three tries, since a failed check would only be made again days later.
-static async Task<List<JsonNode>> GetAsync(HttpClient http, string path)
+static async Task<List<JsonNode>> GetAsync(HttpClient http, string path) => [.. (await ReadAsync(http, path)).AsArray().Select(n => n!)];
+
+static async Task<JsonNode> GetOneAsync(HttpClient http, string path) => await ReadAsync(http, path);
+
+static async Task<JsonNode> ReadAsync(HttpClient http, string path)
 {
     for (var attempt = 1; ; attempt++)
     {
@@ -103,7 +207,7 @@ static async Task<List<JsonNode>> GetAsync(HttpClient http, string path)
         {
             using var response = await http.GetAsync(path);
             var text = await response.Content.ReadAsStringAsync();
-            if (response.IsSuccessStatusCode) return [.. JsonNode.Parse(text)!["data"]!.AsArray().Select(n => n!)];
+            if (response.IsSuccessStatusCode) return JsonNode.Parse(text)!["data"]!;
             problem = $"{path.Split('?')[0]}: {(int)response.StatusCode} {text}";
             if ((int)response.StatusCode is >= 400 and < 500 and not 429) throw new Failure(problem);
         }

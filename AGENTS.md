@@ -4031,12 +4031,16 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
       zipped as `Payload/ASync.app`, artifact `packages-ios`) and the signed one, then App Store Connect. A run that is no release
       builds without LLVM (`ASYNC_IOS_FAST=1`). A release waits for the `simulator` job before it uploads anything.
   - **Tested once:** a passed smoke test leaves the artifact `ios-smoke-<hash>`, the hash of the sources it ran (`git ls-tree` of
-    `src` without tests and other heads, the iOS scripts, the props files and `ios.yml`; not `VERSION`). The `decide` job skips the
+    `src` without tests and other heads, the iOS scripts, the props files and the pinned Xcode and workload; not `VERSION`). The `decide` job skips the
     smoke test when that artifact exists, so a release tested on `ios-ci/**` is only built for its tag. Artifacts can be found
     from every ref (caches cannot); only those of the repository's own runs count.
   - **Versions:** `VERSION` is X.Y.Z. CFBundleShortVersionString is X.Y and CFBundleVersion X.Y.Z (Apple takes at most three
     numbers), so builds that differ in Z are one version in TestFlight. `scripts/testflight.cs next` gives the first Z that
     TestFlight does not have; it is written into VERSION only in the job.
+  - **Public testers:** internal groups get every build by themselves, external ones do not. After an upload the `testers` job
+    (Linux, `scripts/testflight.cs release`) waits for Apple's processing, writes "What to Test" from the release's section of
+    `RELEASE_NOTES.md`, adds the build to every external group and submits it for TestFlight review; Apple hands it out when
+    approved. Runs that are no release do it with `--dry-run`, which only reads.
   - **TestFlight refresh** (`.github/workflows/testflight-refresh.yml`): builds expire after 90 days. On the 1st, 11th, 21st and 31st
     it asks App Store Connect for the newest build's age (`scripts/testflight.cs due --days 79`, on Linux) and when due calls
     `ios.yml` with the last tag: device job only, upload with Z raised, no tag, commit or GitHub Release. Pushes to `ios-ci/**` only

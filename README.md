@@ -1048,7 +1048,8 @@ dotnet run scripts/apple-signing.cs -- --key .secrets/apple/AuthKey_XXXXXXXXXX.p
 dotnet run scripts/apple-signing.cs -- --key .secrets/apple/AuthKey_XXXXXXXXXX.p8 --issuer <issuer id>
 ```
 It makes the certificate and the profiles and stores them as the GitHub secrets. Every version tag then uploads that version to
-TestFlight, and because TestFlight builds expire after 90 days, `.github/workflows/testflight-refresh.yml` builds the last release
+TestFlight: private (internal) testers get it at once, public (external) ones when Apple's review has approved it (the build is
+submitted by itself, with the release notes as *What to Test*). And because TestFlight builds expire after 90 days, `.github/workflows/testflight-refresh.yml` builds the last release
 again when the newest one is older than 79 days (it looks every 10 days): the same version with its last number raised, "1.0
 (1.0.1)". To do that at any time: *Actions → TestFlight refresh → Run workflow*, with *force*. Certificate and profiles last a year: move `dist.p12` away and run it again for new ones. For push, the server needs
 an APNs key as well (`Push__Apns__*` in the settings table).
