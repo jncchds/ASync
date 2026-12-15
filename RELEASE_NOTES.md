@@ -1,5 +1,10 @@
 # Release notes
 
+## v1.2.0 — 2026-12-15
+
+- **Releases no longer stall when GitHub has no Mac free:** a build job that never got a machine is run again by itself
+  (up to twice), so the release and the TestFlight upload follow without anyone starting them again.
+
 ## v1.1.0 — 2026-12-15
 
 - **Apps, less crowded:** explanations moved behind small ⓘ icons next to what they explain: tap or click one to read it.

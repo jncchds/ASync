@@ -4084,6 +4084,12 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     run the look. Each scheduled run enables its own workflow again, because GitHub switches schedules of a public repository off
     after 60 days without activity (whether this counts is not documented by GitHub: if it ever is switched off, GitHub writes an
     e-mail and *Actions → TestFlight refresh → Enable* brings it back).
+  - **Runner shortage** (`.github/workflows/rerun-on-capacity.yml`): GitHub sometimes gives a job no hosted runner (macOS arm64
+    above all); it ends as cancelled after about 15 minutes without a step, with the annotation "not acquired by Runner of type
+    hosted", and the run fails. When "Build, test and release" or "iOS" fails and every failed job is of that kind (or was
+    cancelled before starting because it follows one), the workflow runs `gh run rerun --failed` (the jobs that need them, the
+    release among them, run again too), up to the third attempt. A real failure is never re-run. The package jobs have
+    `timeout-minutes: 30` (they take 3-5).
   - **Signing and TestFlight** are skipped until their secrets exist (`HAS_IOS_SIGNING`, `HAS_APPSTORE_API` job
     variables, since `if:` cannot read secrets). `scripts/apple-signing.cs` makes them with the App Store Connect API (Admin key):
     it checks the App IDs, capabilities and app record, creates the certificate and both profiles (checking that they hold the app

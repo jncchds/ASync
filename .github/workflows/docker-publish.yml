@@ -172,6 +172,9 @@ jobs:
           - rid: osx-arm64
             os: macos-15
     runs-on: ${{ matrix.os }}
+    # A package takes 3-5 minutes. Waiting for a runner does not count: a job GitHub never gives one (macOS arm64 is often
+    # short) ends as cancelled after about 15 minutes, and rerun-on-capacity.yml runs it again.
+    timeout-minutes: 30
     env:
       HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
       HAS_MACOS_CERT: ${{ secrets.MACOS_CERTIFICATE != '' }}
