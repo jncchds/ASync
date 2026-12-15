@@ -13,6 +13,8 @@
 - **Apps:** *Sync all* and *Pause all* moved to the top bar; a folder's long path takes one line (tap it to see it whole); the
   folder types show only their names, with the chosen one explained once under them; the phones' "sync in the background"
   prompt is a slim banner.
+- **iOS: a crash report you can read.** When the iPhone app stops because of an error, it writes what happened to
+  *ASync crash report.txt*, which the Files app shows under *On My iPhone › ASync*. Send that file along with a bug report.
 
 ## v1.0.0 — 2026-12-15
 

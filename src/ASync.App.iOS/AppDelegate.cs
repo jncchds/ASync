@@ -13,7 +13,12 @@ namespace ASync.App.iOS;
 
 public static class Program
 {
-    private static void Main(string[] args) => UIApplication.Main(args, null, typeof(AppDelegate));
+    private static void Main(string[] args)
+    {
+        // First: a .NET exception that ends the app leaves Documents/ASync crash report.txt (Files app › On My iPhone › ASync).
+        CrashReports.Install();
+        UIApplication.Main(args, null, typeof(AppDelegate));
+    }
 }
 
 /// <summary>

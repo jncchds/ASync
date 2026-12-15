@@ -2722,7 +2722,9 @@ developed: on Linux first, then one batched run on a Mac.
 
 **Structure.** `AppDelegate.cs` (`Program.Main`, `AppDelegate : AvaloniaAppDelegate<IosShellApp>`, one scene and one view),
 `IosAgent.cs` (the agent), `IosPlatform.cs` (`IPlatformServices`), `Keychain.cs` (device key, store key), `Bookmarks.cs`
-(NSURL bookmarks), `QrScanner.cs`, `Automation.cs` (tests only), and `Shared/`: plain C# (BCL, the engine, the client library)
+(NSURL bookmarks), `QrScanner.cs`, `CrashReports.cs` (installed first in `Main`: an unhandled .NET exception, one passed to
+Objective-C or an unobserved task's goes to `Documents/ASync crash report.txt`, which the Files app shows: TestFlight's crash
+feed is slow and native-only), `Automation.cs` (tests only), and `Shared/`: plain C# (BCL, the engine, the client library)
 compiled into the head **and linked into `ASync.App.Tests`**, where it is tested on Linux: `IosFolders.cs` (locations, the
 bookmark store, the tree factory and trees), `IosSecrets.cs` (the sealing format, the public key's encoding),
 `IosBrowseScope.cs`. The project keeps room for an app extension and an app group (task 25):
