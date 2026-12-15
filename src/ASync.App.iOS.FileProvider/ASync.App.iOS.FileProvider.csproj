@@ -42,6 +42,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- No flock on files .NET opens: iOS kills an app or extension that is suspended while holding a file lock in the app
+         group's container (0xDEAD10CC), and .NET on Unix takes one on every FileStream (shared, exclusive for FileShare.None). -->
+    <RuntimeHostConfigurationOption Include="System.IO.DisableFileLocking" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\ASync.App.iOS\Keychain.cs" Link="Linked\Keychain.cs" />
     <Compile Include="..\ASync.App.iOS\Shared\IosSecrets.cs" Link="Linked\IosSecrets.cs" />
     <Compile Include="..\ASync.App.iOS\Shared\IosAppGroup.cs" Link="Linked\IosAppGroup.cs" />

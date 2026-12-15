@@ -50,6 +50,19 @@ public class SingleInstanceTests : IDisposable
     }
 
     [Fact]
+    public async Task ThePhonesAgent_HoldsNoFileLock()
+    {
+        // iOS kills a suspended app that holds a file lock in its app group's container (0xDEAD10CC).
+        await using var runtime = new AgentRuntime(new AgentOptions
+        {
+            ConfigDirectory = _config.Path, Mode = AgentMode.InApp, Version = "1.2.3", WaitForIdentity = true, ControlChannel = false,
+        }, NullLoggerFactory.Instance);
+        runtime.Start();
+        Assert.True(runtime.IsStarted);
+        Assert.False(AgentLock.IsHeld(_config.Path));
+    }
+
+    [Fact]
     public async Task ARunningAgent_AnswersOnItsControlChannel_AndCleansUpAfterwards()
     {
         var runtime = Runtime();
