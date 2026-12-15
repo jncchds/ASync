@@ -10,6 +10,7 @@ import {
 import ConflictNotice from './ConflictNotice'
 import { Dialog } from './ui/Dialog'
 import { ErrorMessage } from './ui/Feedback'
+import { InfoTip } from './ui/InfoTip'
 
 /** The wait after local changes: the quiet period's presets (seconds; "Immediately" waits 5 seconds). */
 const CHANGE_DELAYS: { seconds: number; label: string }[] = [
@@ -159,8 +160,8 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
             </label>
             <label>
               Directory on the storage
-              <input value={rootPath} onChange={e => setRootPath(e.target.value)} required placeholder="documents"
-                title="Folders on one storage must not be inside each other." />
+              <InfoTip>Folders on one storage never share a directory, nor one inside another. It cannot change later.</InfoTip>
+              <input value={rootPath} onChange={e => setRootPath(e.target.value)} required placeholder="documents" />
             </label>
           </>
         )}
@@ -171,11 +172,11 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
         {!existing && (
           <label className="full">
             Encryption
+            <InfoTip>{ENCRYPTION_CHOICES.find(c => c.value === encryption)?.hint}</InfoTip>
             <select value={encryption} onChange={e => setEncryption(e.target.value as FolderEncryption)}>
               {ENCRYPTION_CHOICES.map(c =>
                 <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
-            <span className="hint">{ENCRYPTION_CHOICES.find(c => c.value === encryption)?.hint}</span>
           </label>
         )}
       </div>
@@ -186,19 +187,19 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
           {kind === 'Photos' && (
             <label className="full">
               Where photos go
-              <input value={pathTemplate} onChange={e => setPathTemplate(e.target.value)} spellCheck={false}
-                placeholder={DEFAULT_PATH_TEMPLATE} />
-              <span className="hint">
+              <InfoTip>
                 Parts: {'{yyyy} {MM} {dd} {name} {stem} {ext} {type} {album} {device}'}. For a Nextcloud upload folder, for
                 example <code>InstantUpload/Camera/{'{yyyy}'}/{'{MM}'}/{'{name}'}</code>. Photos already stored keep their place.
-              </span>
+              </InfoTip>
+              <input value={pathTemplate} onChange={e => setPathTemplate(e.target.value)} spellCheck={false}
+                placeholder={DEFAULT_PATH_TEMPLATE} />
             </label>
           )}
           {mode !== 'Backup' && (
             <label>
               Wait after changes
-              <select value={changeDelay} onChange={e => { const q = Number(e.target.value); setChangeDelay(q); setChangeCap(changeCapFor(q)) }}
-                title={`Syncs once no file changed for this long, at the latest ${formatWait(changeCap)} after the first change.`}>
+              <InfoTip>Syncs once no file changed for this long, at the latest {formatWait(changeCap)} after the first change.</InfoTip>
+              <select value={changeDelay} onChange={e => { const q = Number(e.target.value); setChangeDelay(q); setChangeCap(changeCapFor(q)) }}>
                 {!CHANGE_DELAYS.some(d => d.seconds === changeDelay) && <option value={changeDelay}>{formatWait(changeDelay)}</option>}
                 {CHANGE_DELAYS.map(d => <option key={d.seconds} value={d.seconds}>{d.label}</option>)}
               </select>
@@ -207,8 +208,8 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
           {kind === 'Files' && (
             <label>
               Read the whole folder
-              <select value={fullRescan} onChange={e => setFullRescan(Number(e.target.value))}
-                title="Devices look only at what changed; this often they read through everything, to catch what watching cannot see.">
+              <InfoTip>Devices look only at what changed; this often they read through everything, to catch what watching cannot see.</InfoTip>
+              <select value={fullRescan} onChange={e => setFullRescan(Number(e.target.value))}>
                 {!FULL_RESCANS.some(r => r.hours === fullRescan) && <option value={fullRescan}>Every {fullRescan} hours</option>}
                 {FULL_RESCANS.map(r => <option key={r.hours} value={r.hours}>{r.label}</option>)}
               </select>

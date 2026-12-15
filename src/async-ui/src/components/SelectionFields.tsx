@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import {
   getDeviceAlbums, getDeviceCollections, type CollectionRef, type CollectionSelection, type MediaSelection,
 } from '../api'
@@ -7,7 +7,9 @@ import { useResource } from '../hooks/useResource'
 import { wakingText } from '../utils/devices'
 import { countText, DEFAULT_PAST_DAYS, describePast } from '../utils/folders'
 import { formatDate, plural, relativeTime } from '../utils/format'
+import { Dialog } from './ui/Dialog'
 import { ErrorMessage, Loading } from './ui/Feedback'
+import { InfoTip } from './ui/InfoTip'
 import { StatusPill } from './ui/StatusPill'
 
 type Kind = 'Photos' | 'Contacts' | 'Calendars'
@@ -50,20 +52,44 @@ export default function SelectionFields({ kind, deviceId, deviceName, waking, me
   const setAll = (value: boolean) => photos ? onMedia({ ...media, all: value }) : onCollections({ ...collections, all: value })
   const setChosen = (list: CollectionRef[]) => photos ? onMedia({ ...media, albums: list }) : onCollections({ ...collections, collections: list })
   const pastKnown = PAST.some(p => p.days === collections.pastDays)
+  const [picking, setPicking] = useState(false)
+  /** Choosing some instead of everything opens the list at once when nothing is chosen yet. */
+  const chooseSome = () => { setAll(false); if (chosen.length === 0) setPicking(true) }
 
   return (
     <fieldset className="fieldset media-fields">
-      <legend>What {deviceName} backs up</legend>
+      <legend>
+        What {deviceName} backs up
+        <InfoTip>
+          {photos
+            ? 'Originals are kept as they are (no re-encoding), with a small file of their details beside each. A photo in several albums is stored once. Photos deleted on the phone stay in older snapshots for as long as the folder keeps them.'
+            : kind === 'Contacts'
+              ? 'Each contact is kept as a vCard (.vcf) with its photo, by account; any address book can import them. A restore imports them on the phone and never deletes anything there.'
+              : 'Each event is kept as an iCalendar (.ics) file with its repetitions, changes, reminders and guests, by calendar. Events that ended before "since" are left out; repeating ones stay while they repeat. A restore imports them and never deletes anything.'}
+        </InfoTip>
+      </legend>
       <div className="choice-row" role="radiogroup" aria-label={words.all}>
         <label className="checkbox">
           <input type="radio" name={`all-${deviceId}`} checked={all} onChange={() => setAll(true)} /> {words.all}
         </label>
         <label className="checkbox">
-          <input type="radio" name={`all-${deviceId}`} checked={!all} onChange={() => setAll(false)} /> {words.chosen}
+          <input type="radio" name={`all-${deviceId}`} checked={!all} onChange={chooseSome} /> {words.chosen}
         </label>
       </div>
 
-      {!all && <ChosenList kind={kind} deviceId={deviceId} deviceName={deviceName} waking={waking} chosen={chosen} onChange={setChosen} />}
+      {!all && (
+        <span className="input-with-button">
+          <span className="hint grow">
+            {chosen.length === 0 ? `No ${words.many} chosen yet.`
+              : `${plural(chosen.length, words.one)}: ${chosen.slice(0, 4).map(c => c.name || c.id).join(', ')}${chosen.length > 4 ? ` … ${chosen.length - 4} more` : ''}`}
+          </span>
+          <button type="button" className="secondary small" onClick={() => setPicking(true)}>Choose {words.many}…</button>
+        </span>
+      )}
+      {picking && (
+        <ChosenDialog kind={kind} deviceId={deviceId} deviceName={deviceName} waking={waking} chosen={chosen}
+          onDone={list => { setChosen(list); setPicking(false) }} onClose={() => setPicking(false)} />
+      )}
 
       {photos && <>
         <div className="form-row media-filters">
@@ -92,13 +118,6 @@ export default function SelectionFields({ kind, deviceId, deviceName, waking, me
           </label>
         </div>
       )}
-      <p className="hint">
-        {photos
-          ? 'Originals are kept as they are (no re-encoding), with a small file of their details beside each. A photo in several albums is stored once. Photos deleted on the phone stay in older snapshots for as long as the folder keeps them.'
-          : kind === 'Contacts'
-            ? 'Each contact is kept as a vCard (.vcf) with its photo, by account; any address book can import them. A restore imports them on the phone and never deletes anything there.'
-            : 'Each event is kept as an iCalendar (.ics) file with its repetitions, changes, reminders and guests, by calendar. Events that ended before "since" are left out; repeating ones stay while they repeat. A restore imports them and never deletes anything.'}
-      </p>
     </fieldset>
   )
 }
@@ -127,6 +146,20 @@ async function listFor(kind: Kind, deviceId: string): Promise<Listing> {
       details: [c.account, plural(c.count, contacts ? 'contact' : 'event'), c.readOnly ? 'read-only' : null].filter(Boolean).join(' · '),
     })),
   }
+}
+
+/** The list in a dialog of its own over the form: ticks change a draft, Done hands it back. */
+function ChosenDialog({ kind, deviceId, deviceName, waking, chosen, onDone, onClose }: {
+  kind: Kind; deviceId: string; deviceName: string; waking: boolean; chosen: CollectionRef[]
+  onDone: (list: CollectionRef[]) => void; onClose: () => void
+}) {
+  const [draft, setDraft] = useState(chosen)
+  return (
+    <Dialog title={`Choose ${WORDS[kind].many} on ${deviceName}`} picker onSubmit={() => onDone(draft)} onClose={onClose}
+      actions={<button type="submit">Done</button>}>
+      <ChosenList kind={kind} deviceId={deviceId} deviceName={deviceName} waking={waking} chosen={draft} onChange={setDraft} />
+    </Dialog>
+  )
 }
 
 /** The albums, accounts or calendars to tick; fetched when shown (a request may wake a phone). */
@@ -158,7 +191,7 @@ function ChosenList({ kind, deviceId, deviceName, waking, chosen, onChange }: {
   )
 
   return (
-    <div className="panel" aria-label={`${words.many} on ${deviceName}`}>
+    <div className="picker-body" aria-label={`${words.many} on ${deviceName}`}>
       {loading && <Loading>{waking ? wakingText(deviceName) : `Asking ${deviceName} for its ${words.many}…`}</Loading>}
       <ErrorMessage error={list.error} />
       {list.data && (

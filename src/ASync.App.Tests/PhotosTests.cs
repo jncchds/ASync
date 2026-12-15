@@ -304,9 +304,15 @@ public sealed class PhotosTests
         await Pump(() => f.Shell.Open<SelectionViewModel>() is { Choices.Count: 3 });
         Named<RadioButton>(window, "ChooseSome").IsChecked = true;
         await Pump(() => f.Shell.Open<SelectionViewModel>()!.ChooseSome);
-        var list = window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "ChoiceList");
-        Assert.True(list.IsEffectivelyVisible, string.Join(" < ", list.GetVisualAncestors().OfType<Control>().Where(c => !c.IsVisible).Select(c => $"{c.GetType().Name}:{c.Name}")));
+        Assert.Equal("No albums chosen yet.", Named<TextBlock>(window, "ChosenSummary").Text);
+        // The albums to tick: a dialog of its own; Cancel puts the ticks back.
+        Named<Button>(window, "ChooseList").Command!.Execute(null);
+        await Pump(() => window.GetVisualDescendants().OfType<ItemsControl>().Any(c => c.Name == "ChoiceList" && c.IsEffectivelyVisible));
         Assert.Empty(Outside(window, 360));
+        f.Shell.Open<SelectionViewModel>()!.Choices[0].IsChecked = true;
+        Named<Button>(window, "CancelList").Command!.Execute(null);
+        await Pump(() => f.Shell.Open<SelectionListViewModel>() is null);
+        Assert.False(f.Shell.Open<SelectionViewModel>()!.Choices[0].IsChecked);
         Named<Button>(window, "CloseSelection").Command!.Execute(null);
         await Pump(() => f.Shell.Open<SelectionViewModel>() is null);
     }

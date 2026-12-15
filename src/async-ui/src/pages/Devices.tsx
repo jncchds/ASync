@@ -5,6 +5,7 @@ import {
 import AddDeviceDialog from '../components/AddDeviceDialog'
 import { Dialog } from '../components/ui/Dialog'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
+import { InfoTip } from '../components/ui/InfoTip'
 import { MoreMenu } from '../components/ui/MoreMenu'
 import { StatusPill } from '../components/ui/StatusPill'
 import { useAction } from '../hooks/useAction'
@@ -167,11 +168,11 @@ function DetailsDialog({ device: d, onChanged, onClose }: { device: Device; onCh
       <label className="checkbox">
         <input type="checkbox" checked={d.mayAddFolders} disabled={action.busy} onChange={e => void toggle(e.target.checked)} />
         May add folders from its app
+        <InfoTip>
+          It may create folders of yours and add itself to them, on storage you may use. Nothing more: not other devices, storage
+          settings or your account. Off for devices added with a reusable code.
+        </InfoTip>
       </label>
-      <p className="hint">
-        It may create folders of yours and add itself to them, on storage you may use. Nothing more: not other devices, storage
-        settings or your account. Off for devices added with a reusable code.
-      </p>
       <ErrorMessage error={action.error} />
     </Dialog>
   )

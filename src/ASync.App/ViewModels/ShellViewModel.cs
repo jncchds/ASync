@@ -90,7 +90,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The agent's last full status (folders kept current by the folder events).</summary>
     public AgentStatusDto? Status { get; private set; }
 
-    [ObservableProperty] public partial object Page { get; private set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsDashboard))]
+    public partial object Page { get; private set; }
+
+    /// <summary>The folders are on screen (enrolled and connected): the top bar offers Sync all and Pause all.</summary>
+    public bool ShowsDashboard => Page is DashboardViewModel;
 
     // ── Overlays ──────────────────────────────────────────────────────────────
 

@@ -5,26 +5,30 @@
              x:Class="ASync.App.Views.DashboardView"
              x:DataType="vm:DashboardViewModel">
   <StackPanel Spacing="12">
-    <!-- Phones: Android's battery optimisation, or iOS's Background App Refresh and notifications (dismissable). -->
-    <Border Classes="card" Name="BatteryPrompt" IsVisible="{Binding Shell.Background.ShowBatteryPrompt, FallbackValue=False}">
-      <StackPanel Spacing="8">
-        <WrapPanel ItemSpacing="2">
-          <TextBlock Name="BatteryPromptTitle" Text="{Binding Shell.Background.Texts.PromptTitle, FallbackValue=''}" FontWeight="SemiBold"
-                     VerticalAlignment="Center" />
-          <c:InfoButton Name="BatteryPromptText" Text="{Binding Shell.Background.Texts.PromptExplanation, FallbackValue=''}" />
-        </WrapPanel>
+    <!-- Phones: Android's battery optimisation, or iOS's Background App Refresh and notifications: a slim banner (dismissable). -->
+    <Border Classes="notice info" Name="BatteryPrompt" IsVisible="{Binding Shell.Background.ShowBatteryPrompt, FallbackValue=False}">
+      <StackPanel Spacing="6">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+          <WrapPanel ItemSpacing="2" VerticalAlignment="Center">
+            <TextBlock Name="BatteryPromptTitle" Text="{Binding Shell.Background.Texts.PromptTitle, FallbackValue=''}" FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+            <c:InfoButton Name="BatteryPromptText" Text="{Binding Shell.Background.Texts.PromptExplanation, FallbackValue=''}" />
+          </WrapPanel>
+          <Button Grid.Column="1" Classes="small" Name="AllowBackground" Content="Allow" VerticalAlignment="Center"
+                  Command="{Binding Shell.Background.AllowBatteryCommand, FallbackValue={x:Null}}" />
+          <Button Grid.Column="2" Classes="icon small" Name="NotNow" ToolTip.Tip="Not now" VerticalAlignment="Center"
+                  Command="{Binding Shell.Background.DismissBatteryPromptCommand, FallbackValue={x:Null}}">
+            <PathIcon Data="{StaticResource CloseGlyph}" Width="12" Height="12" />
+          </Button>
+        </Grid>
         <TextBlock Classes="muted small" Text="{Binding Shell.Background.VendorHint, FallbackValue=''}"
                    IsVisible="{Binding Shell.Background.HasVendorHint, FallbackValue=False}" />
-        <WrapPanel ItemSpacing="8" LineSpacing="8">
-          <Button Name="AllowBackground" Content="Allow" Command="{Binding Shell.Background.AllowBatteryCommand, FallbackValue={x:Null}}" />
-          <Button Classes="secondary" Name="NotNow" Content="Not now" Command="{Binding Shell.Background.DismissBatteryPromptCommand, FallbackValue={x:Null}}" />
-        </WrapPanel>
       </StackPanel>
     </Border>
 
-    <!-- This device and its server. -->
+    <!-- This device and its server (Sync all and Pause all are in the top bar). -->
     <Border Classes="card">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="6">
         <WrapPanel ItemSpacing="8" LineSpacing="4">
           <TextBlock Classes="h1" Name="DeviceName" Text="{Binding DeviceName}" />
           <Border Classes="pill" Classes.success="{Binding State.IsSuccess}" Classes.warning="{Binding State.IsWarning}"
@@ -38,10 +42,6 @@
         <Border Classes="notice error" IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}">
           <TextBlock Text="{Binding Problem}" />
         </Border>
-        <WrapPanel ItemSpacing="8" LineSpacing="8">
-          <Button Name="SyncAll" Content="Sync all now" Command="{Binding Shell.SyncAllCommand}" />
-          <Button Classes="secondary" Name="PauseAll" Content="{Binding Shell.PauseAllText}" Command="{Binding Shell.PauseAllCommand}" />
-        </WrapPanel>
       </StackPanel>
     </Border>
 
@@ -61,6 +61,14 @@
         <!-- Wide: the main actions right of the name. Narrow (a phone): under it. -->
         <Style Selector="WrapPanel.folder-actions">
           <Setter Property="Grid.Column" Value="1" />
+        </Style>
+        <Style Selector="TextBlock.place">
+          <Setter Property="TextWrapping" Value="NoWrap" />
+          <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="TextBlock.place.full">
+          <Setter Property="TextWrapping" Value="Wrap" />
+          <Setter Property="TextTrimming" Value="None" />
         </Style>
         <ContainerQuery Name="FolderList" Query="max-width:560">
           <Style Selector="WrapPanel.folder-actions">
@@ -112,7 +120,11 @@
                 </WrapPanel>
               </Grid>
 
-              <TextBlock Classes="muted small" Classes.mono="{Binding ShowFolderButtons}" Name="Place" Text="{Binding PlaceText}" />
+              <!-- One line until tapped (a long path would take three on a phone). -->
+              <Button Classes="plain" Name="PlaceButton" Command="{Binding ToggleFullPlaceCommand}" ToolTip.Tip="{Binding PlaceText}">
+                <TextBlock Classes="muted small place" Classes.mono="{Binding ShowFolderButtons}" Classes.full="{Binding ShowFullPlace}"
+                           Name="Place" Text="{Binding PlaceText}" />
+              </Button>
               <Border Classes="notice" Name="PhotoAccess" IsVisible="{Binding PhotoAccessText, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <TextBlock Classes="small" Text="{Binding PhotoAccessText}" />
               </Border>
@@ -134,7 +146,7 @@
               <TextBlock Classes="small" Classes.error="{Binding !LastResultOk}" Classes.muted="{Binding LastResultOk}" Name="StatusLine" Text="{Binding StatusLine}" />
               <TextBlock Classes="muted small" Name="Conditions" Text="{Binding ConditionsText}"
                          IsVisible="{Binding ConditionsText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-              <TextBlock Classes="muted small mono" Name="IgnoreText" Text="{Binding IgnoreText}"
+              <TextBlock Classes="muted small mono place" Name="IgnoreText" Text="{Binding IgnoreText}" ToolTip.Tip="{Binding IgnoreText}"
                          IsVisible="{Binding IgnoreText, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
               <Border Classes="notice" IsVisible="{Binding AlertText, Converter={x:Static ObjectConverters.IsNotNull}}">

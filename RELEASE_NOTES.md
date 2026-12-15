@@ -5,6 +5,14 @@
 - **Apps, less crowded:** explanations moved behind small ⓘ icons next to what they explain: tap or click one to read it.
   The add-folder form, Settings, the folder cards (Locked, Not set up yet), the conditions dialog, the photo and calendar
   choices, enrolling and the agent setup are shorter. Problems and what needs doing are still shown as text.
+- **Web UI, less crowded too:** the same ⓘ icons replace the explanations under the fields of the folder, device, storage and
+  alert forms and the Log pages.
+- **Pickers in their own dialogs:** in the web UI, *Browse…* (a device's folders), *Choose albums…* (and accounts, calendars)
+  and *Choose what to ignore…* open over the form instead of inside it, so only their list scrolls; Cancel leaves the form as it
+  was. In the apps, the albums, accounts or calendars to back up are a dialog of their own too.
+- **Apps:** *Sync all* and *Pause all* moved to the top bar; a folder's long path takes one line (tap it to see it whole); the
+  folder types show only their names, with the chosen one explained once under them; the phones' "sync in the background"
+  prompt is a slim banner.
 
 ## v1.0.0 — 2026-12-15
 

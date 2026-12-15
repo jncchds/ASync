@@ -10,7 +10,7 @@
             Padding="14,8" Container.Name="TopBar" Container.Sizing="Width">
       <Border.Styles>
         <!-- Not much room (a phone, a narrow window): the buttons show only their icons (the tooltips still name them). -->
-        <ContainerQuery Name="TopBar" Query="max-width:520">
+        <ContainerQuery Name="TopBar" Query="max-width:640">
           <Style Selector="TextBlock.bar-label">
             <Setter Property="IsVisible" Value="False" />
           </Style>
@@ -27,6 +27,22 @@
           </Border>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+          <!-- Every folder at once: only with the folders on screen. -->
+          <Button Classes="icon" Name="SyncAll" Command="{Binding SyncAllCommand}" ToolTip.Tip="Sync every folder now"
+                  IsVisible="{Binding ShowsDashboard}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Data="{StaticResource SyncGlyph}" VerticalAlignment="Center" />
+              <TextBlock Classes="bar-label" Text="Sync all" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="icon" Name="PauseAll" Command="{Binding PauseAllCommand}" ToolTip.Tip="{Binding PauseAllText}"
+                  IsVisible="{Binding ShowsDashboard}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Data="{StaticResource PauseGlyph}" VerticalAlignment="Center" IsVisible="{Binding !AllPaused}" />
+              <PathIcon Data="{StaticResource PlayGlyph}" VerticalAlignment="Center" IsVisible="{Binding AllPaused}" />
+              <TextBlock Classes="bar-label" Name="PauseAllLabel" Text="{Binding PauseAllText}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
           <Button Classes="icon" Name="WebUiButton" Command="{Binding OpenWebUiCommand}" ToolTip.Tip="Open the web UI in the browser"
                   IsVisible="{Binding OffersWebUi}">
             <StackPanel Orientation="Horizontal" Spacing="5">

@@ -120,6 +120,12 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     /// The card's first line: where it lives here (and a Mirror's direction), or what a Photos, Contacts or Calendars folder
     /// backs up and its last snapshot's counts ("All photos and videos · 1,204 photos, 37 videos · 6.1 GB").
     /// </summary>
+    /// <summary>The card shows <see cref="PlaceText"/> on one line until it is tapped.</summary>
+    [ObservableProperty] public partial bool ShowFullPlace { get; set; }
+
+    [RelayCommand]
+    private void ToggleFullPlace() => ShowFullPlace = !ShowFullPlace;
+
     public string PlaceText => LocalPath + DirectionText + (MediaCountsText is { } counts ? $" · {counts}" : "");
 
     /// <summary>The card's status line: "5 min ago · 1 up, 0 down, 0 deleted · Next run in 55 min".</summary>

@@ -6,6 +6,7 @@ import {
 } from '../api'
 import SettingsForm from '../components/SettingsForm'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
+import { InfoTip } from '../components/ui/InfoTip'
 import { MoreMenu } from '../components/ui/MoreMenu'
 import { StatusPill } from '../components/ui/StatusPill'
 import { useAction } from '../hooks/useAction'
@@ -191,9 +192,11 @@ function RulesForm({ settings, onSaved }: { settings: AlertSettings; onSaved: (s
 
   return (
     <details className="section advanced">
-      <summary>Advanced: when to alert</summary>
+      <summary>
+        Advanced: when to alert
+        <InfoTip>A device is overdue after the longer of the first two. Empty fields use the server's default.</InfoTip>
+      </summary>
       <form onSubmit={save}>
-        <p className="hint">A device is overdue after the longer of the first two. Empty fields use the server's default.</p>
         <div className="form-row">
           {RULES.map(r => (
             <label key={r.key}>

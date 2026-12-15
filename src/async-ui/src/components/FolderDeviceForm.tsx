@@ -9,10 +9,11 @@ import { ALL_COLLECTIONS, EVERYTHING, hasPhotoLibrary } from '../utils/folders'
 import { resolvePreset, type ResolvedPreset } from '../utils/presets'
 import ConflictNotice from './ConflictNotice'
 import DeviceFolderPicker from './DeviceFolderPicker'
-import IgnoreTree from './IgnoreTree'
+import IgnoreDialog from './IgnoreTree'
 import SelectionFields from './SelectionFields'
 import { Dialog } from './ui/Dialog'
 import { Empty, ErrorMessage } from './ui/Feedback'
+import { InfoTip } from './ui/InfoTip'
 
 interface Props {
   folder: Folder
@@ -172,9 +173,8 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
           Folder on the device
           <span className="input-with-button">
             <input value={localPath} onChange={e => setLocalPath(e.target.value)} required maxLength={1000} placeholder={placeholder} />
-            <button type="button" className="secondary small" onClick={() => setBrowsing(b => !b)} disabled={!deviceId}
-              title={browse && browse !== 'Available' ? BROWSE_HINTS[browse] : 'Pick the folder on the device'}
-              aria-expanded={browsing}>
+            <button type="button" className="secondary small" onClick={() => setBrowsing(true)} disabled={!deviceId}
+              title={browse && browse !== 'Available' ? BROWSE_HINTS[browse] : 'Pick the folder on the device'}>
               Browse…
             </button>
           </span>
@@ -210,8 +210,11 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
       <label className="checkbox">
         <input type="checkbox" checked={paused} onChange={e => setPaused(e.target.checked)} /> Paused
       </label>
-      <fieldset className="fieldset" title="Scheduled runs, file changes and wake-ups wait for these; Sync now does not. Computers honour the power rules, and metered networks on Linux.">
-        <legend>Run by itself only</legend>
+      <fieldset className="fieldset">
+        <legend>
+          Run by itself only
+          <InfoTip>Scheduled runs, file changes and wake-ups wait for these; Sync now does not. Computers honour the power rules, and metered networks on Linux.</InfoTip>
+        </legend>
         <label className="checkbox">
           <input type="checkbox" checked={unmeteredOnly} onChange={e => setUnmeteredOnly(e.target.checked)} /> On Wi-Fi
         </label>
@@ -223,7 +226,7 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
         </label>
       </fieldset>
       {!phonesOnly && deviceId && (
-        <details className="advanced" open={ignoring || presetId !== '' || undefined}>
+        <details className="advanced" open={presetId !== '' || undefined}>
           <summary>Advanced</summary>
           {presets.length > 0 && (
             <div className="form-row">
@@ -255,15 +258,14 @@ export default function FolderDeviceForm({ folder, devices, existing, movingFrom
                 {excludes.length === 0 ? `Nothing is ignored on ${deviceName} besides the folder's excludes.`
                   : `Ignored on ${deviceName}: ${excludes.slice(0, 5).join('  ')}${excludes.length > 5 ? `  … ${excludes.length - 5} more` : ''}`}
               </span>
-              <button type="button" className="secondary small" onClick={() => setIgnoring(i => !i)} aria-expanded={ignoring}>
-                {ignoring ? 'Hide' : 'Choose what to ignore…'}
-              </button>
+              <button type="button" className="secondary small" onClick={() => setIgnoring(true)}>Choose what to ignore…</button>
             </span>
             {ignoring && (
-              <IgnoreTree key={deviceId} deviceId={deviceId} deviceName={deviceName} root={canBrowse(browse) ? localPath : ''}
-                folderExcludes={folder.excludes} value={excludes} onChange={setExcludes} waking={browse === 'Wakeable'} />
+              <IgnoreDialog key={deviceId} deviceId={deviceId} deviceName={deviceName} root={canBrowse(browse) ? localPath : ''}
+                folderExcludes={folder.excludes} value={excludes} waking={browse === 'Wakeable'}
+                note={browse && !canBrowse(browse) ? `${BROWSE_HINTS[browse]} Type patterns instead.` : undefined}
+                onDone={p => { setExcludes(p); setIgnoring(false) }} onClose={() => setIgnoring(false)} />
             )}
-            {ignoring && browse && !canBrowse(browse) && <span className="hint">{BROWSE_HINTS[browse]} Type patterns instead.</span>}
           </div>
         </details>
       )}

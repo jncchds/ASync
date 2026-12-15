@@ -330,7 +330,7 @@ you choose.
    ` (2)`; a photo already there (same size and time, or same content) is not uploaded again. Each photo's details
    (albums, favourites, its extra files) are in `.async/media/`.
 2. Add your phone to it. Instead of a folder on the device you choose **what it backs up**: *All photos and videos*, or
-   *Chosen albums*. The album list comes from the phone itself (it is asked live, and woken if it is asleep and has
+   *Chosen albums* (*Choose albums…* opens the list in a dialog of its own). The album list comes from the phone itself (it is asked live, and woken if it is asleep and has
    UnifiedPush); when the phone is offline you see the list it reported last. You can also leave out videos or
    screenshots, or start from a date. Several phones can share one Photos folder; each keeps its own snapshots.
 3. On the phone, ASync asks once for access to photos and videos and says why (on the Photos screen, never at start). Choose
@@ -699,7 +699,7 @@ same one as `async-cli service install`), so it carries on with the window close
   and the next run, and whether the server considers the device overdue or failing for them. Each card keeps its main
   buttons (*Sync now* or *Back up now*, *Open folder*, or what it needs first: *Unlock…*, *Choose folder…*); the rest is
   in its **⋯** menu: *Pause*/*Resume*, *Change folder…*, *Ignored here…*, *Restore…*, *Conditions…* and *Stop syncing
-  here…*. *Sync all now* and *Pause all* for everything.
+  here…*. A long path shows on one line: tap it to see it whole. *Sync all* and *Pause all* (in the top bar) for everything.
 - **End-to-end folders** set up on another device show *Unlock…*: enter the passphrase or the recovery key. It goes to
   the agent only, which keeps the unlocked key so backups run unattended; it is never shown or logged.
 - **Tray:** the icon shows up to date, syncing or a problem (the tooltip says which); its menu has *Sync now*, *Pause

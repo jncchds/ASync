@@ -4,6 +4,7 @@ using ASync.App.ViewModels;
 using ASync.App.Views;
 using ASync.Contracts;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 
@@ -179,6 +180,12 @@ public class BackgroundTests
         var (window, f) = await PhoneAsync(services, Statuses.Folder());
         await using var _ = f;
         Assert.True(Shows(window, "BatteryPrompt"));
+        if (Environment.GetEnvironmentVariable("ASYNC_APP_SHOTS") is { Length: > 0 } shots)
+        {
+            System.IO.Directory.CreateDirectory(shots);
+            using var frame = window.CaptureRenderedFrame()!;
+            frame.Save(System.IO.Path.Combine(shots, "phone-battery-banner.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        }
         Named<Button>(window, "AllowBackground").Command!.Execute(null);
         Assert.Equal("battery", services.Calls.Single());
         Named<Button>(window, "NotNow").Command!.Execute(null);

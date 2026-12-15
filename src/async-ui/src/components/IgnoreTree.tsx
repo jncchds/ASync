@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { browseDevice, errorMessage, type BrowseEntry } from '../api'
 import { cleanPatterns, ExcludeRules, patternFor, samePattern } from '../utils/excludes'
 import { formatBytes, plural } from '../utils/format'
+import { Dialog } from './ui/Dialog'
 import { ErrorMessage } from './ui/Feedback'
+import { InfoTip } from './ui/InfoTip'
 
 interface Props {
   deviceId: string
@@ -33,7 +35,24 @@ const MAX_PATTERNS = 200
  * pattern ignores (a wildcard, the folder's excludes, an ignored folder above) are unticked and locked. Folders are listed when
  * opened, over the device's live connection.
  */
-export default function IgnoreTree({ deviceId, deviceName, root, folderExcludes, value, onChange, waking }: Props) {
+export default function IgnoreDialog({ value, onDone, onClose, note, ...rest }: Omit<Props, 'onChange'> & {
+  /** Why the tree cannot be listed (the device is offline…): shown above the patterns. */
+  note?: string
+  onDone: (patterns: string[]) => void
+  onClose: () => void
+}) {
+  const [draft, setDraft] = useState(value)
+  return (
+    <Dialog title={`What ${rest.deviceName} ignores`} picker onSubmit={() => onDone(draft)} onClose={onClose}
+      actions={<button type="submit">Done</button>}>
+      {note && <p className="hint">{note}</p>}
+      <IgnoreTree {...rest} value={draft} onChange={setDraft} />
+    </Dialog>
+  )
+}
+
+/** The tree and the patterns (the dialog's body). */
+function IgnoreTree({ deviceId, deviceName, root, folderExcludes, value, onChange, waking }: Props) {
   const [dirs, setDirs] = useState<Record<string, DirState>>({})
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [newPattern, setNewPattern] = useState('')
@@ -140,7 +159,7 @@ export default function IgnoreTree({ deviceId, deviceName, root, folderExcludes,
   }
 
   return (
-    <div className="panel">
+    <div className="picker-body">
       <p className="hint">
         Ticked files and folders sync. Untick one to ignore it on {deviceName}, with everything inside it. Other devices are not affected.
       </p>
@@ -150,6 +169,9 @@ export default function IgnoreTree({ deviceId, deviceName, root, folderExcludes,
       <div className="ignore-patterns">
         <strong className="small-text">
           {value.length === 0 ? `Nothing is ignored on ${deviceName}.` : `${plural(value.length, 'pattern')} ignored on ${deviceName}:`}
+          <InfoTip label="How patterns work">
+            No slash: that name anywhere (*.tmp). Starting with /: from the folder's top. * stays in one folder, ** spans folders. Case is ignored.
+          </InfoTip>
         </strong>
         {value.length > 0 && (
           <ul className="pattern-chips">
@@ -166,7 +188,6 @@ export default function IgnoreTree({ deviceId, deviceName, root, folderExcludes,
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
           <button type="button" className="secondary small" onClick={add} disabled={!newPattern.trim()}>Add</button>
         </span>
-        <span className="hint">No slash: that name anywhere (*.tmp). Starting with /: from the folder's top. * stays in one folder, ** spans folders. Case is ignored.</span>
         {folderExcludes.length > 0 && (
           <span className="hint">Every device also ignores (the folder's settings): <code>{folderExcludes.join('  ')}</code></span>
         )}

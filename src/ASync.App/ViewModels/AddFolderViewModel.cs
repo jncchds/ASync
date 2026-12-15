@@ -104,7 +104,7 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
     [
         nameof(IsCreating), nameof(ShowNewForm), nameof(ShowJoinForm), nameof(IsRefused), nameof(ShowLocal),
         nameof(HasRecoveryKey), nameof(FormKind), nameof(ForFiles), nameof(ForPhotos), nameof(ForCollections), nameof(ShowPresets), nameof(LocalTitle),
-        nameof(ShowDirection), nameof(ShowChangeDelay), nameof(ShowPathTemplate), nameof(ChangeDelayHint), nameof(CollectionsText), nameof(ChooseCollectionsText),
+        nameof(ShowDirection), nameof(ShowChangeDelay), nameof(ShowPathTemplate), nameof(ChangeDelayHint), nameof(CollectionsText), nameof(ChooseCollectionsText), nameof(TypeBlurb),
     ];
 
     private void FormChanged()
@@ -360,6 +360,9 @@ public sealed partial class AddFolderViewModel : ObservableObject, IOverlay
 
     /// <summary>The type picker: Backup, Two-way sync, Mirror, and what the phone has of Photos, Contacts and Calendars.</summary>
     public IReadOnlyList<FolderTypeChoice> Types { get; }
+
+    /// <summary>What the chosen type does, once under the type cards (the cards show only their names).</summary>
+    public string TypeBlurb => Types.FirstOrDefault(t => t.IsChecked)?.Blurb ?? "";
 
     /// <summary>Picks the kind and mode. A phone's kinds are Backup folders and name themselves while the name is not the user's.</summary>
     public void Choose(FolderKind kind, SyncMode mode = SyncMode.Backup)

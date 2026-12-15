@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { ConfirmOptions, PromptOptions } from '../../hooks/useDialogs'
 
 interface DialogProps {
@@ -7,6 +8,8 @@ interface DialogProps {
   sub?: ReactNode
   /** The large forms: folder, folder device, storage, alert channel, add device. */
   wide?: boolean
+  /** A picker over a form (a folder on a device, albums, what to ignore): wide and of a fixed height, so only its list scrolls. */
+  picker?: boolean
   children?: ReactNode
   /** The confirming button(s), after Cancel. Without them the dialog only shows something, and Cancel reads Close. */
   actions?: ReactNode
@@ -20,9 +23,10 @@ interface DialogProps {
 
 /**
  * The one place forms open: a modal dialog (the native <dialog>: focus stays inside, Escape cancels) with Cancel at the
- * right of the footer, next to the primary button.
+ * right of the footer, next to the primary button. Rendered into <body>, so a picker can open over a form's dialog: its
+ * submit and Escape stop at its own dialog (React events would otherwise bubble on into the form under it).
  */
-export function Dialog({ title, sub, wide, children, actions, extra, cancelLabel = 'Cancel', onSubmit, onClose }: DialogProps) {
+export function Dialog({ title, sub, wide, picker, children, actions, extra, cancelLabel = 'Cancel', onSubmit, onClose }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -30,12 +34,13 @@ export function Dialog({ title, sub, wide, children, actions, extra, cancelLabel
     return () => dialog?.close()
   }, [])
 
-  return (
-    <dialog ref={ref} className={wide ? 'dialog wide' : 'dialog'} aria-label={title}
-      onCancel={e => { e.preventDefault(); onClose() }}
+  const large = wide || picker
+  return createPortal(
+    <dialog ref={ref} className={`dialog${large ? ' wide' : ''}${picker ? ' picker' : ''}`} aria-label={title}
+      onCancel={e => { e.preventDefault(); e.stopPropagation(); onClose() }}
       // A click beside a large form would lose what was typed: only small dialogs close that way.
-      onClick={e => { if (!wide && e.target === ref.current) onClose() }}>
-      <form onSubmit={e => { e.preventDefault(); onSubmit?.() }}>
+      onClick={e => { e.stopPropagation(); if (!large && e.target === ref.current) onClose() }}>
+      <form onSubmit={e => { e.preventDefault(); e.stopPropagation(); onSubmit?.() }}>
         <h2>{title}</h2>
         {sub && <p className="dialog-sub">{sub}</p>}
         {children}
@@ -45,7 +50,8 @@ export function Dialog({ title, sub, wide, children, actions, extra, cancelLabel
           {actions}
         </div>
       </form>
-    </dialog>
+    </dialog>,
+    document.body,
   )
 }
 

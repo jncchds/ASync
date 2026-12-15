@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage, getLog, type LogFilter, type LogLine, type LogPage, type LogSeverity, type LogSourceKind } from '../api'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
+import { InfoTip } from '../components/ui/InfoTip'
 import { StatusPill, type Tone } from '../components/ui/StatusPill'
 import { formatDate } from '../utils/format'
 
@@ -67,21 +68,21 @@ export default function Log({ mine = false }: { mine?: boolean }) {
   return (
     <>
       <div className="header">
-        <h1>{mine ? 'Log' : 'Server log'}</h1>
+        <h1>
+          {mine ? 'Log' : 'Server log'}
+          <InfoTip>
+            {mine ? <>
+              What your devices, folders and account did: syncs and their results, large uploads, devices connecting, sign-ins and problems.
+              The server keeps its recent lines since it started{about && <> ({formatDate(about.startedAt)})</>}; each device's app has a log of its own.
+            </> : <>
+              What the server is doing: syncs and their results, devices connecting, uploads, background jobs and problems, of every account.
+              It keeps the last {(about?.capacity ?? 5000).toLocaleString()} lines since it started{about && <> ({formatDate(about.startedAt)})</>};
+              the full history is in the container's log (<code>docker compose logs async-server</code>).
+            </>}
+          </InfoTip>
+        </h1>
         <button className={paused ? undefined : 'secondary'} onClick={() => setPaused(p => !p)}>{paused ? 'Follow live' : 'Pause'}</button>
       </div>
-      {mine ? (
-        <p className="hint">
-          What your devices, folders and account did: syncs and their results, large uploads, devices connecting, sign-ins and problems.
-          The server keeps its recent lines since it started{about && <> ({formatDate(about.startedAt)})</>}; each device's app has a log of its own.
-        </p>
-      ) : (
-        <p className="hint">
-          What the server is doing: syncs and their results, devices connecting, uploads, background jobs and problems, of every account.
-          It keeps the last {(about?.capacity ?? 5000).toLocaleString()} lines since it started{about && <> ({formatDate(about.startedAt)})</>};
-          the full history is in the container's log (<code>docker compose logs async-server</code>).
-        </p>
-      )}
       <div className="log-filters">
         <select aria-label="Level" value={level} onChange={e => setLevel(e.target.value as LogSeverity)}
           title="This level and above. Debug lines are written only when the server runs with Logging__LogLevel__Default=Debug.">
