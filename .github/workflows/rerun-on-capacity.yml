@@ -1,0 +1,50 @@
+name: Rerun on runner shortage
+
+# GitHub sometimes has no hosted runner to give a job (macOS arm64 above all: "The job was not acquired by Runner of type
+# hosted even after multiple attempts"). Such a job ends as cancelled after about 15 minutes without running a step, the run
+# fails, and a tag's release waits for nothing. This workflow re-runs the failed jobs of such a run (and the jobs that need
+# them, the release among them), at most twice, and only when every failed job is of that kind: a real failure is left alone.
+on:
+  workflow_run:
+    workflows: ["Build, test and release", "iOS"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Re-run jobs that never got a runner
+        run: |
+          set -euo pipefail
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --paginate --jq '.jobs[]' | jq -s .)
+          failed=$(jq -c '[.[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")]' <<<"$jobs")
+          echo "Failed or cancelled jobs: $(jq -r 'map(.name) | join("; ")' <<<"$failed")"
+          [[ "$(jq length <<<"$failed")" -gt 0 ]] || { echo "Nothing failed."; exit 0; }
+          starved=0
+          for id in $(jq -r '.[].id' <<<"$failed"); do
+            job=$(jq -c --argjson id "$id" '.[] | select(.id == $id)' <<<"$failed")
+            name=$(jq -r .name <<<"$job")
+            steps=$(jq '.steps | length' <<<"$job")
+            notes=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' || true)
+            if [[ "$steps" -eq 0 ]] && grep -q "not acquired by Runner" <<<"$notes"; then
+              echo "· $name: no runner"; starved=$((starved + 1))
+            elif [[ "$(jq -r .conclusion <<<"$job")" == cancelled ]] && [[ "$steps" -eq 0 ]]; then
+              echo "· $name: cancelled before it started (follows another job)"
+            else
+              echo "· $name: a real failure: not re-running"; exit 0
+            fi
+          done
+          [[ "$starved" -gt 0 ]] || { echo "No job went without a runner."; exit 0; }
+          echo "Re-running the failed jobs of run $RUN (attempt $ATTEMPT)."
+          gh run rerun "$RUN" --failed --repo "$REPO"

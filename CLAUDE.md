@@ -48,8 +48,9 @@ XVFB=/path/to/Xvfb scripts/smoke-desktop.sh   # the real desktop app on Xvfb + a
 Docker images and the desktop/CLI packages are published only for version tags. After `VERSION` and
 `RELEASE_NOTES.md` are on `main`: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`. The tag publishes the
 Docker images and, once every test and package job has passed, a **published** GitHub Release with every installer,
-archive, .deb/.rpm, the Android APK and the Velopack update feed (installed apps offer it at once). Pushing tags,
-editing releases and `workflow_dispatch` are a person's steps, not an agent's.
+archive, .deb/.rpm, the Android APK and the Velopack update feed (installed apps offer it at once). Pushing a tag,
+editing a release and `workflow_dispatch` need the user's command for that release: an agent does them when told to
+("release", "push the tag"), never on its own initiative or because an earlier release was approved.
 
 ```bash
 scripts/package.sh linux-x64                 # one target's packages into artifacts/packages/<rid> (needs nfpm on Linux)

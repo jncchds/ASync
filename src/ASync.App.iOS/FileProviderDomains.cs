@@ -217,6 +217,7 @@ public static class FileProviderDomains
             foreach (var d in domains ?? [])
             {
                 if (d.Identifier == keep) continue;
+                Console.WriteLine($"ASync: File Provider domain {d.DisplayName}: asking iOS to remove it");
                 NSFileProviderManager.RemoveDomain(d, e =>
                 {
                     if (e is not null) Problem($"removeDomain: {e.LocalizedDescription}");
