@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useAction } from '../hooks/useAction'
 import { Dialog } from './ui/Dialog'
+import { InfoTip } from './ui/InfoTip'
 import { ErrorMessage } from './ui/Feedback'
 
 export type FieldValue = string | number | boolean
@@ -118,6 +119,7 @@ export default function SettingsForm<T extends string>(props: Props<T>) {
           return (
             <label key={f.key} className={f.kind === 'textarea' ? 'full' : undefined}>
               {f.label}
+              {f.hint && <InfoTip>{f.hint}</InfoTip>}
               {f.kind === 'textarea'
                 ? <textarea rows={4} value={String(value)} placeholder={placeholder} onChange={e => set(f.key, e.target.value)} />
                 : <input
@@ -127,7 +129,6 @@ export default function SettingsForm<T extends string>(props: Props<T>) {
                     required={f.required && !stored}
                     autoComplete={f.kind === 'password' ? 'new-password' : 'off'}
                     onChange={e => set(f.key, f.kind === 'number' ? Number(e.target.value) : e.target.value)} />}
-              {f.hint && <span className="hint">{f.hint}</span>}
             </label>
           )
         })}

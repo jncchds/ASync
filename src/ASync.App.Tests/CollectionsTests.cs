@@ -288,9 +288,16 @@ public sealed class CollectionsTests
         await Pump(() => f.Shell.Open<SelectionViewModel>() is { Choices.Count: 3 });
         Named<RadioButton>(window, "ChooseSome").IsChecked = true;
         await Pump(() => f.Shell.Open<SelectionViewModel>()!.ChooseSome);
-        Assert.True(window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "ChoiceList").IsEffectivelyVisible);
         Assert.True(Named<ComboBox>(window, "PastDays").IsEffectivelyVisible);
         Assert.Empty(Outside(window, 360));
+        // The calendars to tick: a dialog of its own over the selection, the list filling it.
+        Named<Button>(window, "ChooseList").Command!.Execute(null);
+        await Pump(() => window.GetVisualDescendants().OfType<ItemsControl>().Any(c => c.Name == "ChoiceList" && c.IsEffectivelyVisible));
+        Assert.Empty(Outside(window, 360));
+        f.Shell.Open<SelectionViewModel>()!.Choices[0].IsChecked = true;
+        Named<Button>(window, "DoneList").Command!.Execute(null);
+        await Pump(() => f.Shell.Open<SelectionListViewModel>() is null);
+        Assert.StartsWith("1 calendar: ", Named<TextBlock>(window, "ChosenSummary").Text);
         Named<Button>(window, "CloseSelection").Command!.Execute(null);
         await Pump(() => f.Shell.Open<SelectionViewModel>() is null);
     }

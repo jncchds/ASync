@@ -1299,10 +1299,15 @@ The UI belongs to the owner's app family (abook, nopds, …): same layout and co
   problems only on Alerts (plus the sidebar count), credits on Account and sign-in, the version pill in the sidebar.
 - **Code splitting:** every page but Login is `React.lazy` (`App.tsx`, one `Suspense` in `AppLayout`); `qrcode.react`
   and `@microsoft/signalr` are loaded with `import()` when first needed. No chunk may pass Vite's 500 kB warning.
-- **`components/ui/`**: `Dialog` (native `<dialog>`), `ConfirmDialog` (`danger`), `MoreMenu`, `PromptDialog`
+- **`components/ui/`**: `Dialog` (native `<dialog>`, rendered into `<body>` so a dialog can open over another: its submit and
+  Escape stop at its own dialog; `picker`: wide, a fixed height, its `.picker-body` list the only thing that scrolls), `InfoTip`
+  (an ⓘ beside a label, legend, heading or checkbox; its explanation in a top-layer popover placed under it, never clipped or
+  scrolling; a `span`, not a `button`, so it never becomes a `<label>`'s control), `ConfirmDialog` (`danger`), `MoreMenu`, `PromptDialog`
   (`type` text/number/password, `validate`), rendered one at a time by `DialogProvider` (around the routes in `App.tsx`);
   `StatusPill` (`tone`: neutral, accent, success, warning, danger); `Loading`, `Empty`, `ErrorMessage`. Pages never call
-  `window.confirm`/`prompt` or build pills, loading or error markup by hand.
+  `window.confirm`/`prompt` or build pills, loading or error markup by hand. Explanations (how a setting works) go behind an
+  `InfoTip`, not in a `.hint` under the field; what needs doing (a problem, an offline device) stays visible. Lists to pick from
+  (a device's folders, albums/accounts/calendars, the ignore tree) open as `picker` dialogs over the form, never inline in it.
 - **Shared pieces**: `SettingsForm` (a typed settings form in a wide dialog, Test in the footer: storage back-ends and
   alert channels, each page adds its own extras), `SelectionFields` (what a phone backs up: albums, accounts or calendars), `FileTable` + `Crumbs`
   (both file browsers), `PurgeOption` (delete the stored data too, with the type-the-name check),
@@ -1474,11 +1479,11 @@ per device, or force it off where the agent starts. An agent installed system-wi
 LocalSystem) lists names anywhere on the machine; that is the account the owner chose for it, and such units are where
 `ASYNC_ALLOW_BROWSE=0` belongs when that is too much.
 
-**Web UI** (`components/DeviceFolderPicker.tsx`): opens under the form's fields at the typed path (falling back to home
+**Web UI** (`components/DeviceFolderPicker.tsx`): a picker dialog of its own over the form, at the typed path (falling back to home
 when it does not exist): starting points as buttons, ← Back (its own history), ↑ Up (the listing's parent), breadcrumbs,
 the path, the list (folders open on click; unreadable ones 🔒, links ↪ with their target, files greyed with their size;
-hidden entries behind "Show hidden (N)", files behind "Show files"), "… and N more", *New folder here…*, *Use this
-folder* (fills the path field). It is a `div` with its own Enter handling, as it sits inside the dialog's form. An unavailable device (409/502/504) shows the server's message with "you can
+hidden entries behind "Show hidden (N)", files behind "Show files"), "… and N more", *New folder here…* (the footer's left), *Use this
+folder* (its primary button: fills the path field). The new folder's name field has its own Enter handling (it creates, it does not pick). An unavailable device (409/502/504) shows the server's message with "you can
 still type the folder's path". The Devices page has no Browse… of its own (C4): browsing happens only to pick a folder. It reloads on `device.status`.
 
 **Tests:** `ASync.Tests`: `BrowsePathsTests` (both path styles, names), `DeviceBrowserTests` (order, sizes, files off,
@@ -1636,7 +1641,8 @@ one anchored pattern per entry (`ExcludeRules.ForPath`: `/Videos/raw`; `*` in a 
 Unticking a folder replaces the patterns of entries inside it; ticking it again removes only its own. Entries another pattern
 matches (a wildcard, the folder's excludes, an ignored folder above) are shown unticked and locked, with the pattern that does it.
 
-**The ignore tree.** Web UI: `IgnoreTree` in the device-folder form, below the path (*Choose what to ignore…*); it lists through the
+**The ignore tree.** Web UI: `IgnoreDialog` (`IgnoreTree.tsx`), a picker dialog over the device-folder form (*Choose what to ignore…*;
+it edits a draft, Done hands it back); it lists through the
 device browse endpoint (task 17), so it needs the device online and browsable; offline, patterns can still be typed. Apps:
 `IgnoreViewModel` / `IgnoreView`, a dialog overlay, opened from *New folder* / *Add to a
 folder* (*Choose what to ignore…*) and from each Files folder card (*Ignored here…*, saved with `set-excludes`). It reads the folder
@@ -2052,7 +2058,14 @@ inside each theme dictionary, so they follow the theme. The family's components 
 `TextBlock.h1|h2|h3|muted|small|label|mono`; every `TextBlock` wraps. **Explanations** (how a setting works, what a state
 means) sit behind an ⓘ, `Controls/InfoButton` (`Text`; a tap or click shows it in a `FlyoutPresenter.info` card that never
 scrolls; it hides itself while `Text` is empty), next to the label (`WrapPanel.label-row`), checkbox, heading or pill they
-explain. What needs doing (a problem, a missing permission, a lock reason, a one-time recovery key) stays visible text. Icons are one set (Material Design Icons, filled)
+explain. What needs doing (a problem, a missing permission, a lock reason, a one-time recovery key) stays visible text.
+**Lists to pick from** are dialogs of their own, the list filling them: `LocalFolderView`, `IgnoreView`, and `SelectionListView`
+(`SelectionListViewModel`: the albums, accounts or calendars of a `SelectionView`, over it; ticks change the owner's choices,
+Cancel or Back puts back what was ticked, Done keeps it; *Chosen …* in `SelectionView` opens it at once when nothing is ticked).
+**Dashboard:** *Sync all* and *Pause all* are top-bar icons (`ShowsDashboard`); the device card is name, state and account; a
+folder card's path (`Button.plain` around `TextBlock.place`) is one line until tapped (`ShowFullPlace`); the phones' background
+prompt is a slim `Border.notice.info` (title, ⓘ, *Allow*, ✕). *Add folder*'s type cards show only their names, the chosen type's
+blurb once under them (`TypeBlurb`). Icons are one set (Material Design Icons, filled)
 as `*Glyph` geometries in `Tokens.axaml`, drawn with `PathIcon` at 16 px. Inter from `Avalonia.Fonts.Inter`. Layouts use
 `WrapPanel`s, a `ContainerQuery` (a card's actions go under its title below 560 px) and fit a 360-pixel-wide window
 (tested headless), since the shared views run on phones.
@@ -3775,7 +3788,8 @@ Contacts and Calendars folders on a phone only. Control ops (protocol 1): `colle
 collections}`, `collection-snapshots`, `restore-collections`, and `join-folder` with `collections` instead of `path`.
 
 **Web UI:** the folder form's type picker has *Contacts* and *Calendars*; the device form of such a folder lists phones only and shows
-`SelectionFields` instead of the path (live pill or "Reported 2 h ago", Refresh, chosen ones no longer listed kept and
+`SelectionFields` instead of the path (Chosen …: a summary line and *Choose albums/accounts/calendars…*, which opens the list as a
+picker dialog on a draft, at once when nothing is chosen yet; live pill or "Reported 2 h ago", Refresh, chosen ones no longer listed kept and
 marked, read-only calendars marked, *Events since*); the Folders page shows what each phone backs up and the last backup's counts; the
 snapshot browser's account / calendar directories have *One .vcf* / *One .ics*.
 

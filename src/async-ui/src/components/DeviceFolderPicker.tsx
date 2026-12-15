@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { browseDevice, browseDeviceMkdir, errorMessage, type BrowseEntry, type BrowseListing, type BrowsePlace } from '../api'
 import { wakingText } from '../utils/devices'
 import { formatBytes } from '../utils/format'
+import { Dialog } from './ui/Dialog'
 import { ErrorMessage, Loading } from './ui/Feedback'
 
 interface Props {
@@ -23,7 +24,7 @@ const PLACE_ICONS: Record<BrowsePlace['kind'], string> = {
 /**
  * Picks a directory on an online device: the device lists it over its live connection (nothing is stored). Starting
  * points, breadcrumbs, Back and Up, directories to open, files greyed so the place is recognisable, a new folder, and
- * "Use this folder". Typing the path in the form stays possible (offline devices).
+ * "Use this folder". A dialog of its own over the form; typing the path in the form stays possible (offline devices).
  */
 export default function DeviceFolderPicker({ deviceId, deviceName, waking, initialPath, onPick, onClose }: Props) {
   const [listing, setListing] = useState<BrowseListing | null>(null)
@@ -106,11 +107,13 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
   const hiddenCount = listing ? listing.entries.filter(e => e.hidden).length : 0
 
   return (
-    <div className="panel" role="group" aria-label={`Choose a folder on ${deviceName}`}>
-      <div className="picker-head">
-        <h3>Choose a folder on {deviceName}</h3>
-        <button type="button" className="secondary small" onClick={onClose}>Close</button>
-      </div>
+    <Dialog title={`Choose a folder on ${deviceName}`} picker onClose={onClose}
+      onSubmit={() => { if (listing && !loading) onPick(listing.path) }}
+      actions={<button type="submit" disabled={!listing || loading}>Use this folder</button>}
+      extra={listing && !creating
+        ? <button type="button" className="secondary" onClick={() => setCreating(true)} disabled={loading}>New folder here…</button>
+        : undefined}>
+    <div className="picker-body">
 
       {listing && listing.places.length > 0 && (
         <div className="picker-places" aria-label="Starting points">
@@ -171,7 +174,7 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
             )}
           </div>
           {creating && (
-            // Not a <form>: the picker sits inside the folder-device dialog's form.
+            // Not a <form>: inside the dialog's own form (Enter here creates, it does not pick).
             <div className="inline-form">
               <input autoFocus value={newName} onChange={e => setNewName(e.target.value)} placeholder="New folder name" maxLength={255} aria-label="New folder name"
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void create() } }} />
@@ -179,13 +182,10 @@ export default function DeviceFolderPicker({ deviceId, deviceName, waking, initi
               <button type="button" className="secondary small" onClick={() => { setCreating(false); setNewName('') }}>Cancel</button>
             </div>
           )}
-          <div className="actions">
-            <button type="button" className="small" onClick={() => onPick(listing.path)} disabled={loading}>Use this folder</button>
-            {!creating && <button type="button" className="secondary small" onClick={() => setCreating(true)} disabled={loading}>New folder here…</button>}
-          </div>
         </>
       )}
     </div>
+    </Dialog>
   )
 }
 

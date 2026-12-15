@@ -133,6 +133,19 @@ label.checkbox input { width: auto; margin: 0; flex-shrink: 0; }
 p.hint { font-size: 0.875rem; margin-bottom: 0.75rem; }
 label > .hint, td .hint, .row-sub { display: block; margin-top: 0.15rem; }
 .row-sub { font-weight: 400; }
+/* An explanation behind an ⓘ (InfoTip): the ⓘ inline after a label, the text in a top-layer popover that wraps and never scrolls. */
+.info-tip {
+  display: inline-flex; vertical-align: -0.2em; margin-left: 0.25rem; padding: 2px; border-radius: 50%;
+  color: var(--text-muted); cursor: pointer;
+}
+.info-tip:hover, .info-tip:focus-visible { color: var(--accent); background: var(--accent-faint); outline: none; }
+.info-pop {
+  position: fixed; inset: auto; margin: 0; width: max-content; max-width: min(320px, calc(100vw - 16px)); overflow: visible;
+  padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text);
+  box-shadow: 0 8px 24px var(--shadow); font-size: 0.85rem; font-weight: 400; line-height: 1.45; text-align: left;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.info-pop code { font-size: 0.8rem; }
 .hint.grow { flex: 1 1 auto; align-self: center; }
 .small-text { font-size: 0.85rem; }
 .success-text { color: var(--success); }
@@ -358,8 +371,6 @@ pre.command {
 .input-with-button { display: flex; gap: 0.4rem; align-items: stretch; min-width: 0; }
 .input-with-button input { flex: 1 1 auto; min-width: 0; }
 .input-with-button button { flex: 0 0 auto; }
-.picker-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-.picker-head h3 { font-size: 0.95rem; overflow-wrap: anywhere; min-width: 0; }
 .picker-places { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .picker-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
 .picker-toolbar .crumbs { flex: 1 1 200px; }
@@ -430,6 +441,12 @@ button.secondary.active { border-color: var(--accent); color: var(--accent); }
 .dialog-actions .left { margin-right: auto; }
 /* The large forms (folder, folder device, storage, channel, add device). */
 .dialog.wide { width: min(720px, calc(100vw - 2rem)); }
+/* A picker over a form: a fixed height, the list in it takes the rest and is the only thing that scrolls. */
+.dialog.picker[open] { height: min(680px, calc(100dvh - 2rem)); display: flex; overflow: hidden; }
+.dialog.picker > form { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; }
+.picker-body { display: flex; flex-direction: column; gap: 0.6rem; flex: 1; min-height: 0; min-width: 0; margin-bottom: 0.75rem; }
+.picker-body .scroll-list { flex: 1 1 auto; max-height: none; min-height: 6rem; }
+.picker-body > :not(.scroll-list) { flex-shrink: 0; }
 .dialog-sub { font-size: 0.85rem; color: var(--text-muted); margin: -0.5rem 0 0.9rem; overflow-wrap: anywhere; }
 .dialog h3 { font-size: 0.9rem; margin: 0.25rem 0 0.5rem; }
 .dialog .divider-line { border-top: 1px solid var(--border); margin: 1rem 0; }

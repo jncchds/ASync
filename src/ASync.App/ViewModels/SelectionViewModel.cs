@@ -213,6 +213,39 @@ public sealed partial class SelectionViewModel : ObservableObject, IOverlay
     public string AllText => IsPhotos ? "All photos and videos" : IsCalendars ? "All calendars" : "All contacts";
     public string SomeText => IsPhotos ? "Chosen albums" : IsCalendars ? "Chosen calendars" : "Chosen accounts";
     public string LoadingText => IsPhotos ? "Reading the albums…" : "Reading the list…";
+    private string Unit => IsPhotos ? "album" : IsCalendars ? "calendar" : "account";
+
+    /// <summary>The list's own dialog (<see cref="SelectionListViewModel"/>): its title, and the button that opens it.</summary>
+    public string ChooseTitle => $"Choose {Unit}s";
+    public string ChooseListText => $"Choose {Unit}s…";
+
+    /// <summary>What is ticked, in one line under Chosen …: "3 albums: Camera, Family, Trips".</summary>
+    public string ChosenSummary
+    {
+        get
+        {
+            var names = Choices.Where(c => c.IsChecked).Select(c => c.Name)
+                .Concat(_initial.Where(i => Choices.All(c => c.Id != i.Key)).Select(i => i.Value)).ToList();
+            return names.Count == 0 ? $"No {Unit}s chosen yet."
+                : $"{Format.Count(names.Count, Unit)}: {string.Join(", ", names.Take(4))}{(names.Count > 4 ? $" … {names.Count - 4} more" : "")}";
+        }
+    }
+
+    private SelectionListViewModel? _list;
+
+    /// <summary>Opens the list to tick over this dialog.</summary>
+    [RelayCommand]
+    public void ChooseList()
+    {
+        _list = new SelectionListViewModel(this, _shell);
+        _shell.Push(_list);
+    }
+
+    internal void OnChoicesChanged()
+    {
+        SaveCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ChosenSummary));
+    }
 
     public ObservableCollection<SelectionChoice> Choices { get; } = [];
 
@@ -254,7 +287,7 @@ public sealed partial class SelectionViewModel : ObservableObject, IOverlay
             foreach (var choice in choices)
             {
                 choice.IsChecked = checkedNow.Contains(choice.Id);
-                choice.PropertyChanged += (_, _) => SaveCommand.NotifyCanExecuteChanged();
+                choice.PropertyChanged += (_, _) => OnChoicesChanged();
                 Choices.Add(choice);
             }
             ListText = text;
@@ -267,7 +300,7 @@ public sealed partial class SelectionViewModel : ObservableObject, IOverlay
         finally
         {
             Loading = false;
-            SaveCommand.NotifyCanExecuteChanged();
+            OnChoicesChanged();
         }
     }
 
@@ -317,6 +350,7 @@ public sealed partial class SelectionViewModel : ObservableObject, IOverlay
 
     void IOverlay.OnClosed()
     {
+        if (_list is not null) _shell.Close(_list);
         if (_access is not null) _access.Changed -= OnAccessChanged;
     }
 }

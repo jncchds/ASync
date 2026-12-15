@@ -41,14 +41,12 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate DataType="vm:FolderTypeChoice">
               <RadioButton Classes="type" GroupName="mode" IsChecked="{Binding IsChecked}" Margin="0,0,8,8">
-                <StackPanel Spacing="2">
-                  <TextBlock Classes="h3" Text="{Binding Label}" />
-                  <TextBlock Classes="muted small" Text="{Binding Blurb}" />
-                </StackPanel>
+                <TextBlock Classes="h3" Text="{Binding Label}" />
               </RadioButton>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <TextBlock Classes="muted small" Name="TypeBlurb" Text="{Binding TypeBlurb}" Margin="2,-8,0,0" />
 
         <StackPanel Spacing="4" IsVisible="{Binding ShowDirection}">
           <TextBlock Classes="label" Text="Direction" />
