@@ -2,6 +2,9 @@
 
 ## v1.2.0 — 2026-12-15
 
+- **iPhone: the first TestFlight build with 1.1.0's fixes** (1.1.0 itself did not reach TestFlight): the app no longer
+  closes a few seconds after you switch away from it, so you can leave it to copy the server address or the code and come
+  back. If it still closes, the Files app shows *ASync crash report.txt* under *On My iPhone › ASync*: please send it.
 - **Releases no longer stall when GitHub has no Mac free:** a build job that never got a machine is run again by itself
   (up to twice), so the release and the TestFlight upload follow without anyone starting them again.
 
