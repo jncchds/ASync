@@ -14,7 +14,9 @@
       <StackPanel Spacing="12">
         <StackPanel>
           <TextBlock Classes="label" Text="Server address" />
-          <TextBox Name="Server" Text="{Binding Server}" PlaceholderText="https://sync.example.com" IsEnabled="{Binding IsNotWaiting}" />
+          <!-- An address and a code are never words: no autocorrect or suggestions (phone keyboards), the URL keyboard. -->
+          <TextBox Name="Server" Text="{Binding Server}" PlaceholderText="https://sync.example.com" IsEnabled="{Binding IsNotWaiting}"
+                   TextInputOptions.ContentType="Url" TextInputOptions.ShowSuggestions="False" />
         </StackPanel>
         <StackPanel>
           <TextBlock Classes="label" Text="Device name" />
@@ -33,7 +35,8 @@
               <TextBlock Classes="label" Text="Code from the web UI (Devices → Add device)" />
               <c:InfoButton Text="Pasting the async://pair link of the QR code fills in the server too." />
             </WrapPanel>
-            <TextBox Name="Code" Text="{Binding Code}" PlaceholderText="K7QD-M2XP-9RWA" FontSize="16" />
+            <TextBox Name="Code" Text="{Binding Code}" PlaceholderText="K7QD-M2XP-9RWA" FontSize="16"
+                     TextInputOptions.ShowSuggestions="False" />
           </StackPanel>
           <WrapPanel ItemSpacing="8" LineSpacing="8">
             <Button Name="Enroll" Content="Add this device" Command="{Binding EnrollCommand}" />

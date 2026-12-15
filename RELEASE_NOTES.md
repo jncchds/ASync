@@ -13,6 +13,11 @@
 - **Apps:** *Sync all* and *Pause all* moved to the top bar; a folder's long path takes one line (tap it to see it whole); the
   folder types show only their names, with the chosen one explained once under them; the phones' "sync in the background"
   prompt is a slim banner.
+- **iOS: a crash report you can read.** When the iPhone app stops because of an error, it writes what happened to
+  *ASync crash report.txt*, which the Files app shows under *On My iPhone › ASync*. Send that file along with a bug report.
+- **iOS: typing in the enrollment form no longer closes the app** (seen on a TestFlight build): the app's text boxes on the
+  iPhone have no keyboard suggestions or autocorrect, the path where the crash most likely came from. On every platform the
+  server address and the code are no longer autocorrected, and the server address gets the keyboard for web addresses.
 
 ## v1.0.0 — 2026-12-15
 

@@ -4,6 +4,8 @@ using ASync.App.Views;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input.TextInput;
+using Avalonia.Styling;
 using Avalonia.iOS;
 using Avalonia.Threading;
 using Foundation;
@@ -13,7 +15,12 @@ namespace ASync.App.iOS;
 
 public static class Program
 {
-    private static void Main(string[] args) => UIApplication.Main(args, null, typeof(AppDelegate));
+    private static void Main(string[] args)
+    {
+        // First: a .NET exception that ends the app leaves Documents/ASync crash report.txt (Files app › On My iPhone › ASync).
+        CrashReports.Install();
+        UIApplication.Main(args, null, typeof(AppDelegate));
+    }
 }
 
 /// <summary>
@@ -62,6 +69,14 @@ public sealed class IosShellApp : App
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // No keyboard suggestions in any text box: with autocorrect and predictive text on, UIKit asks Avalonia's
+        // TextInputResponder for text ranges, marked (predicted) text and replacements, the paths where it can throw, and an
+        // exception there ends the app (a TestFlight build crashed on the first key typed in the enrollment form). The app's
+        // fields are addresses, codes, names and paths, where suggestions get in the way anyway.
+        Styles.Add(new Style(x => x.OfType<TextBox>())
+        {
+            Setters = { new Setter(TextInputOptions.ShowSuggestionsProperty, false) },
+        });
         if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
         {
             activatable.Activated += (_, e) =>
