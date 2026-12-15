@@ -1,14 +1,18 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ASync.App.ViewModels"
+             xmlns:c="using:ASync.App.Controls"
              x:Class="ASync.App.Views.DashboardView"
              x:DataType="vm:DashboardViewModel">
   <StackPanel Spacing="12">
     <!-- Phones: Android's battery optimisation, or iOS's Background App Refresh and notifications (dismissable). -->
     <Border Classes="card" Name="BatteryPrompt" IsVisible="{Binding Shell.Background.ShowBatteryPrompt, FallbackValue=False}">
       <StackPanel Spacing="8">
-        <TextBlock Name="BatteryPromptTitle" Text="{Binding Shell.Background.Texts.PromptTitle, FallbackValue=''}" FontWeight="SemiBold" />
-        <TextBlock Classes="muted" Name="BatteryPromptText" Text="{Binding Shell.Background.Texts.PromptExplanation, FallbackValue=''}" />
+        <WrapPanel ItemSpacing="2">
+          <TextBlock Name="BatteryPromptTitle" Text="{Binding Shell.Background.Texts.PromptTitle, FallbackValue=''}" FontWeight="SemiBold"
+                     VerticalAlignment="Center" />
+          <c:InfoButton Name="BatteryPromptText" Text="{Binding Shell.Background.Texts.PromptExplanation, FallbackValue=''}" />
+        </WrapPanel>
         <TextBlock Classes="muted small" Text="{Binding Shell.Background.VendorHint, FallbackValue=''}"
                    IsVisible="{Binding Shell.Background.HasVendorHint, FallbackValue=False}" />
         <WrapPanel ItemSpacing="8" LineSpacing="8">
@@ -80,6 +84,7 @@
                           Classes.danger="{Binding State.IsDanger}" Classes.accent="{Binding State.IsAccent}">
                     <TextBlock Text="{Binding State.Text}" />
                   </Border>
+                  <c:InfoButton Name="StateHint" Text="{Binding StateHint}" Margin="-4,-4,0,-4" />
                 </WrapPanel>
                 <!-- The main actions; the rest is in ⋯ (FolderViewModel.MoreActions). -->
                 <WrapPanel Classes="folder-actions" ItemSpacing="6" LineSpacing="6" VerticalAlignment="Top">
@@ -134,12 +139,6 @@
 
               <Border Classes="notice" IsVisible="{Binding AlertText, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <TextBlock Classes="small" Text="{Binding AlertText}" />
-              </Border>
-              <Border Classes="notice" IsVisible="{Binding CanBeUnlocked}">
-                <TextBlock Classes="small" Text="Locked on this device: unlock it with the passphrase or the recovery key to back it up here." />
-              </Border>
-              <Border Classes="notice" IsVisible="{Binding NeedsSetup}">
-                <TextBlock Classes="small" Text="End-to-end encrypted and not set up yet: choose its passphrase here (you get its recovery key once). Other devices then unlock it with the same passphrase." />
               </Border>
 
               <Border Classes="notice info" Name="RealPathOffer" IsVisible="{Binding CanSwitchToRealPath}">

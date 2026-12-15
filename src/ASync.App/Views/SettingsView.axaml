@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ASync.App.ViewModels"
+             xmlns:c="using:ASync.App.Controls"
              xmlns:svc="using:ASync.App.Services"
              x:Class="ASync.App.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
@@ -48,9 +49,13 @@
         <TextBlock Text="{Binding DeviceText}" IsVisible="{Binding CanSignOut}" />
         <TextBlock Classes="muted" Text="Not enrolled." IsVisible="{Binding !CanSignOut}" />
         <StackPanel Spacing="4" Name="BrowsingPanel" IsVisible="{Binding SupportsBrowsing}">
-          <CheckBox Name="AllowBrowsing" Content="Allow browsing folders from the web" IsChecked="{Binding AllowBrowsing}"
-                    IsEnabled="{Binding !BrowsingLocked}" />
-          <TextBlock Classes="muted small" Name="BrowsingNote" Text="{Binding BrowsingNote}" />
+          <WrapPanel ItemSpacing="2">
+            <CheckBox Name="AllowBrowsing" Content="Allow browsing folders from the web" IsChecked="{Binding AllowBrowsing}"
+                      IsEnabled="{Binding !BrowsingLocked}" />
+            <c:InfoButton Name="BrowsingInfo" Text="{Binding BrowsingInfo}" />
+          </WrapPanel>
+          <TextBlock Classes="muted small" Name="BrowsingNote" Text="{Binding BrowsingNote}"
+                     IsVisible="{Binding BrowsingNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
         <Button Classes="danger" Name="SignOut" Content="Sign out of this device…" Command="{Binding SignOutCommand}"
                 IsVisible="{Binding CanSignOut}" HorizontalAlignment="Left" />
@@ -61,16 +66,16 @@
       <StackPanel Spacing="8">
         <TextBlock Classes="h2" Text="Folders on this phone" />
         <WrapPanel ItemSpacing="8" LineSpacing="4">
-          <TextBlock Classes="label" Text="All files access" VerticalAlignment="Center" />
+          <TextBlock Classes="label" Text="All files access" VerticalAlignment="Center" Margin="0" />
           <Border Classes="pill success" IsVisible="{Binding Storage.HasAllFilesAccess, FallbackValue=False}"><TextBlock Text="Allowed" /></Border>
           <Border Classes="pill warning" IsVisible="{Binding !Storage.HasAllFilesAccess, FallbackValue=False}"><TextBlock Text="Not allowed" /></Border>
+          <c:InfoButton Text="Turned off later, folders at real paths stop with a message (nothing is deleted anywhere) until it is on again or they are chosen with the system picker." />
         </WrapPanel>
         <TextBlock Name="StorageText" Text="{Binding Storage.StatusText, FallbackValue=''}" />
         <Button Name="ChangeAllFilesAccess" Content="{Binding Storage.ChangeText, FallbackValue=''}" Command="{Binding Storage.ChangeCommand, FallbackValue={x:Null}}"
                 HorizontalAlignment="Left" />
-        <TextBlock Classes="muted small" Text="{Binding Storage.UnreachableNote, FallbackValue=''}" />
-        <TextBlock Classes="muted small"
-                   Text="Turned off later, folders at real paths stop with a message (nothing is deleted anywhere) until it is on again or they are chosen with the system picker." />
+        <TextBlock Classes="muted small" Text="{Binding Storage.UnreachableNote, FallbackValue=''}"
+                   IsVisible="{Binding Storage.UnreachableNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
       </StackPanel>
     </Border>
 
@@ -89,8 +94,10 @@
                      IsVisible="{Binding Background.HasVendorHint, FallbackValue=False}" />
         </StackPanel>
         <StackPanel Spacing="6">
-          <TextBlock Classes="label" Text="{Binding Background.Texts.PushLabel, FallbackValue=''}" />
-          <TextBlock Classes="muted small" Name="PushExplanation" Text="{Binding Background.Texts.PushExplanation, FallbackValue=''}" />
+          <WrapPanel Classes="label-row">
+            <TextBlock Classes="label" Text="{Binding Background.Texts.PushLabel, FallbackValue=''}" />
+            <c:InfoButton Name="PushExplanation" Text="{Binding Background.Texts.PushExplanation, FallbackValue=''}" />
+          </WrapPanel>
           <TextBlock Name="PushText" Text="{Binding Background.PushText, FallbackValue=''}"
                      Classes.error="{Binding Background.PushProblem, FallbackValue=False}" />
           <WrapPanel ItemSpacing="8" LineSpacing="8" IsVisible="{Binding Background.HasDistributors, FallbackValue=False}">
@@ -106,10 +113,12 @@
           </WrapPanel>
         </StackPanel>
         <StackPanel Spacing="6">
-          <TextBlock Classes="label" Text="Remind me when nothing synced for" />
+          <WrapPanel Classes="label-row">
+            <TextBlock Classes="label" Text="Remind me when nothing synced for" />
+            <c:InfoButton Text="{Binding Background.Texts.ReminderNote, FallbackValue=''}" />
+          </WrapPanel>
           <ComboBox Name="ReminderDays" ItemsSource="{Binding Background.ReminderOptions, FallbackValue={x:Null}}"
                     SelectedIndex="{Binding Background.ReminderIndex, FallbackValue=0}" MinWidth="160" />
-          <TextBlock Classes="muted small" Text="{Binding Background.Texts.ReminderNote, FallbackValue=''}" />
         </StackPanel>
       </StackPanel>
     </Border>

@@ -1,5 +1,11 @@
 # Release notes
 
+## v1.1.0 — 2026-12-15
+
+- **Apps, less crowded:** explanations moved behind small ⓘ icons next to what they explain: tap or click one to read it.
+  The add-folder form, Settings, the folder cards (Locked, Not set up yet), the conditions dialog, the photo and calendar
+  choices, enrolling and the agent setup are shorter. Problems and what needs doing are still shown as text.
+
 ## v1.0.0 — 2026-12-15
 
 - **A log of your own:** everyone has a Log page in the web UI with what their devices, folders and account did. Large uploads

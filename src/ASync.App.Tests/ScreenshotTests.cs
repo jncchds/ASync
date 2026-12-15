@@ -1,4 +1,5 @@
 using ASync.Agent.Control;
+using ASync.App.Controls;
 using ASync.App.ViewModels;
 using ASync.App.Views;
 using ASync.Contracts;
@@ -63,6 +64,20 @@ public class ScreenshotTests
         await Until(() => f.Shell.Open<AddFolderViewModel>() is { Loaded: true });
         f.Shell.Open<AddFolderViewModel>()!.Name = "Holiday Photos";
         await Both(window, "add-folder");
+        // An ⓘ opened (once per theme: a popup takes the theme it opened with).
+        var info = window.GetVisualDescendants().OfType<InfoButton>().First(b => b.Name == "EncryptionHint");
+        foreach (var (variant, theme) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
+        {
+            Application.Current!.RequestedThemeVariant = variant;
+            Dispatcher.UIThread.RunJobs();
+            info.Flyout!.ShowAt(info);
+            await Until(() => info.TextBlock.Bounds.Width > 0);
+            for (var i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(20); }
+            using (var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("no frame"))
+                frame.Save(Path.Combine(Directory!, $"phone-info-flyout-{theme}.png"), PngBitmapEncoderOptions.Default);
+            info.Flyout.Hide();
+        }
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Default;
         f.Shell.Open<AddFolderViewModel>()!.CloseCommand.Execute(null);
 
         f.Shell.OpenSettingsCommand.Execute(null);

@@ -278,7 +278,7 @@ public class BackgroundTests
         var (window, f) = await PhoneAsync(services, Statuses.Folder());
         await using var _ = f;
         Assert.Equal("Let ASync remind you", Named<TextBlock>(window, "BatteryPromptTitle").Text);
-        Assert.Contains("Low Power Mode", Named<TextBlock>(window, "BatteryPromptText").Text);
+        Assert.Contains("Low Power Mode", Named<ASync.App.Controls.InfoButton>(window, "BatteryPromptText").Text);
         Named<Button>(window, "AllowBackground").Command!.Execute(null);
         Assert.Equal("battery", services.Calls.Single()); // the iOS head asks for the notification permission here
 
@@ -286,7 +286,7 @@ public class BackgroundTests
         await Pump(() => Shows(window, "BackgroundCard"));
         Assert.StartsWith("Notifications are not allowed yet", Named<TextBlock>(window, "BatteryText").Text);
         Assert.Equal("iOS Settings", Named<Button>(window, "BatterySettings").Content);
-        Assert.Contains("Push__Mode=Direct", Named<TextBlock>(window, "PushExplanation").Text);
+        Assert.Contains("Push__Mode=Direct", Named<ASync.App.Controls.InfoButton>(window, "PushExplanation").Text);
         Assert.Contains("not signed for push", Named<TextBlock>(window, "PushText").Text);
         Assert.False(Shows(window, "Distributor"));
         Assert.False(Shows(window, "RegisterPush"));

@@ -52,13 +52,14 @@ public sealed class BrowsingTests : IDisposable
         Assert.True(settings.SupportsBrowsing);
         Assert.True(settings.AllowBrowsing);
         Assert.False(settings.BrowsingLocked);
-        Assert.Contains("instead of typing the path", settings.BrowsingNote);
+        Assert.Contains("instead of typing the path", settings.BrowsingInfo);
+        Assert.Equal("", settings.BrowsingNote); // nothing in the way: the explanation is behind the ⓘ
         Assert.DoesNotContain("set-browsing", string.Join(",", f.Agent.Calls)); // showing it changes nothing
 
         settings.AllowBrowsing = false;
         await ShellFixture.Until(() => f.Agent.Calls.Contains("set-browsing off"), "the agent call");
         f.Agent.PushStatus(WithBrowsing(new BrowsingStatusDto(false)));
-        await ShellFixture.Until(() => settings.BrowsingNote.Contains("are typed in"), "the new note");
+        await ShellFixture.Until(() => settings.BrowsingInfo.Contains("are typed in"), "the new note");
         Assert.False(settings.AllowBrowsing);
         Assert.Equal(1, f.Agent.Calls.Count(c => c.StartsWith("set-browsing", StringComparison.Ordinal))); // the update did not call again
 
@@ -117,8 +118,9 @@ public sealed class BrowsingTests : IDisposable
         Assert.True(box.IsChecked);
         box.IsChecked = false;
         await Pump(() => f.Agent.Calls.Contains("set-browsing off"));
-        var note = Find<TextBlock>(window, "BrowsingNote")!;
-        Assert.True(note.Bounds.Right <= 360.5, $"the note ends at {note.Bounds.Right}");
+        var info = Find<ASync.App.Controls.InfoButton>(window, "BrowsingInfo")!;
+        var right = Avalonia.VisualExtensions.TranslatePoint(info, new Avalonia.Point(info.Bounds.Width, 0), window)!.Value.X;
+        Assert.True(right <= 360.5, $"the ⓘ ends at {right}");
     }
 
     /// <summary>With ASYNC_SCREENSHOTS=&lt;dir&gt;: the desktop app's settings with the browsing setting, light and dark.</summary>

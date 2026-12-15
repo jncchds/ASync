@@ -1,12 +1,14 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ASync.App.ViewModels"
+             xmlns:c="using:ASync.App.Controls"
              x:Class="ASync.App.Views.ServiceSetupView"
              x:DataType="vm:ServiceSetupViewModel">
   <StackPanel Spacing="12" MaxWidth="560">
-    <StackPanel Spacing="4" Margin="2,8,0,4">
-      <TextBlock Classes="h1" Name="Title" Text="{Binding Title}" />
-    </StackPanel>
+    <WrapPanel ItemSpacing="4" Margin="2,8,0,4">
+      <TextBlock Classes="h1" Name="Title" Text="{Binding Title}" VerticalAlignment="Center" />
+      <c:InfoButton Text="The agent is the same as `async-cli service install`: a systemd user unit on Linux, a LaunchAgent on macOS, a logon task on Windows." />
+    </WrapPanel>
     <Border Classes="card">
       <StackPanel Spacing="12">
         <TextBlock Text="{Binding Text}" />
@@ -19,8 +21,6 @@
         <Border Classes="notice error" IsVisible="{Binding HasError}">
           <TextBlock Text="{Binding Error}" />
         </Border>
-        <TextBlock Classes="muted small"
-                   Text="The agent is the same as `async-cli service install`: a systemd user unit on Linux, a LaunchAgent on macOS, a logon task on Windows." />
       </StackPanel>
     </Border>
   </StackPanel>

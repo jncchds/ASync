@@ -30,6 +30,13 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
 
     /// <summary>Locked but set up: the passphrase or recovery key unlocks it here.</summary>
     public bool CanBeUnlocked => Locked && !NeedsSetup;
+
+    /// <summary>What the Locked and Not set up yet pills mean, behind the ⓘ next to them.</summary>
+    public string? StateHint => CanBeUnlocked
+        ? "Locked on this device: unlock it with the passphrase or the recovery key to back it up here."
+        : NeedsSetup
+            ? "End-to-end encrypted and not set up yet: choose its passphrase here (you get its recovery key once). Other devices then unlock it with the same passphrase."
+            : null;
     [ObservableProperty] public partial Pill State { get; private set; } = new("", PillKind.Muted);
 
     [ObservableProperty] public partial bool IsBusy { get; private set; }
@@ -236,7 +243,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     /// <summary>The computed properties, raised once per status.</summary>
     private static readonly string[] DerivedProperties =
     [
-        nameof(PauseText), nameof(ShowRunNow), nameof(PlaceText), nameof(CanBeUnlocked), nameof(NeedsPath), nameof(ShowFolderButtons), nameof(CanRunHere), nameof(RunNowText),
+        nameof(PauseText), nameof(ShowRunNow), nameof(PlaceText), nameof(CanBeUnlocked), nameof(StateHint), nameof(NeedsPath), nameof(ShowFolderButtons), nameof(CanRunHere), nameof(RunNowText),
         nameof(CanImport), nameof(ChooseCollectionsText), nameof(RestoreButtonText), nameof(RestoreQuestion), nameof(RestoreHint),
         nameof(LeaveQuestion), nameof(LeaveHint),
     ];
