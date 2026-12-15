@@ -1845,7 +1845,10 @@ agent runs. .NET turns that into `flock(LOCK_EX)` on Linux/macOS and a sharing l
 the process, so a crash leaves nothing stale. A second `run` or service fails with `AgentAlreadyRunningException`
 (`service run` exits 2), `forget` refuses while it is held, and the routed commands below refuse to work in-process
 next to an agent whose channel does not answer. One agent per config directory, not per user: the end-to-end test
-runs two agents of one user.
+runs two agents of one user. The phones' in-app agent (`AgentMode.InApp`) takes no lock: it is one per process by
+construction, and iOS kills an app suspended while it holds a file lock in its app group's container (`0xDEAD10CC`; the
+signed iOS build keeps the store there). The iOS app and its File Provider extension also turn off .NET's `flock` on every
+FileStream (`System.IO.DisableFileLocking`, a runtime option in both projects and `AppContext.SetSwitch` in `Main`).
 
 **Control channel** (`ASync.Agent.Control`):
 - **Transport:** a Unix domain socket on Linux and macOS, `$XDG_RUNTIME_DIR/async/agent-<hash>.sock` (macOS: `$TMPDIR`;

@@ -15,9 +15,10 @@
   prompt is a slim banner.
 - **iOS: a crash report you can read.** When the iPhone app stops because of an error, it writes what happened to
   *ASync crash report.txt*, which the Files app shows under *On My iPhone › ASync*. Send that file along with a bug report.
-- **iOS: typing in the enrollment form no longer closes the app** (seen on a TestFlight build): the app's text boxes on the
-  iPhone have no keyboard suggestions or autocorrect, the path where the crash most likely came from. On every platform the
-  server address and the code are no longer autocorrected, and the server address gets the keyboard for web addresses.
+- **iOS: the TestFlight app no longer closes a few seconds after you leave it** (seen before it could even be enrolled):
+  iOS stopped it for holding a file lock in the storage it shares with the Files app location. The app holds none now.
+- **Keyboards:** the server address and the code are no longer autocorrected, and the server address gets the keyboard for
+  web addresses; on the iPhone no text box offers suggestions.
 
 ## v1.0.0 — 2026-12-15
 

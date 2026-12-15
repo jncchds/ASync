@@ -17,6 +17,9 @@ public static class Program
 {
     private static void Main(string[] args)
     {
+        // Before any file is opened (also set in the project as a runtime option): no flock, or iOS kills the suspended app for
+        // a lock held in the app group's container (0xDEAD10CC).
+        AppContext.SetSwitch("System.IO.DisableFileLocking", true);
         // First: a .NET exception that ends the app leaves Documents/ASync crash report.txt (Files app › On My iPhone › ASync).
         CrashReports.Install();
         UIApplication.Main(args, null, typeof(AppDelegate));
@@ -71,8 +74,8 @@ public sealed class IosShellApp : App
     {
         // No keyboard suggestions in any text box: with autocorrect and predictive text on, UIKit asks Avalonia's
         // TextInputResponder for text ranges, marked (predicted) text and replacements, the paths where it can throw, and an
-        // exception there ends the app (a TestFlight build crashed on the first key typed in the enrollment form). The app's
-        // fields are addresses, codes, names and paths, where suggestions get in the way anyway.
+        // exception there ends the app. (Not what closed TestFlight's 1.0.0: that was the file lock, see AgentRuntime.Start.)
+        // The app's fields are addresses, codes, names and paths, where suggestions get in the way anyway.
         Styles.Add(new Style(x => x.OfType<TextBox>())
         {
             Setters = { new Setter(TextInputOptions.ShowSuggestionsProperty, false) },

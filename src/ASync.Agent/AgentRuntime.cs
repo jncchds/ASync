@@ -139,6 +139,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     private volatile MediaRestoreDto? _mediaRestore;
     private Task? _mediaRestoring;
     private AgentLock? _lock;
+    private volatile bool _started;
     private ControlServer? _server;
     private readonly ControlEventHub _events = new();
     private volatile SyncAgent? _agent;
@@ -241,16 +242,24 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     public ControlEventHub Events => _events;
 
     /// <summary>Whether <see cref="Start"/> ran and the runtime is not disposed.</summary>
-    public bool IsStarted => _lock is not null && Volatile.Read(ref _disposed) == 0;
+    public bool IsStarted => _started && Volatile.Read(ref _disposed) == 0;
 
     /// <summary>
     /// Takes the lock (throws <see cref="AgentAlreadyRunningException"/>) and opens the control channel. A channel that
     /// cannot be opened is logged and the agent runs without it: CLI commands then see the lock and refuse to run
     /// in-process.
+    /// <para>
+    /// The phones' agent (<see cref="AgentMode.InApp"/>) takes no file lock: it is one per process by construction, nothing
+    /// else on a phone checks <c>agent.lock</c>, and iOS kills an app that is suspended while it holds a file lock in its app
+    /// group's container (0xDEAD10CC, where the signed build keeps the store): TestFlight's 1.0.0 died a few seconds after
+    /// going to the background, before it could be enrolled.
+    /// </para>
     /// </summary>
     public void Start()
     {
-        _lock = AgentLock.TryAcquire(_store.Root) ?? throw new AgentAlreadyRunningException(_store.Root);
+        if (_options.Mode != AgentMode.InApp)
+            _lock = AgentLock.TryAcquire(_store.Root) ?? throw new AgentAlreadyRunningException(_store.Root);
+        _started = true;
         if (!_options.ControlChannel) return;
         var endpoint = ControlEndpoint.ForConfigDirectory(_store.Root);
         // The runtime's own hub: socket subscribers get the same events as in-process ones.
@@ -275,7 +284,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     /// </summary>
     public async Task RunAsync(CancellationToken ct)
     {
-        if (_lock is null) Start();
+        if (!_started) Start();
         using var pump = new CancellationTokenSource();
         var pumping = PumpProgressAsync(pump.Token);
         try

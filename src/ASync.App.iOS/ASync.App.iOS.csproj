@@ -69,6 +69,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- No flock on files .NET opens: iOS kills an app or extension that is suspended while holding a file lock in the app
+         group's container (0xDEAD10CC), and .NET on Unix takes one on every FileStream (shared, exclusive for FileShare.None). -->
+    <RuntimeHostConfigurationOption Include="System.IO.DisableFileLocking" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The local tree contract of the unit tests, run against a bookmarked folder on the simulator (automation "selftest"). -->
     <Compile Include="..\ASync.Tests\Local\LocalTreeContract.cs" Link="Tests\LocalTreeContract.cs" />
   </ItemGroup>
