@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ASync.App.ViewModels"
+             xmlns:c="using:ASync.App.Controls"
              x:Class="ASync.App.Views.SelectionView"
              x:DataType="vm:SelectionViewModel"
              VerticalAlignment="Center" MaxWidth="560" Margin="12,24">
@@ -73,18 +74,21 @@
             <CheckBox Name="IncludeVideos" Content="Videos too" IsChecked="{Binding IncludeVideos}" />
             <CheckBox Name="IncludeScreenshots" Content="Screenshots too" IsChecked="{Binding IncludeScreenshots}" />
             <StackPanel Name="CloudDownloads" Spacing="2" IsVisible="{Binding OffersCloudDownloads}">
-              <CheckBox Name="CloudDownloadsSwitch" IsChecked="{Binding CloudDownloads}">
-                <TextBlock Text="{Binding CloudLabel}" />
-              </CheckBox>
-              <TextBlock Classes="muted small" Text="{Binding CloudHint}" Margin="28,0,0,0" />
+              <WrapPanel ItemSpacing="2">
+                <CheckBox Name="CloudDownloadsSwitch" IsChecked="{Binding CloudDownloads}">
+                  <TextBlock Text="{Binding CloudLabel}" />
+                </CheckBox>
+                <c:InfoButton Name="CloudHint" Text="{Binding CloudHint}" />
+              </WrapPanel>
             </StackPanel>
           </StackPanel>
 
           <StackPanel Spacing="4" IsVisible="{Binding IsCalendars}">
-            <TextBlock Classes="label" Text="Events since" />
+            <WrapPanel Classes="label-row">
+              <TextBlock Classes="label" Text="Events since" />
+              <c:InfoButton Text="Events that ended before then are left out; repeating events are kept while they still repeat, and future events always." />
+            </WrapPanel>
             <ComboBox Name="PastDays" ItemsSource="{Binding PastChoices}" SelectedItem="{Binding SelectedPast}" HorizontalAlignment="Stretch" />
-            <TextBlock Classes="muted small"
-                       Text="Events that ended before then are left out; repeating events are kept while they still repeat, and future events always." />
           </StackPanel>
 
           <TextBlock Classes="muted small" Text="{Binding Footnote}" />

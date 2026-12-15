@@ -101,7 +101,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
     /// <summary>Forced off where the agent was started (<c>--no-browse</c>, <c>ASYNC_ALLOW_BROWSE=0</c>).</summary>
     [ObservableProperty] public partial bool BrowsingLocked { get; private set; }
 
+    /// <summary>Why browsing is off or unavailable: shown under the checkbox.</summary>
     [ObservableProperty] public partial string BrowsingNote { get; private set; } = "";
+
+    /// <summary>What browsing does: behind the checkbox's ⓘ.</summary>
+    [ObservableProperty] public partial string BrowsingInfo { get; private set; } = "";
 
     private bool _updatingBrowsing;
 
@@ -116,9 +120,13 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
             var where = _shell.OffersWebUi ? "the web UI" : "the web UI on your computer";
             BrowsingNote = browsing switch
             {
-                null => "",
                 { Locked: true } => "Turned off where the agent was started (--no-browse or ASYNC_ALLOW_BROWSE=0).",
                 { Allowed: true, Unavailable: { } why } => why,
+                _ => "",
+            };
+            BrowsingInfo = browsing switch
+            {
+                null => "",
                 { Allowed: true } => $"When you attach a folder in {where}, you can pick its place on this {_shell.Platform.DeviceNoun} instead of typing the path. Nothing is listed unless you ask, and only while this {_shell.Platform.DeviceNoun} is online." +
                                      (_shell.Platform.Photos is not null ? " The same goes for its photo albums, when you choose what a Photos folder backs up." : ""),
                 _ => $"Folder paths for this {_shell.Platform.DeviceNoun} are typed in {where}.",

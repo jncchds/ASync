@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ASync.App.ViewModels"
+             xmlns:c="using:ASync.App.Controls"
              x:Class="ASync.App.Views.AddFolderView"
              x:DataType="vm:AddFolderViewModel">
   <StackPanel Spacing="12">
@@ -74,30 +75,36 @@
         </StackPanel>
 
         <StackPanel Spacing="4">
-          <TextBlock Classes="label" Text="Directory on the storage" />
+          <WrapPanel Classes="label-row">
+            <TextBlock Classes="label" Text="Directory on the storage" />
+            <c:InfoButton Text="Folders never share a directory, nor one inside another. It cannot change later." />
+          </WrapPanel>
           <TextBox Name="RootPath" Text="{Binding RootPath}" PlaceholderText="e.g. photos" Classes="mono" />
-          <TextBlock Classes="muted small" Text="Folders never share a directory, nor one inside another. It cannot change later." />
         </StackPanel>
 
         <StackPanel Spacing="4">
-          <TextBlock Classes="label" Text="Sync every" />
+          <WrapPanel Classes="label-row">
+            <TextBlock Classes="label" Text="Sync every" />
+            <c:InfoButton Text="Also when files change and on Sync now. Retention and the rest are in the web UI." />
+          </WrapPanel>
           <ComboBox Name="Interval" ItemsSource="{x:Static vm:AddFolderViewModel.Intervals}" SelectedItem="{Binding SelectedInterval}" MinWidth="180">
             <ComboBox.ItemTemplate>
               <DataTemplate DataType="vm:IntervalChoice"><TextBlock Text="{Binding Label}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBlock Classes="muted small" Text="Also when files change and on Sync now. Retention and the rest are in the web UI." />
         </StackPanel>
 
         <StackPanel Spacing="4">
-          <TextBlock Classes="label" Text="Encryption" />
+          <WrapPanel Classes="label-row">
+            <TextBlock Classes="label" Text="Encryption" />
+            <c:InfoButton Name="EncryptionHint" Text="{Binding SelectedEncryption.Hint}" />
+          </WrapPanel>
           <ComboBox Name="Encryption" ItemsSource="{x:Static vm:AddFolderViewModel.EncryptionChoices}" SelectedItem="{Binding SelectedEncryption}"
                     HorizontalAlignment="Stretch">
             <ComboBox.ItemTemplate>
               <DataTemplate DataType="vm:EncryptionChoice"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBlock Classes="muted small" Name="EncryptionHint" Text="{Binding SelectedEncryption.Hint}" />
         </StackPanel>
       </StackPanel>
     </Border>
@@ -154,13 +161,15 @@
     <Expander Name="Advanced" Header="Advanced" IsVisible="{Binding ShowLocal}" HorizontalAlignment="Stretch">
       <StackPanel Spacing="14">
         <StackPanel Spacing="4" IsVisible="{Binding ShowChangeDelay}">
-          <TextBlock Classes="label" Text="Wait after changes" />
+          <WrapPanel Classes="label-row">
+            <TextBlock Classes="label" Text="Wait after changes" />
+            <c:InfoButton Text="{Binding ChangeDelayHint}" />
+          </WrapPanel>
           <ComboBox Name="ChangeDelay" ItemsSource="{x:Static vm:AddFolderViewModel.ChangeDelays}" SelectedItem="{Binding SelectedChangeDelay}" MinWidth="180">
             <ComboBox.ItemTemplate>
               <DataTemplate DataType="vm:ChangeDelayChoice"><TextBlock Text="{Binding Label}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBlock Classes="muted small" Text="{Binding ChangeDelayHint}" />
         </StackPanel>
 
         <StackPanel Spacing="4" IsVisible="{Binding ShowPresets}">
@@ -182,10 +191,11 @@
         </StackPanel>
 
         <StackPanel Spacing="4" IsVisible="{Binding ShowPathTemplate}">
-          <TextBlock Classes="label" Text="Where photos go" />
+          <WrapPanel Classes="label-row">
+            <TextBlock Classes="label" Text="Where photos go" />
+            <c:InfoButton Text="Parts: {yyyy} {MM} {dd} {name} {stem} {ext} {type} {album} {device}. For a Nextcloud upload folder, for example InstantUpload/Camera/{yyyy}/{MM}/{name}." />
+          </WrapPanel>
           <TextBox Name="PathTemplate" Text="{Binding PathTemplate}" Classes="mono" />
-          <TextBlock Classes="muted small"
-                     Text="Parts: {yyyy} {MM} {dd} {name} {stem} {ext} {type} {album} {device}. For a Nextcloud upload folder, for example InstantUpload/Camera/{yyyy}/{MM}/{name}." />
         </StackPanel>
       </StackPanel>
     </Expander>

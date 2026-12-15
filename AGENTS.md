@@ -2049,7 +2049,10 @@ inside each theme dictionary, so they follow the theme. The family's components 
 `Border.notice` (warning) `.error` / `.info`, `Border.banner(.error)` (the strips under the top bar),
 `StackPanel.footer` (a dialog's or form's buttons, Cancel then the primary, bottom right), `Button` (primary),
 `.secondary`, `.danger`, `.small`, `.link`, `.icon`, `RadioButton.tab` / `.type` (the web form's tabs and type cards),
-`TextBlock.h1|h2|h3|muted|small|label|mono`; every `TextBlock` wraps. Icons are one set (Material Design Icons, filled)
+`TextBlock.h1|h2|h3|muted|small|label|mono`; every `TextBlock` wraps. **Explanations** (how a setting works, what a state
+means) sit behind an ⓘ, `Controls/InfoButton` (`Text`; a tap or click shows it in a `FlyoutPresenter.info` card that never
+scrolls; it hides itself while `Text` is empty), next to the label (`WrapPanel.label-row`), checkbox, heading or pill they
+explain. What needs doing (a problem, a missing permission, a lock reason, a one-time recovery key) stays visible text. Icons are one set (Material Design Icons, filled)
 as `*Glyph` geometries in `Tokens.axaml`, drawn with `PathIcon` at 16 px. Inter from `Avalonia.Fonts.Inter`. Layouts use
 `WrapPanel`s, a `ContainerQuery` (a card's actions go under its title below 560 px) and fit a 360-pixel-wide window
 (tested headless), since the shared views run on phones.
