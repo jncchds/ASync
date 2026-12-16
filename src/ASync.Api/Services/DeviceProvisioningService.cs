@@ -252,7 +252,8 @@ public class DeviceProvisioningService(
 
     /// <summary>With its push registration (<see cref="Push.PushService.ToDto"/>) when <paramref name="push"/> is given.</summary>
     public static DeviceDto ToDto(Device d, Push.PushService? push = null) =>
-        new(d.Id, d.Name, d.Platform, d.AppVersion, d.CreatedAt, d.LastSeenAt, d.RevokedAt, push?.ToDto(d), MayAddFolders: d.MayAddFolders, ReplacedById: d.ReplacedById);
+        new(d.Id, d.Name, d.Platform, d.AppVersion, d.CreatedAt, d.LastSeenAt, d.RevokedAt, push?.ToDto(d), MayAddFolders: d.MayAddFolders, ReplacedById: d.ReplacedById,
+            Status: DeviceActivityService.Status(d));
 
     private Device NewDevice(int userId, string name, DevicePlatform platform, string publicKey, string? appVersion, bool mayAddFolders) => new()
     {

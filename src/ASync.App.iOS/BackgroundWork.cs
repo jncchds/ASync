@@ -123,7 +123,11 @@ public static class IosBackground
             var ok = false;
             try { ok = await RunTaskAsync(kind, expired.Token); }
             catch (Exception e) { Log($"Background: the {kind} task failed: {e}"); }
-            finally { task.SetTaskCompleted(ok); }
+            finally
+            {
+                await FlushReportAsync();
+                task.SetTaskCompleted(ok);
+            }
         });
     }
 
@@ -132,8 +136,19 @@ public static class IosBackground
     {
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
-        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct), () => runtime.CancelRuns(),
-            ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(60), ct), IosDeviceConditions.Instance.Read().Charging, expired);
+        var trigger = $"background {kind.ToString().ToLowerInvariant()}";
+        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => runtime.CancelRuns(),
+            ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(60), ct), IosDeviceConditions.Instance.Read().Charging, expired,
+            line => _reporting = runtime.ReportWake(line, trigger));
+    }
+
+    /// <summary>The last wake-up line being sent: waited for (a few seconds) before telling iOS the work is done, which suspends the app.</summary>
+    private static Task _reporting = Task.CompletedTask;
+
+    private static async Task FlushReportAsync()
+    {
+        try { await _reporting.WaitAsync(TimeSpan.FromSeconds(5)); }
+        catch (Exception e) when (e is TimeoutException or OperationCanceledException) { /* it goes with the next one */ }
     }
 
     /// <summary>The agent iOS just started signs in and loads its folders (the coordinator then has them).</summary>
@@ -268,10 +283,14 @@ public static class IosBackground
             var result = IosWake.FetchResult.NoData;
             try
             {
+                var trigger = $"push {reason}";
                 if (reason == PushWake.Browse)
                 {
                     using var limit = new CancellationTokenSource(IosWake.Budget);
-                    if (await runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(15), limit.Token))
+                    var online = await runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(15), limit.Token);
+                    _reporting = runtime.ReportWake(runtime.LiveConnected ? "Woken by the server for browsing: online"
+                        : online ? "Woken by the server for browsing: the live connection did not open" : "Woken by the server for browsing: the app did not start in time", trigger);
+                    if (online)
                     {
                         try { await Task.Delay(IosWake.Budget, limit.Token); }
                         catch (OperationCanceledException) { }
@@ -280,12 +299,24 @@ public static class IosBackground
                 }
                 else
                 {
-                    result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct),
-                        () => runtime.CancelRuns(), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct));
+                    // A test from the web UI also opens the live connection, so the Devices page shows the iPhone online while
+                    // iOS lets it run: the proof that the wake-up arrived.
+                    var online = reason == PushWake.Test
+                        ? runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(15), CancellationToken.None)
+                        : Task.FromResult(false);
+                    result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger),
+                        () => runtime.CancelRuns(), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
+                        report: line => _reporting = runtime.ReportWake(line, trigger));
+                    if (reason == PushWake.Test)
+                    {
+                        try { await online.WaitAsync(TimeSpan.FromSeconds(5)); }
+                        catch (Exception e) when (e is TimeoutException or OperationCanceledException) { }
+                    }
                 }
             }
             catch (Exception e) { Log($"Push: {e.Message}"); }
             Coordinator.Store.Update(s => s.LastTask = $"push {reason} at {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z: {result}");
+            await FlushReportAsync();
             completion(result switch
             {
                 IosWake.FetchResult.NewData => UIBackgroundFetchResult.NewData,
@@ -403,6 +434,13 @@ public sealed class IosDeviceConditions : IDeviceConditionsProbe
         });
     }
 
+    private static NetworkKind Network(NWPath? path) =>
+        path is null ? NetworkKind.Unknown
+        : path.UsesInterfaceType(NWInterfaceType.Wifi) ? NetworkKind.WiFi
+        : path.UsesInterfaceType(NWInterfaceType.Cellular) ? NetworkKind.Cellular
+        : path.UsesInterfaceType(NWInterfaceType.Wired) ? NetworkKind.Ethernet
+        : NetworkKind.Other;
+
     private void ReadBattery()
     {
         _battery = UIDevice.CurrentDevice.BatteryState switch
@@ -419,7 +457,7 @@ public sealed class IosDeviceConditions : IDeviceConditionsProbe
     {
         var path = _path ?? _monitor.CurrentPath;
         return IosConditions.Map(path is null ? null : path.Status == NWPathStatus.Satisfied, path?.IsExpensive ?? false, path?.IsConstrained ?? false,
-            _battery, _level, NSProcessInfo.ProcessInfo.LowPowerModeEnabled);
+            _battery, _level, NSProcessInfo.ProcessInfo.LowPowerModeEnabled, Network(path));
     }
 }
 

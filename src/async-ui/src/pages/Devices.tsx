@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   getDevices, getEnrollments, reclaimDevice, renameDevice, revokeDevice, setDeviceMayAddFolders, testDevicePush, type Device,
 } from '../api'
@@ -11,7 +12,7 @@ import { StatusPill } from '../components/ui/StatusPill'
 import { useAction } from '../hooks/useAction'
 import { useDialogs } from '../hooks/useDialogs'
 import { useResource } from '../hooks/useResource'
-import { BROWSE_HINTS } from '../utils/devices'
+import { BROWSE_HINTS, networkText, powerText } from '../utils/devices'
 import { formatDate, formatDay, PLATFORM_LABELS, relativeTime } from '../utils/format'
 
 /** Online (its app or agent is connected) or asleep (it can be woken); nothing when offline. */
@@ -20,6 +21,20 @@ function PresencePill({ d }: { d: Device }) {
   return d.browse === 'Wakeable'
     ? <StatusPill title={BROWSE_HINTS.Wakeable}>Asleep</StatusPill>
     : <StatusPill tone="success" title={BROWSE_HINTS[d.browse]}>Online</StatusPill>
+}
+
+/** Network and battery as the device last reported them (with a sync or a wake-up: phones report nothing in between). */
+function ConditionsCell({ d }: { d: Device }) {
+  const s = d.status
+  if (!s) return <span className="hint" title="Reported with each sync by app versions from 1.3 on">—</span>
+  const network = networkText(s)
+  const power = powerText(s)
+  return (
+    <span title={s.reportedAt ? `As of , its last sync or wake-up` : undefined}>
+      {[network, power].filter(Boolean).join(' · ') || '—'}
+      {s.reportedAt && <span className="hint row-sub">{relativeTime(s.reportedAt)}</span>}
+    </span>
+  )
 }
 
 export default function Devices() {
@@ -90,7 +105,7 @@ export default function Devices() {
       ) : (
         <div className="table-wrap">
           <table className="stack">
-            <thead><tr><th>Name</th><th>Platform</th><th>Last seen</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Platform</th><th>Last seen</th><th>Network and battery</th><th></th></tr></thead>
             <tbody>
               {active.map(d => (
                 <tr key={d.id}>
@@ -99,6 +114,7 @@ export default function Devices() {
                   <td data-label="Last seen" className="nowrap" title={d.lastSeenAt ? formatDate(d.lastSeenAt) : undefined}>
                     <span>{d.lastSeenAt ? relativeTime(d.lastSeenAt) : 'Never'} <PresencePill d={d} /></span>
                   </td>
+                  <td data-label="Network and battery"><ConditionsCell d={d} /></td>
                   <td className="actions-cell">
                     <div className="row-actions">
                       <button className="secondary small" onClick={() => void rename(d)}>Rename</button>
@@ -148,6 +164,17 @@ function DetailsDialog({ device: d, onChanged, onClose }: { device: Device; onCh
         <dt>Platform</dt><dd>{PLATFORM_LABELS[d.platform]}</dd>
         <dt>App version</dt><dd>{d.appVersion ?? '—'}</dd>
         <dt>Added</dt><dd title={formatDate(d.createdAt)}>{formatDay(d.createdAt)}</dd>
+        <dt>Network</dt><dd>{(d.status && networkText(d.status)) ?? '—'}</dd>
+        <dt>Battery</dt><dd>{(d.status && powerText(d.status)) ?? '—'}</dd>
+        {d.status?.reportedAt && <><dt>Reported</dt><dd title={formatDate(d.status.reportedAt)}>{relativeTime(d.status.reportedAt)}, with its last sync or wake-up</dd></>}
+        <dt>Sync attempts</dt>
+        <dd>
+          <Link to={`/log?source=device:`}>In your log</Link>
+          <InfoTip>
+            Every sync, also those that did not start (waiting for Wi-Fi or the charger, another device busy) and every wake-up,
+            with what started it and the network and battery then.
+          </InfoTip>
+        </dd>
         <dt>Wake-ups</dt>
         <dd>
           {!push ? (d.platform === 'Android' || d.platform === 'IOS' ? 'None: it syncs on its own schedule' : '—') : (

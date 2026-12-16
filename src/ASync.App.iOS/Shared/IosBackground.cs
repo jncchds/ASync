@@ -121,17 +121,23 @@ public enum IosBatteryState { Unknown, Unplugged, Charging, Full }
 /// connection or a phone's hotspot, or <c>isConstrained</c>, Low Data Mode; unknown without a usable path), the power
 /// from UIDevice (charging = Charging or Full; low = at most 15 % and not charging) and Low Power Mode, which counts as a
 /// low battery (iOS holds background work back then too). The simulator reports an unknown battery: nothing blocks there.
+/// The charge and the kind of network go to the server with each report (the Devices page).
 /// </summary>
 public static class IosConditions
 {
-    public static DeviceConditions Map(bool? pathSatisfied, bool expensive, bool constrained, IosBatteryState battery, float level, bool lowPowerMode)
+    public static DeviceConditions Map(bool? pathSatisfied, bool expensive, bool constrained, IosBatteryState battery, float level, bool lowPowerMode,
+        NetworkKind network = NetworkKind.Unknown)
     {
         bool? metered = pathSatisfied == true ? expensive || constrained : null;
         bool? charging = battery == IosBatteryState.Unknown ? null : battery is IosBatteryState.Charging or IosBatteryState.Full;
         bool? low = lowPowerMode ? true
             : battery == IosBatteryState.Unknown || level < 0 ? null
             : charging == false && (int)Math.Round(level * 100) <= RunConditions.LowBatteryPercent; // UIDevice reports 5 % steps as floats
-        return new DeviceConditions(metered, charging, low, lowPowerMode);
+        return new DeviceConditions(metered, charging, low, lowPowerMode)
+        {
+            BatteryPercent = battery == IosBatteryState.Unknown || level < 0 ? null : (int)Math.Round(level * 100),
+            Network = pathSatisfied == false ? NetworkKind.None : pathSatisfied == true ? network : NetworkKind.Unknown,
+        };
     }
 }
 
@@ -461,8 +467,9 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
     /// task of this kind afresh, and returns what <c>setTaskCompleted(success:)</c> reports. The folder list must have been
     /// loaded (<paramref name="waitForFolders"/> waits for the agent that iOS just started).
     /// </summary>
+    /// <param name="report">Gets what the task did in a line, for the server's log.</param>
     public async Task<bool> RunTaskAsync(IosTaskKind kind, Func<int, CancellationToken, Task<FolderRunResult>> run, Func<int> cancelRuns,
-        Func<CancellationToken, Task<bool>> waitForFolders, bool? charging, CancellationToken expired)
+        Func<CancellationToken, Task<bool>> waitForFolders, bool? charging, CancellationToken expired, Action<string>? report = null)
     {
         IReadOnlyList<FolderRunResult> results = [];
         var stopped = false;
@@ -487,7 +494,9 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         }
         var ok = IosBackgroundPlan.Succeeded(results, stopped || expired.IsCancellationRequested);
         var summary = results.Count == 0 ? "nothing due" : string.Join("; ", results.Select(r => $"{r.Name}: {r.Message}"));
-        store.Update(s => s.LastTask = $"{kind} at {clock.GetUtcNow():yyyy-MM-dd HH:mm:ss}Z: {(ok ? "done" : stopped ? "ended by iOS" : "not done")} ({summary})");
+        var outcome = ok ? "done" : stopped ? "ended by iOS" : "not done";
+        store.Update(s => s.LastTask = $"{kind} at {clock.GetUtcNow():yyyy-MM-dd HH:mm:ss}Z: {outcome} ({summary})");
+        report?.Invoke($"iOS gave the app a background slot ({kind}): {outcome} ({summary})");
         lock (_gate)
         {
             if (_loaded) Apply(null, ran: kind);
@@ -499,21 +508,29 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
     /// A silent push: runs <see cref="BackgroundPlanner.FoldersToWake"/> within <see cref="IosWake.Budget"/>, then stops what still
     /// runs (it continues at the next run) and answers the fetch completion.
     /// </summary>
+    /// <param name="report">Gets what the wake-up did in a line, for the server's log.</param>
     public async Task<IosWake.FetchResult> WakeAsync(string reason, Func<int, CancellationToken, Task<FolderRunResult>> run, Func<int> cancelRuns,
-        Func<CancellationToken, Task<bool>> waitForFolders, TimeSpan? budget = null)
+        Func<CancellationToken, Task<bool>> waitForFolders, TimeSpan? budget = null, Action<string>? report = null)
     {
         using var limit = new CancellationTokenSource(budget ?? IosWake.Budget);
         using var stop = limit.Token.Register(() => cancelRuns());
         try
         {
-            if (!await waitForFolders(limit.Token)) return IosWake.FetchResult.NoData;
+            if (!await waitForFolders(limit.Token))
+            {
+                report?.Invoke($"Woken by the server ({reason}): no folders (signed out, or the server did not answer)");
+                return IosWake.FetchResult.NoData;
+            }
             var ids = BackgroundPlanner.FoldersToWake(_folders, reason);
             log($"Woken by the server ({reason}): {ids.Count} folder(s).");
             var results = await Task.WhenAll(ids.Select(id => run(id, limit.Token)));
+            report?.Invoke($"Woken by the server ({reason}): " +
+                           (results.Length == 0 ? "no folder to run" : string.Join("; ", results.Select(r => $"{r.Name}: {r.Message}"))));
             return IosWake.Result(results);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested)
         {
+            report?.Invoke($"Woken by the server ({reason}): iOS's time ran out; the runs continue next time");
             return IosWake.FetchResult.NoData;
         }
     }

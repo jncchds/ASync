@@ -127,9 +127,11 @@ public sealed class SyncAgent : IAsyncDisposable
     /// <param name="automatic">A run the device starts by itself (background work, a wake-up): it waits for the folder's
     /// run conditions, and answers with a <see cref="FolderRunResult.Deferred"/> result when they do not hold. People's
     /// "Sync now" is not automatic and ignores them.</param>
-    public Task<FolderRunResult> RequestRunAsync(int folderId, bool allowMassDeletion = false, CancellationToken ct = default, bool automatic = false) =>
+    /// <param name="reason">What asked for it, for the server's log ("push test", "background refresh" …).</param>
+    public Task<FolderRunResult> RequestRunAsync(int folderId, bool allowMassDeletion = false, CancellationToken ct = default, bool automatic = false,
+        string? reason = null) =>
         _workers.TryGetValue(folderId, out var worker)
-            ? worker.Request(allowMassDeletion, automatic).WaitAsync(ct)
+            ? worker.Request(allowMassDeletion, automatic, reason).WaitAsync(ct)
             : throw new KeyNotFoundException($"Folder {folderId} is not assigned to this device.");
 
     /// <summary>Starts an automatic run of every folder (the Android app when it is opened), as a trigger does.</summary>
@@ -195,6 +197,21 @@ public sealed class SyncAgent : IAsyncDisposable
 
     /// <summary>The device's network and power, for the folders' run conditions (null: conditions are not checked).</summary>
     public IDeviceConditionsProbe? Conditions { get; init; }
+
+    private AttemptReporter? _attempts;
+
+    /// <summary>
+    /// Sends the runs that did not go through (did not start, were stopped) and wake-ups to the server's log, with the device's
+    /// network and battery; finished runs go with their report (<see cref="RunFolderAsync"/>). Never on a timer.
+    /// </summary>
+    public AttemptReporter Attempts => _attempts ??= new AttemptReporter((r, ct) => _api.ReportAttemptsAsync(r, ct), ReadConditions, Clock);
+
+    /// <summary>The network and battery now, for reports (null without a probe or when it fails).</summary>
+    private DeviceConditions? ReadConditions()
+    {
+        try { return Conditions?.Read(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return null; }
+    }
 
     /// <summary>
     /// What a folder's due full rescan waits for, on top of the folder's own run conditions (task 26): phones set Wi-Fi and the
@@ -409,7 +426,7 @@ public sealed class SyncAgent : IAsyncDisposable
     /// <param name="allowMassDeletion">For this run, instead of <see cref="AllowMassDeletion"/>.</param>
     /// <param name="settle">How files still changing are held back (the worker's quiet period and cap); null: <see cref="SettleTime"/>, no cap.</param>
     public async Task<FolderRunResult> RunFolderAsync(DeviceFolderDto folder, CancellationToken ct = default, RunProgress? progress = null,
-        bool? allowMassDeletion = null, SettleRules? settle = null, LocalChanges? changes = null, string? fullRescan = null)
+        bool? allowMassDeletion = null, SettleRules? settle = null, LocalChanges? changes = null, string? fullRescan = null, string? trigger = null)
     {
         if (folder.Paused) return new FolderRunResult(folder.FolderId, folder.Name, true, "Paused", Skipped: true);
         var identity = _api.Identity ?? throw new InvalidOperationException("Not enrolled.");
@@ -555,6 +572,7 @@ public sealed class SyncAgent : IAsyncDisposable
         }
 
         progress?.Step("Reporting the result to the server");
+        report = report with { Trigger = trigger, Status = ReadConditions() is { } now ? AttemptReporter.ToStatus(now) : null };
         try { await _api.ReportAsync(folder.FolderId, report, CancellationToken.None); }
         catch (Exception e) when (e is ApiException or HttpRequestException) { _logger.LogDebug("Could not report the result: {Message}", e.Message); }
         progress?.Finish();
@@ -975,6 +993,10 @@ public sealed class SyncAgent : IAsyncDisposable
         private readonly ITimer _settle;
         private volatile CancellationTokenSource? _run;
         private volatile string? _waiting;
+        /// <summary>What asked for the next run (the first since the last run), for the server's log.</summary>
+        private string? _trigger;
+        /// <summary>The last run that did not go through, as sent to the server's log.</summary>
+        private string? _skipReported;
         private TimeSpan? _nextWait;
         private volatile WorkerActivity _activity;
         private volatile RunProgress? _progress;
@@ -1065,7 +1087,7 @@ public sealed class SyncAgent : IAsyncDisposable
         }
 
         /// <summary>A run that starts after now; its result.</summary>
-        public Task<FolderRunResult> Request(bool allowMassDeletion, bool automatic = false)
+        public Task<FolderRunResult> Request(bool allowMassDeletion, bool automatic = false, string? reason = null)
         {
             var request = new TaskCompletionSource<FolderRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_requestsGate)
@@ -1078,7 +1100,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 _requests.Add(request);
                 _allowMassDeletionNext |= allowMassDeletion;
                 _manualNext |= !automatic;
-                Trigger("requested");
+                Trigger(reason ?? (automatic ? "requested" : "sync now"));
             }
             return request.Task;
         }
@@ -1134,6 +1156,7 @@ public sealed class SyncAgent : IAsyncDisposable
         public void Trigger(string reason)
         {
             _logger.LogDebug("\"{Name}\": run requested ({Reason}).", Folder.Name, reason);
+            Interlocked.CompareExchange(ref _trigger, reason, null);
             try { _signal.Release(); } catch (SemaphoreFullException) { /* a run is already pending */ }
         }
 
@@ -1151,14 +1174,18 @@ public sealed class SyncAgent : IAsyncDisposable
                     _nextRunAt = Folder.Paused ? null
                         : wait != Timeout.InfiniteTimeSpan ? DateTimeOffset.UtcNow + wait
                         : (_lastRunAt ?? DateTimeOffset.UtcNow) + interval; // roughly: the system's scheduler decides
-                    await _signal.WaitAsync(wait, ct);
+                    var signalled = await _signal.WaitAsync(wait, ct);
                     var (requests, allowMassDeletion, manual) = TakeRequests();
+                    var trigger = Interlocked.Exchange(ref _trigger, null) ?? (signalled ? "requested" : "interval");
 
                     // Automatic runs wait for the folder's run conditions; a person's request does not.
                     if (!manual && !Folder.Paused && _agent.Conditions is { } probe
                         && RunConditions.Blocked(Folder.Conditions, probe.Read()) is { } why)
                     {
                         var deferred = new FolderRunResult(Folder.FolderId, Folder.Name, true, why, Skipped: true, Deferred: true);
+                        // To the server's log when the reason is new or something asked for this run (a wake-up, a background
+                        // slot), not on every look at the conditions.
+                        if (_waiting != why || requests.Count > 0) _ = _agent.Attempts.Report(Folder.FolderId, RunAttemptOutcome.Waiting, why, trigger);
                         if (_waiting != why)
                         {
                             _waiting = why;
@@ -1198,7 +1225,7 @@ public sealed class SyncAgent : IAsyncDisposable
                     _run = run;
                     try
                     {
-                        result = await _agent.RunFolderAsync(Folder, run.Token, progress, allowMassDeletion ? true : null, settle, localChanges, fullDue);
+                        result = await _agent.RunFolderAsync(Folder, run.Token, progress, allowMassDeletion ? true : null, settle, localChanges, fullDue, trigger);
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested && run.IsCancellationRequested)
                     {
@@ -1233,6 +1260,11 @@ public sealed class SyncAgent : IAsyncDisposable
                     if (result.Retry is not null && (_fullRescans is null || fullDue is not null)) ScheduleFullRescan();
                     _lastResult = result;
                     _lastRunAt = DateTimeOffset.UtcNow;
+                    // Runs that went through were reported with their result; the others go to the server's log here.
+                    // A retry that ends the same way (another device still holds the folder) is not sent again unless asked for.
+                    if (result.Skipped && !Folder.Paused && (requests.Count > 0 || result.Message != _skipReported))
+                        _ = _agent.Attempts.Report(Folder.FolderId, result.Deferred ? RunAttemptOutcome.Stopped : RunAttemptOutcome.Skipped, result.Message, trigger);
+                    _skipReported = result.Skipped ? result.Message : null;
                     foreach (var r in requests) r.TrySetResult(result);
                     _agent.RaiseFolder(Folder.FolderId);
                     var scan = result.Scan is { } how ? $" [{how}{(result.RemoteScan is { } remoteHow ? $"; {remoteHow}" : "")}]" : "";

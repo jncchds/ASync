@@ -135,6 +135,21 @@ export interface Device {
   mayAddFolders: boolean
   /** A reinstall folded into the earlier device it reclaimed (that device's id). */
   replacedById: string | null
+  /** Its network and battery as it last reported them (with a sync or a wake-up); null from older apps. */
+  status: DeviceStatus | null
+}
+
+export type NetworkKind = 'Unknown' | 'None' | 'WiFi' | 'Cellular' | 'Ethernet' | 'Other'
+
+/** Null values: the device cannot tell (Windows does not see metered networks, a desktop without a battery has no charge). */
+export interface DeviceStatus {
+  network: NetworkKind
+  metered: boolean | null
+  charging: boolean | null
+  batteryPercent: number | null
+  batteryLow: boolean | null
+  lowPowerMode: boolean
+  reportedAt: string | null
 }
 
 // ── Browsing a device's folders (the folder form's picker) ───────────────────

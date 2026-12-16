@@ -211,6 +211,10 @@ public sealed class AsyncApiClient : IDisposable
     public Task ReportAsync(int folderId, SyncReportRequest report, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, $"api/sync/folders/{folderId}/report", report, ct);
 
+    /// <summary>Sync attempts (also those that did not start) and wake-ups, with this device's network and battery.</summary>
+    public Task ReportAttemptsAsync(RunAttemptsRequest report, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/sync/attempts", report, ct);
+
     /// <summary>Tells the server this device's photo albums (names and counts), for the web UI while the device is offline.</summary>
     public Task ReportAlbumsAsync(ReportAlbumsRequest report, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Put, "api/sync/media/albums", report, ct);

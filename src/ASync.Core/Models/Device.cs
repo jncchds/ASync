@@ -63,6 +63,12 @@ public class Device : IUserOwned
     /// </summary>
     public string? CollectionListsJson { get; set; }
 
+    /// <summary>
+    /// The device's network and battery as it last reported them: JSON of <see cref="DeviceStatusDto"/> (with its time).
+    /// Null = never reported (an older app).
+    /// </summary>
+    public string? StatusJson { get; set; }
+
     public AppUser? User { get; set; }
 }
 

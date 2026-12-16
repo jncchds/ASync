@@ -1243,6 +1243,37 @@ their level filters) into `ServerLog`: a ring of the last 5,000 lines in memory,
   and push addresses are secrets.
 - **Never log secrets or codes**, nor the name typed at a failed sign-in (it may be a password).
 
+## Device status and sync attempts
+
+The Devices page shows each device's network and battery, and the owner's log has a line for every attempt to sync, also the
+ones that did not start. Devices send both only with something they do anyway (a run, a run that did not start, a wake-up):
+never on a timer, so a phone spends no battery or background time on it.
+- **Conditions:** `DeviceConditions` (the run conditions' probe) also carries `BatteryPercent` and `Network` (`NetworkKind`:
+  iOS from `NWPath.UsesInterfaceType`, Android from `NetworkCapabilities` transports, desktops leave it Unknown and give the
+  charge from sysfs, `pmset` or `GetSystemPowerStatus`). `AttemptReporter.ToStatus` turns it into `DeviceStatusDto`.
+- **Finished runs** go with their report as before (`POST /api/sync/folders/{id}/report`, which logs "finished syncing" /
+  "could not sync"); `SyncReportRequest` now also carries `Trigger` (what started the run) and `Status`, both appended to that
+  line ("… (started by: push test; Wi-Fi, charging, 82 %)").
+- **Runs that did not go through** (`RunAttemptOutcome` Waiting: the folder's conditions; Skipped: another device holds it, the
+  repository is busy; Stopped: cancelled, e.g. iOS ending background time) and **wake-ups** (Woken: a push, an iOS background
+  slot, with what came of it) go to `POST /api/sync/attempts` (`RunAttemptsRequest`, `Roles.Device`) through the agent's
+  `AttemptReporter`: one line each in the server log under the device and the folder, so `GET /api/log/mine` shows them. The
+  folder worker sends a Waiting attempt only when the reason changed or something asked for the run (not on every look at
+  the conditions), and a repeated Skipped only when asked. What cannot be sent (offline) waits in memory (at most 50,
+  newest kept) and goes with the next one, with its own time (`At`, shown as "sent later"); a refusal (older server) is dropped.
+- **Triggers:** `FolderWorker.Trigger(reason)` keeps the first reason since the last run (`_trigger`); a run that the
+  interval started says "interval". `RequestRunAsync`/`RunAutomaticAsync` take a `reason` ("push test", "background refresh",
+  "background (interval)").
+- **Status on the device row:** `Device.StatusJson` (the newest `DeviceStatusDto`, stamped `ReportedAt` by the server), written
+  by `DeviceActivityService` when it changed (network, charger, low, battery by 5 %) or is 10 minutes old, then
+  `device.status` to the owner. `DeviceDto.Status`; the Devices page's "Network and battery" column and the Details dialog,
+  which links to `/log?source=device:<id>`.
+- **iPhone wake-ups:** a "test" push (Send wake-up) also opens the live connection (as "browse" does), so the Devices page shows
+  the iPhone online while iOS lets it run. The wake line is sent before the completion handler is called (up to 5 s), since
+  iOS suspends the app after that.
+- **Successful wake-ups** are logged at Information ("Wake-up sent to device … accepted"), so the log tells a wake the server
+  sent from one the device then reported.
+
 ## Web UI style
 
 The UI belongs to the owner's app family (abook, nopds, …): same layout and components, its own palette.

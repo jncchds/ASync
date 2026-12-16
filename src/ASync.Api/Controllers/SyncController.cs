@@ -105,10 +105,11 @@ public class SyncController(IFolderRepository folders, IDeviceRepository devices
     }
 
     [HttpPost("{id:int}/report")]
-    public async Task<IActionResult> Report(int id, [FromBody] SyncReportRequest report)
+    public async Task<IActionResult> Report(int id, [FromBody] SyncReportRequest report, [FromServices] DeviceActivityService activity)
     {
         if (await MembershipAsync(id) is not { } m) return NotFound();
         await memberships.RecordReportAsync(m, report);
+        if (report.Status is { } status) await activity.UpdateStatusAsync(DeviceId, status);
         return NoContent();
     }
 

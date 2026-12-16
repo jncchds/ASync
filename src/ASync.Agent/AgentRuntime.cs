@@ -213,6 +213,9 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return true;
     }
 
+    /// <summary>Whether the live connection to the server is open now.</summary>
+    public bool LiveConnected => _agent?.Connection == AgentConnection.Connected;
+
     private BrowsingStatusDto? BrowsingStatus() => _options.Browse is not { } scope ? null
         : new BrowsingStatusDto(BrowsingAllowed, _browsingLocked, scope.Unavailable?.Message);
 
@@ -522,7 +525,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     /// start and load the folder (up to <paramref name="startTimeout"/>). Throws <see cref="ControlException"/> when there is
     /// no such folder or no agent.
     /// </summary>
-    public async Task<FolderRunResult> RunAutomaticAsync(int folderId, TimeSpan startTimeout, CancellationToken ct)
+    public async Task<FolderRunResult> RunAutomaticAsync(int folderId, TimeSpan startTimeout, CancellationToken ct, string? reason = null)
     {
         var deadline = DateTimeOffset.UtcNow + startTimeout;
         while (_agent is not { } agent || agent.Folders.All(f => f.Folder.FolderId != folderId))
@@ -533,7 +536,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         }
         for (var attempt = 0; ; attempt++)
         {
-            try { return await _agent!.RequestRunAsync(folderId, ct: ct, automatic: true); }
+            try { return await _agent!.RequestRunAsync(folderId, ct: ct, automatic: true, reason: reason); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested && attempt < 3) { await Task.Delay(200, ct); } // worker replaced
             catch (KeyNotFoundException e) { throw new ControlException(e.Message); }
         }
@@ -572,6 +575,13 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
 
     /// <summary>Starts an automatic run of one folder (its run conditions apply); false when the device has no such folder.</summary>
     public bool Trigger(int folderId, string reason) => _agent?.Trigger(folderId, reason) == true;
+
+    /// <summary>
+    /// A line in the server's log about this device, with its network and battery: a wake-up (a push, a background slot) and
+    /// what came of it. Sent in the background; nothing when the agent is not running. Returns the sending (tests).
+    /// </summary>
+    public Task ReportWake(string message, string trigger) =>
+        _agent?.Attempts.Report(null, RunAttemptOutcome.Woken, message, trigger) ?? Task.CompletedTask;
 
     /// <summary>Starts an automatic run of every folder (the app was opened).</summary>
     public void TriggerAll(string reason) => _agent?.TriggerAll(reason);

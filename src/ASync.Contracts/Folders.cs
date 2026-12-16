@@ -185,9 +185,10 @@ public record UpdateDeviceFolderRequest(string? LocalPath = null, MirrorDirectio
     RunConditionsDto? Conditions = null, MediaSelectionDto? Media = null, CollectionSelectionDto? Collections = null, string[]? Excludes = null);
 
 /// <summary>A run's result. <paramref name="Media"/>: a Photos folder's backup, what its snapshot holds; <paramref name="Collections"/>: a
-/// Contacts or Calendars folder's.</summary>
+/// Contacts or Calendars folder's. <paramref name="Trigger"/>: what started the run; <paramref name="Status"/>: the device's network and battery
+/// (the log line, the Devices page).</summary>
 public record SyncReportRequest(bool Ok, string? Message, int Uploaded = 0, int Downloaded = 0, int Deleted = 0, int Conflicts = 0, long Bytes = 0,
-    MediaCountsDto? Media = null, CollectionCountsDto? Collections = null);
+    MediaCountsDto? Media = null, CollectionCountsDto? Collections = null, string? Trigger = null, DeviceStatusDto? Status = null);
 
 /// <summary>
 /// Which housekeeping this device should do now for an end-to-end Backup folder (the server cannot: it has no key).

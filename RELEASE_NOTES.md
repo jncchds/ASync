@@ -1,5 +1,17 @@
 # Release notes
 
+## v1.3.0 — 2026-12-16
+
+- **Network and battery on the Devices page:** each device shows whether it is on Wi-Fi, mobile data or offline, whether it
+  is charging, and its charge (or Low Power Mode), as of its last sync or wake-up. Phones send this only with something they
+  do anyway, never on a timer.
+- **Every sync attempt in your log**, with what started it and the network and battery then, including the ones that did not
+  start ("not started: Waiting for Wi-Fi", "Another device is syncing"), stopped runs, and each wake-up and background slot
+  a phone got and what it did. Lines a phone could not send while offline follow later. *Details… → Sync attempts* on the
+  Devices page opens a device's lines.
+- **Wake-ups you can check:** the server logs every wake-up it sent and Apple or the push server accepted, and on an iPhone
+  *Send wake-up* also brings the app online for a moment, so the Devices page shows it as *Online* when it arrived.
+
 ## v1.2.0 — 2026-12-15
 
 - **iPhone: the first TestFlight build with 1.1.0's fixes** (1.1.0 itself did not reach TestFlight): the app no longer

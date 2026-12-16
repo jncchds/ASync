@@ -7,7 +7,7 @@ namespace ASync.Contracts;
 public record DeviceDto(
     Guid Id, string Name, DevicePlatform Platform, string? AppVersion,
     DateTime CreatedAt, DateTime? LastSeenAt, DateTime? RevokedAt, DevicePushDto? Push = null, BrowseAvailability? Browse = null,
-    bool MayAddFolders = false, Guid? ReplacedById = null);
+    bool MayAddFolders = false, Guid? ReplacedById = null, DeviceStatusDto? Status = null);
 
 /// <summary>
 /// <c>POST /api/devices/{id}/reclaim</c>: device {id}, a reinstall of the app, takes the place of <paramref name="DeviceId"/> (same

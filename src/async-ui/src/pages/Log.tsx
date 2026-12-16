@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { errorMessage, getLog, type LogFilter, type LogLine, type LogPage, type LogSeverity, type LogSourceKind } from '../api'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
 import { InfoTip } from '../components/ui/InfoTip'
@@ -50,7 +51,9 @@ function Line({ line }: { line: LogLine }) {
  */
 export default function Log({ mine = false }: { mine?: boolean }) {
   const [level, setLevel] = useState<LogSeverity>('Information')
-  const [source, setSource] = useState('')
+  // ?source=device:<id> (the Devices page's link): one device's lines.
+  const [params] = useSearchParams()
+  const [source, setSource] = useState(() => params.get('source') ?? '')
   const [search, setSearch] = useState('')
   const [text, setText] = useState('')
   const [paused, setPaused] = useState(false)
