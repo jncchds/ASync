@@ -186,7 +186,7 @@ public class PushService(
             logger.LogInformation("The push endpoint of device {DeviceId} is gone ({Error}); removed it.", deviceId, error);
         }
         await devices.UpdateAsync(device);
-        if (error is null) logger.LogDebug("Woke device {DeviceId} ({Reason}).", deviceId, reason);
+        if (error is null) logger.LogInformation("Wake-up sent to device {DeviceId} ({Reason}); Apple or the push server accepted it.", deviceId, reason);
         else logger.LogWarning("Waking device {DeviceId} ({Reason}) failed: {Error}", deviceId, reason, error);
         return error is null ? WakeOutcome.Delivered() : WakeOutcome.Failed(error);
     }

@@ -13,6 +13,12 @@ namespace ASync.Client.Core;
 /// </summary>
 public sealed record DeviceConditions(bool? Metered, bool? Charging, bool? BatteryLow, bool LowPowerMode = false)
 {
+    /// <summary>The battery's charge, 0–100; null without a battery or when the system does not tell.</summary>
+    public int? BatteryPercent { get; init; }
+
+    /// <summary>The kind of network (for the Devices page; the run conditions use <see cref="Metered"/>).</summary>
+    public NetworkKind Network { get; init; }
+
     public static readonly DeviceConditions Unknown = new(null, null, null);
 }
 
@@ -97,7 +103,10 @@ public sealed class DesktopConditions : IDeviceConditionsProbe
         if (batteries.Count == 0) return new DeviceConditions(metered, true, false); // a desktop on mains
         var charging = mains ?? batteries.Any(b => b.Status is "Charging" or "Full");
         var capacity = batteries.Where(b => b.Capacity is not null).Select(b => b.Capacity!.Value).DefaultIfEmpty(-1).Max();
-        return new DeviceConditions(metered, charging, capacity < 0 ? null : !charging && capacity <= RunConditions.LowBatteryPercent);
+        return new DeviceConditions(metered, charging, capacity < 0 ? null : !charging && capacity <= RunConditions.LowBatteryPercent)
+        {
+            BatteryPercent = capacity < 0 ? null : Math.Clamp(capacity, 0, 100),
+        };
     }
 
     /// <summary>NetworkManager's Metered property: 1 yes, 3 guessed yes (a phone's hotspot), 2/4 no, 0 unknown.</summary>
@@ -118,9 +127,9 @@ public sealed class DesktopConditions : IDeviceConditionsProbe
         if (percent < 0) return new DeviceConditions(null, true, false); // no battery
         var start = percent;
         while (start > 0 && char.IsDigit(output[start - 1])) start--;
-        bool? low = int.TryParse(output.AsSpan(start, percent - start), NumberStyles.None, CultureInfo.InvariantCulture, out var level)
-            ? !charging && level <= RunConditions.LowBatteryPercent : null;
-        return new DeviceConditions(null, charging, low);
+        var known = int.TryParse(output.AsSpan(start, percent - start), NumberStyles.None, CultureInfo.InvariantCulture, out var level);
+        bool? low = known ? !charging && level <= RunConditions.LowBatteryPercent : null;
+        return new DeviceConditions(null, charging, low) { BatteryPercent = known ? Math.Clamp(level, 0, 100) : null };
     }
 
     private static DeviceConditions ReadWindows()
@@ -130,7 +139,7 @@ public sealed class DesktopConditions : IDeviceConditionsProbe
         if ((s.BatteryFlag & 128) != 0) return new DeviceConditions(null, true, false);
         bool? charging = s.ACLineStatus switch { 1 => true, 0 => false, _ => null };
         bool? low = s.BatteryLifePercent == 255 ? null : charging != true && s.BatteryLifePercent <= RunConditions.LowBatteryPercent;
-        return new DeviceConditions(null, charging, low);
+        return new DeviceConditions(null, charging, low) { BatteryPercent = s.BatteryLifePercent == 255 ? null : Math.Min((int)s.BatteryLifePercent, 100) };
     }
 
     [StructLayout(LayoutKind.Sequential)]

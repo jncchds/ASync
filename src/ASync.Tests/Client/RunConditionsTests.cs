@@ -54,11 +54,11 @@ public class RunConditionsTests : IDisposable
         var laptopOnBattery = PowerSupply(("AC", new() { ["type"] = "Mains", ["online"] = "0" }),
             ("BAT0", new() { ["type"] = "Battery", ["capacity"] = "12", ["status"] = "Discharging" }),
             ("hid-mouse", new() { ["type"] = "Battery", ["scope"] = "Device", ["capacity"] = "90", ["status"] = "Discharging" }));
-        Assert.Equal(new DeviceConditions(false, false, true), DesktopConditions.ReadLinux(laptopOnBattery, false));
+        Assert.Equal(new DeviceConditions(false, false, true) { BatteryPercent = 12 }, DesktopConditions.ReadLinux(laptopOnBattery, false));
 
         var charging = PowerSupply(("ADP1", new() { ["type"] = "Mains", ["online"] = "1" }),
             ("BAT1", new() { ["type"] = "Battery", ["capacity"] = "12", ["status"] = "Charging" }));
-        Assert.Equal(new DeviceConditions(null, true, false), DesktopConditions.ReadLinux(charging, null));
+        Assert.Equal(new DeviceConditions(null, true, false) { BatteryPercent = 12 }, DesktopConditions.ReadLinux(charging, null));
 
         var desktop = PowerSupply();
         Assert.Equal(new DeviceConditions(true, true, false), DesktopConditions.ReadLinux(desktop, true));
@@ -79,9 +79,9 @@ public class RunConditionsTests : IDisposable
     [Fact]
     public void MacOS_ReadsPmset()
     {
-        Assert.Equal(new DeviceConditions(null, false, true), DesktopConditions.ParsePmset(
+        Assert.Equal(new DeviceConditions(null, false, true) { BatteryPercent = 9 }, DesktopConditions.ParsePmset(
             "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4653155)\t9%; discharging; 0:31 remaining present: true\n"));
-        Assert.Equal(new DeviceConditions(null, true, false), DesktopConditions.ParsePmset(
+        Assert.Equal(new DeviceConditions(null, true, false) { BatteryPercent = 9 }, DesktopConditions.ParsePmset(
             "Now drawing from 'AC Power'\n -InternalBattery-0 (id=4653155)\t9%; charging; 2:00 remaining present: true\n"));
         Assert.Equal(new DeviceConditions(null, true, false), DesktopConditions.ParsePmset("Now drawing from 'AC Power'\n"));
         Assert.Equal(DeviceConditions.Unknown, DesktopConditions.ParsePmset(null));

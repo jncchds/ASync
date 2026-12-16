@@ -314,7 +314,10 @@ public sealed class IosBackgroundTests : IDisposable
     [Fact]
     public void Conditions_ComeFromThePathTheBatteryAndLowPowerMode()
     {
-        Assert.Equal(new DeviceConditions(false, false, false), IosConditions.Map(true, false, false, IosBatteryState.Unplugged, 0.8f, false));
+        Assert.Equal(new DeviceConditions(false, false, false) { BatteryPercent = 80 }, IosConditions.Map(true, false, false, IosBatteryState.Unplugged, 0.8f, false));
+        // The charge and the kind of network, for the server's log and the Devices page.
+        Assert.Equal(NetworkKind.WiFi, IosConditions.Map(true, false, false, IosBatteryState.Unplugged, 0.8f, false, NetworkKind.WiFi).Network);
+        Assert.Equal(NetworkKind.None, IosConditions.Map(false, false, false, IosBatteryState.Unplugged, 0.8f, false, NetworkKind.WiFi).Network);
         Assert.Equal(true, IosConditions.Map(true, true, false, IosBatteryState.Unplugged, 0.8f, false).Metered); // cellular, a hotspot
         Assert.Equal(true, IosConditions.Map(true, false, true, IosBatteryState.Unplugged, 0.8f, false).Metered); // Low Data Mode
         Assert.Null(IosConditions.Map(false, true, false, IosBatteryState.Unplugged, 0.8f, false).Metered); // no network: unknown
@@ -326,7 +329,7 @@ public sealed class IosBackgroundTests : IDisposable
         Assert.Equal((true, true), (lowPower.BatteryLow, lowPower.LowPowerMode));
         // The simulator: no battery, nothing known, nothing blocks.
         var simulator = IosConditions.Map(true, false, false, IosBatteryState.Unknown, -1f, false);
-        Assert.Equal((null, null), (simulator.Charging, simulator.BatteryLow));
+        Assert.Equal((null, null, null), (simulator.Charging, simulator.BatteryLow, simulator.BatteryPercent));
         var all = new RunConditionsDto(UnmeteredOnly: true, ChargingOnly: true, BatteryNotLow: true);
         Assert.Null(RunConditions.Blocked(all, simulator with { Metered = false }));
         Assert.Contains("Low Power Mode", RunConditions.Blocked(new RunConditionsDto(BatteryNotLow: true), lowPower));

@@ -263,6 +263,27 @@ computers you added with a one-time code or approved in the browser, and off for
 Devices*. A device can only ever add *itself* to your folders, never another device, and it never sees your storage's
 settings or passwords, other people's folders, or your account.
 
+### Network, battery and every sync attempt
+
+The *Devices* page shows each device's **network and battery** as it last told the server: Wi-Fi, mobile data or none,
+charging or on battery, the charge, Low Power Mode, and how long ago. Phones tell it only with something they do anyway
+(a sync, a sync that could not start, a wake-up), never on a timer, so it costs no battery; between those it is the last
+known state.
+
+**Your log** (*Log* in the sidebar, or *Details… → Sync attempts* on a device) has a line for every attempt to sync, with
+what started it and the network and battery then, including the ones that did not start:
+- "finished syncing folder … (started by: push test; Wi-Fi, charging, 82 %)";
+- "not started: Waiting for Wi-Fi …" or "Waiting for the charger …" (the folder's conditions), "Another device is syncing";
+- "stopped" (you stopped it, or iOS ended the app's background time; it continues next time);
+- wake-ups: "Woken by the server (test): …", "iOS gave the app a background slot (Refresh): …", and on the server's side
+  "Wake-up sent to device …", so you can tell a wake-up that was sent from one that arrived.
+
+A phone that is offline keeps its lines and sends them with the next one, marked "sent later". Older apps send only the
+finished syncs, without these details. The log is kept in the server's memory: a restart clears it.
+
+On an iPhone, **Send wake-up** also brings the app online for the seconds iOS gives it, so the Devices page shows it as
+*Online* when the wake-up arrived.
+
 ### Reinstalling: reclaiming a device
 
 Reinstalling the app (or wiping its settings, or setting up a computer again) gives it a new key, so enrolling it makes a

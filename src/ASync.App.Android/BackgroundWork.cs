@@ -25,18 +25,36 @@ public sealed class AndroidConditions(Context context) : IDeviceConditionsProbe
     public DeviceConditions Read()
     {
         bool? metered = null;
-        if (context.GetSystemService(Context.ConnectivityService) is ConnectivityManager cm && cm.ActiveNetwork is not null)
-            metered = cm.IsActiveNetworkMetered;
+        var network = NetworkKind.Unknown;
+        if (context.GetSystemService(Context.ConnectivityService) is ConnectivityManager cm)
+        {
+            if (cm.ActiveNetwork is { } active)
+            {
+                metered = cm.IsActiveNetworkMetered;
+                using var caps = cm.GetNetworkCapabilities(active);
+                network = caps is null ? NetworkKind.Unknown
+                    : caps.HasTransport(TransportType.Wifi) ? NetworkKind.WiFi
+                    : caps.HasTransport(TransportType.Cellular) ? NetworkKind.Cellular
+                    : caps.HasTransport(TransportType.Ethernet) ? NetworkKind.Ethernet
+                    : NetworkKind.Other;
+            }
+            else network = NetworkKind.None;
+        }
         bool? charging = null, low = null;
+        int? percent = null;
         using var battery = context.RegisterReceiver(null, new IntentFilter(Intent.ActionBatteryChanged));
         if (battery is not null)
         {
             charging = battery.GetIntExtra(BatteryManager.ExtraPlugged, 0) != 0;
             var level = battery.GetIntExtra(BatteryManager.ExtraLevel, -1);
             var scale = battery.GetIntExtra(BatteryManager.ExtraScale, -1);
-            if (level >= 0 && scale > 0) low = charging == false && level * 100 / scale <= RunConditions.LowBatteryPercent;
+            if (level >= 0 && scale > 0)
+            {
+                percent = level * 100 / scale;
+                low = charging == false && percent <= RunConditions.LowBatteryPercent;
+            }
         }
-        return new DeviceConditions(metered, charging, low);
+        return new DeviceConditions(metered, charging, low) { BatteryPercent = percent, Network = network };
     }
 }
 
@@ -419,12 +437,12 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
 
     private async Task<FolderRunResult> RunAsync(AgentRuntime runtime, int folderId, string reason)
     {
-        var result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(90), _stop.Token);
+        var result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(90), _stop.Token, $"background ({reason})");
         if (result.Unsettled > 0 && !_stop.IsCancellationRequested)
         {
             // Files written moments ago: wait for them to settle and run once more, while the job still holds the network.
             await Task.Delay(AndroidAgent.SettleTime + TimeSpan.FromSeconds(1), _stop.Token);
-            result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(10), _stop.Token);
+            result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(10), _stop.Token, $"background ({reason}), settled");
         }
         Log.Info("ASync", $"Background run of \"{result.Name}\" ({reason}): {result.Message}");
         return result;
