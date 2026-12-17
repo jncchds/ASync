@@ -1,5 +1,13 @@
 # Release notes
 
+## v1.4.0 — 2026-12-17
+
+- **Permissions in the phone apps' Settings:** a new *Permissions* card lists what ASync may ask for, one compact row each with
+  a short line ("Allow this to back up all photos or chosen albums.") and the details behind its ⓘ: photos and videos, contacts
+  and calendars on both phones, and on Android also the location in photos, adding contacts and events back for a restore, and
+  notifications. Allow everything you want on the phone, then set up the folders from the web. Refused once, the button opens
+  the system settings; with partial access (*Select photos*, *Limited Access*) it leads to full access.
+
 ## v1.3.0 — 2026-12-16
 
 - **Network and battery on the Devices page:** each device shows whether it is on Wi-Fi, mobile data or offline, whether it

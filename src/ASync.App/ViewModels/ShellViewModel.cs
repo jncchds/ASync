@@ -42,6 +42,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         Updates = new UpdatesViewModel(this, updates ?? new NoUpdates("This version of ASync does not update itself."));
         Background = platform.Background is { } background ? new BackgroundViewModel(this, background) : null;
         Storage = platform.Storage is { } storage ? new StorageViewModel(this, storage) : null;
+        Permissions = PermissionsViewModel.Create(this);
         Page = new ConnectingViewModel("Looking for the ASync agent…", null);
         TrayToolTip = "ASync";
         platform.ApplyTheme(Settings.Theme);
@@ -59,6 +60,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>Phones: All files access (null on desktops).</summary>
     public StorageViewModel? Storage { get; }
+
+    /// <summary>Phones: photos, contacts, calendars and notifications, to allow in Settings (null on desktops).</summary>
+    public PermissionsViewModel? Permissions { get; }
 
     /// <summary>The agent's service, for the update (stopped before the program is replaced).</summary>
     internal IAgentServiceManager ServiceManager => _service;

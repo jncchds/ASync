@@ -2099,7 +2099,15 @@ Cancel or Back puts back what was ticked, Done keeps it; *Chosen …* in `Select
 **Dashboard:** *Sync all* and *Pause all* are top-bar icons (`ShowsDashboard`); the device card is name, state and account; a
 folder card's path (`Button.plain` around `TextBlock.place`) is one line until tapped (`ShowFullPlace`); the phones' background
 prompt is a slim `Border.notice.info` (title, ⓘ, *Allow*, ✕). *Add folder*'s type cards show only their names, the chosen type's
-blurb once under them (`TypeBlurb`). Icons are one set (Material Design Icons, filled)
+blurb once under them (`TypeBlurb`). **Settings → Permissions** (phones; `PermissionsViewModel`, one per shell, null on desktops)
+lists everything ASync may ask for as compact `PermissionRow`s: title, status pill, ⓘ with the details, a one-line brief ("Allow this
+to back up your contacts.") and one button that asks the system, then (once asked and still refused) opens the system settings,
+and with partial access leads to full access. Rows: photos and videos (`IPhotoAccess`), Android's photo location (shown once photos
+may be read), contacts and calendars (`ICollectionAccess`), adding them back for a restore where that is a permission of its own
+(`ICollectionAccess.AsksWriteSeparately`: Android), and notifications where the app asks for them itself
+(`IPlatformServices.NotificationAccess`: Android's POST_NOTIFICATIONS; iOS asks in the background card). The point: allow
+everything at once on the phone, then set up folders, albums and accounts in the web UI. All files access and the battery keep
+their own cards. Icons are one set (Material Design Icons, filled)
 as `*Glyph` geometries in `Tokens.axaml`, drawn with `PathIcon` at 16 px. Inter from `Avalonia.Fonts.Inter`. Layouts use
 `WrapPanel`s, a `ContainerQuery` (a card's actions go under its title below 560 px) and fit a 360-pixel-wide window
 (tested headless), since the shared views run on phones.

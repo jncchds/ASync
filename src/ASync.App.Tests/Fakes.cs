@@ -276,6 +276,29 @@ internal sealed class FakeCollectionAccess(FolderKind kind) : ICollectionAccess
     }
 
     public void OpenSettings() => Calls.Add("settings");
+
+    public bool AsksWriteSeparately { get; set; } = true;
+
+    /// <summary>The permission changed in the system settings.</summary>
+    public void RaiseChanged() => Changed?.Invoke();
+}
+
+/// <summary>Android 13's notification permission: <see cref="Request"/> grants (or not: <see cref="Grants"/>) and says so.</summary>
+internal sealed class FakeNotificationAccess : INotificationAccess
+{
+    public CallLog<string> Calls { get; } = new();
+    public bool Allowed { get; set; }
+    public bool Grants { get; set; } = true;
+    public event Action? Changed;
+
+    public void Request()
+    {
+        Calls.Add("request");
+        Allowed = Grants;
+        Changed?.Invoke();
+    }
+
+    public void OpenSettings() => Calls.Add("settings");
 }
 
 internal sealed class FakeService : IAgentServiceManager
@@ -365,6 +388,10 @@ internal sealed class FakePlatform : IPlatformServices
     public FakeCollectionAccess? CalendarsAccess { get; set; }
     public ICollectionAccess? Contacts => ContactsAccess;
     public ICollectionAccess? Calendars => CalendarsAccess;
+
+    /// <summary>Set for a phone whose app asks to show notifications (Android 13+).</summary>
+    public FakeNotificationAccess? NotificationPermission { get; set; }
+    public INotificationAccess? NotificationAccess => NotificationPermission;
 }
 
 /// <summary>A phone's shared storage: volumes are directories of a test's temporary directory.</summary>

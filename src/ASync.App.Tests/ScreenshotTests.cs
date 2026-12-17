@@ -31,6 +31,11 @@ public class ScreenshotTests
         var f = new ShellFixture();
         await using var _ = f;
         f.Platform.Phone = true;
+        // Settings' Permissions card: photos for some only, contacts allowed, the rest still to allow.
+        f.Platform.PhotoAccess = new FakePhotos { Access = MediaAccess.Partial };
+        f.Platform.ContactsAccess = new FakeCollectionAccess(FolderKind.Contacts) { Access = MediaAccess.Full, CanWrite = true };
+        f.Platform.CalendarsAccess = new FakeCollectionAccess(FolderKind.Calendars);
+        f.Platform.NotificationPermission = new FakeNotificationAccess();
         f.Agent.Log.Write(LogSeverity.Information, "Docs", "Scanning the local folder…");
         f.Agent.Log.Write(LogSeverity.Information, "Docs", "Listing the storage (3,000 files) took 41 s");
         f.Agent.Log.Write(LogSeverity.Warning, "Photos", "Could not read IMG_1.jpg: permission denied");

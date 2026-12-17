@@ -115,6 +115,8 @@ public sealed class MainActivity : AvaloniaMainActivity
         // And from a contacts or calendar permission changed there.
         AndroidCollectionAccess.Contacts.NotifyChanged();
         AndroidCollectionAccess.Calendars.NotifyChanged();
+        // And from the app's notification settings.
+        AndroidNotificationAccess.Instance.NotifyChanged();
     }
 
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
@@ -123,6 +125,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (requestCode == 2) AndroidStorage.Instance.NotifyChanged(); // the storage permission on Android 8–10
         if (requestCode == AndroidPhotoAccess.RequestCode) AndroidPhotoAccess.Instance.NotifyChanged(); // photos and videos
         AndroidCollectionAccess.OnResult(requestCode); // contacts and calendars
+        if (requestCode == AndroidNotificationAccess.RequestCode) AndroidNotificationAccess.Instance.NotifyChanged(); // notifications
     }
 
     /// <summary>Starts an activity and waits for its result (OK, and its data).</summary>
@@ -155,7 +158,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (!OperatingSystem.IsAndroidVersionAtLeast(33)) return;
         var permission = Manifest.Permission.PostNotifications;
         if (CheckSelfPermission(permission) != Permission.Granted)
-            RunOnUiThread(() => RequestPermissions([permission], 1));
+            RunOnUiThread(() => RequestPermissions([permission], AndroidNotificationAccess.RequestCode));
     }
 }
 

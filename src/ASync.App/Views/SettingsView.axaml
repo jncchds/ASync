@@ -62,6 +62,46 @@
       </StackPanel>
     </Border>
 
+    <!-- Phones: everything ASync may ask for, one compact row each; the details behind the ⓘ. -->
+    <Border Classes="card" Name="PermissionsCard" IsVisible="{Binding HasPermissions}">
+      <StackPanel Spacing="10">
+        <WrapPanel Classes="label-row">
+          <TextBlock Classes="h2" Text="Permissions" VerticalAlignment="Center" />
+          <c:InfoButton Name="PermissionsInfo" Text="{Binding Permissions.Info, FallbackValue=''}" />
+        </WrapPanel>
+        <ItemsControl Name="PermissionRows" ItemsSource="{Binding Permissions.Rows, FallbackValue={x:Null}}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <!-- Hidden rows hide their container, so the panel's spacing closes up. -->
+          <ItemsControl.Styles>
+            <Style Selector="ContentPresenter" x:DataType="vm:PermissionRow">
+              <Setter Property="IsVisible" Value="{Binding IsShown}" />
+            </Style>
+          </ItemsControl.Styles>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:PermissionRow">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                  <WrapPanel ItemSpacing="6" LineSpacing="2">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Border Classes="pill" Classes.success="{Binding IsAllowed}" Classes.accent="{Binding IsPartial}"
+                            Classes.warning="{Binding IsNotAllowed}" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding StatusText}" />
+                    </Border>
+                    <c:InfoButton Text="{Binding Info}" VerticalAlignment="Center" />
+                  </WrapPanel>
+                  <TextBlock Classes="muted small" Text="{Binding Brief}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="small" Content="{Binding ActionText}" Command="{Binding ActCommand}"
+                        IsVisible="{Binding HasAction}" VerticalAlignment="Center" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
     <Border Classes="card" Name="StorageCard" IsVisible="{Binding HasStorage}">
       <StackPanel Spacing="8">
         <TextBlock Classes="h2" Text="Folders on this phone" />

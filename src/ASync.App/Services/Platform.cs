@@ -76,6 +76,10 @@ public interface IPlatformServices
     ICollectionAccess? Contacts => null;
     ICollectionAccess? Calendars => null;
 
+    /// <summary>The permission to show notifications, where the app asks for it itself (Android 13+); null where there is none to ask
+    /// here (desktops; iOS asks in the background card).</summary>
+    INotificationAccess? NotificationAccess => null;
+
     /// <summary>
     /// Why this platform's file manager shows no ASync location, when the build cannot have one (iOS: an unsigned or
     /// re-signed build without the app group: "The Files app location needs a signed build"); null when it has one or the
@@ -84,6 +88,20 @@ public interface IPlatformServices
     string? FilesLocationNote => null;
 
     ICollectionAccess? CollectionAccess(FolderKind kind) => kind == FolderKind.Contacts ? Contacts : kind == FolderKind.Calendars ? Calendars : null;
+}
+
+/// <summary>The phone's permission to show notifications (Android's POST_NOTIFICATIONS). <see cref="Changed"/> may fire on any thread.</summary>
+public interface INotificationAccess
+{
+    bool Allowed { get; }
+
+    /// <summary>The system's question; the answer arrives through <see cref="Changed"/>.</summary>
+    void Request();
+
+    /// <summary>The app's notification settings (once the question can no longer be asked).</summary>
+    void OpenSettings();
+
+    event Action? Changed;
 }
 
 /// <summary>A UnifiedPush distributor installed on the phone (ntfy, say).</summary>

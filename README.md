@@ -835,6 +835,10 @@ no web UI buttons there.
   settings.
 - **In the Files app:** your folders and backups show in Android's Files app and every file picker, fetched when opened:
   see [ASync in the Files app](#async-in-the-files-app).
+- **Permissions in one place:** *Settings → Permissions* lists what ASync may ask for, one short row each: photos and videos,
+  the location in photos, contacts, calendars, adding contacts and events back for a restore, and notifications. Tap *Allow*
+  for what you want backed up (once refused, the button opens Android's settings for the app), then set up the folders,
+  albums and accounts here or in the web UI. The ⓘ of each row says what it is for.
 - **In the background (M4-2):** folders keep syncing and backing up with the app closed, on their interval (Android runs
   background work at most every 15 minutes), only on Wi-Fi or while charging if you say so, and the server can wake the
   phone when another device changed something: see [Background sync on Android](#background-sync-on-android).
@@ -995,6 +999,9 @@ To build it: `dotnet workload install android`, an Android SDK (`ANDROID_HOME`) 
   Live Photos, edits, RAW and iCloud originals.
 - **Contacts and calendars** (*Add folder… → Contacts / Calendars*): see [Backing up contacts and calendars](#backing-up-contacts-and-calendars),
   with what iOS keeps from apps (notes, writing guests).
+- **Permissions in one place:** *Settings → Permissions* lists photos, contacts and calendars, one short row each with an ⓘ;
+  allow what you want backed up there, then set up the folders in the web UI or the app. With *Limited Access* the row offers
+  *Allow full access…* (iOS's Settings for the app).
 - **In the Files app:** your folders and backups as the location **ASync — <your server>**, files fetched when opened (iOS 16
   and later, a signed build): see [ASync in the iOS Files app](#async-in-the-ios-files-app).
 - **Picked folders in iCloud Drive or another app's storage** work also when their files are not downloaded to the iPhone: ASync
