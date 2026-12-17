@@ -70,6 +70,10 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ASync connects to your ASync server, which may be on your local network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_asyncprobe._tcp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

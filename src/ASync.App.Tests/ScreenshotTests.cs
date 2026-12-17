@@ -1,5 +1,6 @@
 using ASync.Agent.Control;
 using ASync.App.Controls;
+using ASync.App.Services;
 using ASync.App.ViewModels;
 using ASync.App.Views;
 using ASync.Contracts;
@@ -31,6 +32,14 @@ public class ScreenshotTests
         var f = new ShellFixture();
         await using var _ = f;
         f.Platform.Phone = true;
+        // Settings' Permissions card: photos for some only, contacts allowed, the rest still to allow.
+        f.Platform.PhotoAccess = new FakePhotos { Access = MediaAccess.Partial };
+        f.Platform.ContactsAccess = new FakeCollectionAccess(FolderKind.Contacts) { Access = MediaAccess.Full, CanWrite = true };
+        f.Platform.CalendarsAccess = new FakeCollectionAccess(FolderKind.Calendars);
+        f.Platform.BackgroundServices = new FakeBackground();
+        f.Platform.StorageAccess = new FakeStorage(new StorageVolumeInfo("Internal storage", "/storage/emulated/0", true, false)) { HasAllFilesAccess = true };
+        f.Platform.Switches.Add(new SystemPermission("NotificationsPermission", "Notifications", "Allow this to hear when a folder fails or has conflicts.", "", new FakeSwitch()));
+        f.Platform.Switches.Add(new SystemPermission("KeepPermissions", "Keep permissions", "Allow this to keep its permissions while you don't open the app.", "", new FakeSwitch()));
         f.Agent.Log.Write(LogSeverity.Information, "Docs", "Scanning the local folder…");
         f.Agent.Log.Write(LogSeverity.Information, "Docs", "Listing the storage (3,000 files) took 41 s");
         f.Agent.Log.Write(LogSeverity.Warning, "Photos", "Could not read IMG_1.jpg: permission denied");

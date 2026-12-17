@@ -97,6 +97,16 @@ public class PushTests
         Assert.False(PushService.WantsChangeWake(folder, member, member.DeviceId)); // never the device that made the change
     }
 
+    [Theory]
+    [InlineData("1.4.0", PushWake.SyncNow)]
+    [InlineData("1.4.0-beta+abc", PushWake.SyncNow)]
+    [InlineData("v2.0", PushWake.SyncNow)]
+    [InlineData("1.3.0", PushWake.Test)] // apps before 1.4 ignore "sync"; a test wake runs every folder there too
+    [InlineData(null, PushWake.Test)]
+    [InlineData("dev", PushWake.Test)]
+    public void Sync_now_wakes_with_a_reason_that_runs_backup_folders_too(string? appVersion, string reason) =>
+        Assert.Equal(reason, PushService.SyncNowReason(appVersion));
+
     [Fact]
     public void A_folder_change_queues_one_wake_per_member_that_wants_it()
     {

@@ -22,7 +22,8 @@ public static class AndroidTexts
             "folder, when it has not synced for too long, or when you browse its folders from the web. Nothing else goes through it: " +
             "the message only says \"wake up\". " +
             "Without one, folders still sync on their schedule.",
-        ReminderNote: "A notification from the phone itself, moved on after every successful run: it needs neither the server nor push.");
+        ReminderNote: "A notification from the phone itself, moved on after every successful run: it needs neither the server nor push.",
+        PermissionBrief: "Allow this to sync on time with the app closed.");
 
     public static readonly PhotoTexts Photos = new(
         Explanation: "To back up your photos and videos ASync needs to read them. It reads each original as it is, never changes or deletes " +

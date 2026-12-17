@@ -178,7 +178,8 @@ public class FoldersController(IFolderRepository folders, FolderService service,
         }
         if (push.CanWake(device))
         {
-            var woken = await push.WakeAsync(deviceId, PushWake.Changed, force: true, HttpContext.RequestAborted);
+            // Not a change wake: that one runs only folders that download, and this folder may be a backup.
+            var woken = await push.WakeAsync(deviceId, Services.Push.PushService.SyncNowReason(device.AppVersion), force: true, HttpContext.RequestAborted);
             if (woken.Sent && woken.Ok) return Ok(new { message = $"{device.Name} was woken up; it syncs its folders in a moment." });
             return Conflict(new { message = $"{device.Name} is offline and could not be woken: {woken.Message}" });
         }

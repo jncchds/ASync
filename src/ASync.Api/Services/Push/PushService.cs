@@ -77,6 +77,21 @@ public class PushService(
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     /// <summary>A member that downloads what others change, and is not paused.</summary>
+    /// <summary>
+    /// The wake for Sync now: <see cref="PushWake.SyncNow"/> for apps that know it, <see cref="PushWake.Test"/> before (it also runs
+    /// every folder there; <see cref="PushWake.Changed"/> would skip Backup and upload-only folders). An unknown version counts as old.
+    /// </summary>
+    public static string SyncNowReason(string? appVersion) =>
+        AppVersion(appVersion) is { } v && v >= PushWake.SyncNowSince ? PushWake.SyncNow : PushWake.Test;
+
+    /// <summary>"1.4.0", "1.4.0-beta+abc", "v1.4" → 1.4.0; null when it is not a version.</summary>
+    public static Version? AppVersion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var core = text.Trim().TrimStart('v', 'V').Split('-', '+', ' ')[0];
+        return Version.TryParse(core.Contains('.') ? core : core + ".0", out var v) ? v : null;
+    }
+
     public static bool WantsChangeWake(Folder folder, FolderDevice m, Guid originDeviceId) =>
         m.DeviceId != originDeviceId && !m.Paused
         && (folder.Mode == SyncMode.TwoWay || (folder.Mode == SyncMode.Mirror && m.Direction == MirrorDirection.Download));

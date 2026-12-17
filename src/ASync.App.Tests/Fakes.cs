@@ -276,6 +276,32 @@ internal sealed class FakeCollectionAccess(FolderKind kind) : ICollectionAccess
     }
 
     public void OpenSettings() => Calls.Add("settings");
+
+    public bool AsksWriteSeparately { get; set; } = true;
+
+    /// <summary>The permission changed in the system settings.</summary>
+    public void RaiseChanged() => Changed?.Invoke();
+}
+
+/// <summary>A permission switch (notifications, the local network…): <see cref="Request"/> grants (or not: <see cref="Grants"/>) and says so.</summary>
+internal sealed class FakeSwitch : IPermissionSwitch
+{
+    public CallLog<string> Calls { get; } = new();
+    public bool Allowed { get; set; }
+    public bool Grants { get; set; } = true;
+    public event Action? Changed;
+
+    public void Request()
+    {
+        Calls.Add("request");
+        Allowed = Grants;
+        Changed?.Invoke();
+    }
+
+    public void OpenSettings() => Calls.Add("settings");
+
+    /// <summary>Changed in the system settings.</summary>
+    public void RaiseChanged() => Changed?.Invoke();
 }
 
 internal sealed class FakeService : IAgentServiceManager
@@ -365,6 +391,10 @@ internal sealed class FakePlatform : IPlatformServices
     public FakeCollectionAccess? CalendarsAccess { get; set; }
     public ICollectionAccess? Contacts => ContactsAccess;
     public ICollectionAccess? Calendars => CalendarsAccess;
+
+    /// <summary>The phone's other permission switches (Android's notifications, iOS's local network…).</summary>
+    public List<SystemPermission> Switches { get; } = [];
+    public IReadOnlyList<SystemPermission> SystemPermissions => Switches;
 }
 
 /// <summary>A phone's shared storage: volumes are directories of a test's temporary directory.</summary>

@@ -159,4 +159,6 @@ public sealed class AndroidPlatform(Func<MainActivity?> activity) : IPlatformSer
 
     public ICollectionAccess? Contacts => AndroidCollectionAccess.Contacts;
     public ICollectionAccess? Calendars => AndroidCollectionAccess.Calendars;
+
+    public IReadOnlyList<SystemPermission> SystemPermissions => AndroidPermissionSwitch.All;
 }

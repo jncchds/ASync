@@ -193,8 +193,12 @@ public class BackgroundTests
 
         f.Shell.OpenSettingsCommand.Execute(null);
         await Pump(() => Shows(window, "BackgroundCard"));
-        Assert.Contains("Battery optimisation is on", Named<TextBlock>(window, "BatteryText").Text);
-        Assert.Equal("Xiaomi: also allow Autostart.", Named<TextBlock>(window, "VendorHint").Text);
+        // The battery is a row of the Permissions card now, the maker's extra step as visible text under it.
+        var battery = PermissionsTests.RowView(window, "Battery");
+        Assert.Contains("Battery", PermissionsTests.Texts(battery));
+        Assert.Contains("Not allowed", PermissionsTests.Texts(battery));
+        Assert.Contains("Xiaomi: also allow Autostart.", PermissionsTests.Texts(battery));
+        Assert.False(Shows(window, "BatteryText"));
         Named<Button>(window, "RegisterPush").Command!.Execute(null);
         Assert.Equal("register io.heckel.ntfy", services.Calls[^1]);
         // The card fits a phone: nothing wider than the window.
@@ -291,13 +295,14 @@ public class BackgroundTests
 
         f.Shell.OpenSettingsCommand.Execute(null);
         await Pump(() => Shows(window, "BackgroundCard"));
-        Assert.StartsWith("Notifications are not allowed yet", Named<TextBlock>(window, "BatteryText").Text);
-        Assert.Equal("iOS Settings", Named<Button>(window, "BatterySettings").Content);
+        var battery = PermissionsTests.RowView(window, "Battery");
+        Assert.Contains("Background App Refresh", PermissionsTests.Texts(battery));
+        Assert.Contains(PermissionsTests.Texts(battery), t => t?.StartsWith("Notifications are not allowed yet", StringComparison.Ordinal) == true);
+        Assert.Equal("Allow this to sync in the background and to remind you.", f.Shell.Permissions!.Rows.Single(r => r.Id == "Battery").Brief);
         Assert.Contains("Push__Mode=Direct", Named<ASync.App.Controls.InfoButton>(window, "PushExplanation").Text);
         Assert.Contains("not signed for push", Named<TextBlock>(window, "PushText").Text);
         Assert.False(Shows(window, "Distributor"));
         Assert.False(Shows(window, "RegisterPush"));
-        Assert.False(Shows(window, "VendorHint"));
         Assert.True(Named<Border>(window, "BackgroundCard").Bounds.Width <= 360);
     }
     // ── iOS: the Files app location ─────────────────────────────────

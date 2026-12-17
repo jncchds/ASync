@@ -362,6 +362,9 @@ public sealed class IosCollectionAccess(FolderKind kind, Func<MediaAccess> acces
 
     public string? PartialText => kind == FolderKind.Contacts ? IosCollectionTexts.ContactsPartial : null;
 
+    /// <summary>iOS's one answer covers reading and adding.</summary>
+    public bool AsksWriteSeparately => false;
+
     public event Action? Changed;
 
     public void NotifyChanged()

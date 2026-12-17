@@ -47,6 +47,14 @@ public static class PushWake
     public const string Test = "test";
     /// <summary>Someone is browsing the device's folders in the web UI: connect to the hub now and stay a few minutes.</summary>
     public const string Browse = "browse";
+    /// <summary>
+    /// Sync now from the web UI for a device that is offline: run every folder (Backup and upload-only ones too, which a change
+    /// wake skips). Apps before 1.4 do not know it; the server sends them <see cref="Test"/> instead, which runs every folder there.
+    /// </summary>
+    public const string SyncNow = "sync";
+
+    /// <summary>The first app version that understands <see cref="SyncNow"/>.</summary>
+    public static readonly Version SyncNowSince = new(1, 4);
 }
 
 /// <summary>

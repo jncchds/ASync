@@ -59,6 +59,7 @@ public static class IosAgent
         AppOpened();
         IosPhotos.Access.NotifyChanged(); // the permission may have changed in Settings
         IosCollections.AppActive();
+        IosLocalNetwork.Instance.AppActive(); // the local network permission, once it was asked
         _foreground ??= new Timer(_ =>
         {
             if (_agent?.Runtime is not { FoldersLoaded: true } runtime) return;

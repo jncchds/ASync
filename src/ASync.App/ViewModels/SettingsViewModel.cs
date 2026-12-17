@@ -56,6 +56,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
     public StorageViewModel? Storage => _shell.Storage;
     public bool HasStorage => Storage is not null;
 
+    /// <summary>Phones: what the person may allow ASync to read (photos, contacts, calendars, notifications).</summary>
+    public PermissionsViewModel? Permissions => _shell.Permissions;
+    public bool HasPermissions => Permissions is not null;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSignOut))]
     public partial string? DeviceText { get; private set; }

@@ -2099,7 +2099,22 @@ Cancel or Back puts back what was ticked, Done keeps it; *Chosen …* in `Select
 **Dashboard:** *Sync all* and *Pause all* are top-bar icons (`ShowsDashboard`); the device card is name, state and account; a
 folder card's path (`Button.plain` around `TextBlock.place`) is one line until tapped (`ShowFullPlace`); the phones' background
 prompt is a slim `Border.notice.info` (title, ⓘ, *Allow*, ✕). *Add folder*'s type cards show only their names, the chosen type's
-blurb once under them (`TypeBlurb`). Icons are one set (Material Design Icons, filled)
+blurb once under them (`TypeBlurb`). **Settings → Permissions** (phones; `PermissionsViewModel`, one per shell, null on desktops)
+lists everything ASync may ask for as compact `PermissionRow`s: title, status pill, ⓘ with the details, a one-line brief ("Allow this
+to back up your contacts.") and one button that asks the system, then (once asked and still refused) opens the system settings,
+and with partial access leads to full access; a note under the brief says what needs doing (a maker's extra step, Low Power Mode).
+Rows: background work (`BackgroundViewModel`: Android's battery optimisation, iOS's Background App Refresh with notifications; a
+secondary *Battery settings* / *iOS Settings* button stays once allowed), All files access (`StorageViewModel`, Android), photos and
+videos (`IPhotoAccess`), Android's photo location (shown once photos may be read), contacts and calendars (`ICollectionAccess`),
+adding them back for a restore where that is a permission of its own (`ICollectionAccess.AsksWriteSeparately`: Android), and the
+platform's on/off switches, `IPlatformServices.SystemPermissions` (`SystemPermission` = id, title, brief, info and an
+`IPermissionSwitch`): on Android notifications (POST_NOTIFICATIONS), background data with Data Saver on
+(`RestrictBackgroundStatus`; the "Unrestricted data" page) and keeping permissions while unused (Android 11+,
+`IsAutoRevokeWhitelisted`; the app's page) in `AndroidPermissions.cs`; on iOS the local network (`IosLocalNetwork`: iOS has no
+call that reads it, so a probe advertises and browses the Bonjour service `_asyncprobe._tcp`, listed in NSBonjourServices: found =
+allowed, DNS error -65570 = refused; the first probe asks, so it runs only from *Allow*, later ones quietly on each return to the
+app). The point: allow everything at once on the phone, then set up folders, albums and accounts in the web UI. *Background sync*
+below keeps only wake-ups and the reminder. Icons are one set (Material Design Icons, filled)
 as `*Glyph` geometries in `Tokens.axaml`, drawn with `PathIcon` at 16 px. Inter from `Avalonia.Fonts.Inter`. Layouts use
 `WrapPanel`s, a `ContainerQuery` (a card's actions go under its title below 560 px) and fit a 360-pixel-wide window
 (tested headless), since the shared views run on phones.
@@ -2541,8 +2556,8 @@ The dashboard shows a card once (until *Allow* or *Not now*) explaining why; *Al
 restricted by Google Play's policy, which we do not use), *Battery settings* opens `ACTION_IGNORE_BATTERY_OPTIMIZATION_
 SETTINGS`. `AndroidBackgroundServices.Hint` adds text for makers known to stop background work beyond Android's rules
 (Xiaomi, Huawei/Honor, Samsung, OnePlus/OPPO/realme, vivo, ASUS, Meizu, Nokia, Sony, Motorola/Lenovo; dontkillmyapp.com):
-text only, no vendor intents (they change between versions). The shared UI is `BackgroundViewModel` (Settings →
-*Background sync*: battery, wake-ups, reminder; the dashboard prompt) over `IPlatformServices.Background`, null on
+text only, no vendor intents (they change between versions). The shared UI is `BackgroundViewModel` (the *Battery*
+row of Settings → *Permissions*; Settings → *Background sync*: wake-ups, reminder; the dashboard prompt) over `IPlatformServices.Background`, null on
 desktops.
 
 **Automation for the smoke test** (no UI needed, so they work in a process WorkManager started): `bg` (works with their
@@ -3362,11 +3377,15 @@ device's distributor endpoint (for example ntfy). Implemented in `ASync.Api/Serv
   changes (TwoWay, Mirror Download), is not paused and is not the origin (`PushQueue.FolderChanged`); it is sent only if
   that device has **no live hub connection** (`DeviceConnections.IsConnected`: connected devices get the event). The
   alert scan queues a wake for every device with an open **Overdue** incident. Browsing an asleep device's folders sends a
-  `browse` wake directly, not queued (see "Web UI: browsing a device's folders"). `PushThrottle`: at most one change wake per
+  `browse` wake directly, not queued (see "Web UI: browsing a device's folders"). *Sync now* in the web UI for an offline device
+  sends a `sync` wake directly (forced), which runs **every** folder of the device: a `changed` wake runs only folders that
+  download (`BackgroundPlanner.FoldersToWake`), so a Backup folder's Sync now did nothing before 1.4. Apps before 1.4 do not know
+  `sync` (iOS took it for `changed`), so `PushService.SyncNowReason` sends them `test` instead, by the device's `AppVersion`.
+  `PushThrottle`: at most one change wake per
   device per `Push__ChangedSeconds` (60), one overdue wake per `Push__OverdueHours` (6), one browse wake per 20 seconds,
   the test always.
 - **How:** requests only queue (`PushQueue`, bounded, drops the oldest); `PushDispatcher` (hosted) sends one at a time
-  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse"}` (no user data; `TTL` and
+  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse|sync"}` (no user data; `TTL` and
   `Urgency: high` headers that Web Push servers understand), Content-Length, through the `push` HTTP client: no
   redirects, `Push__TimeoutSeconds` (10). The outcome is stored on the device; 404/410 (the distributor dropped the
   registration) removes the target. **SSRF:** the same stance as alert webhooks: the address comes from the person's own

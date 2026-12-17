@@ -132,13 +132,7 @@ public sealed partial class SelectionViewModel : ObservableObject, IOverlay
 
     private PhotoTexts? PhotoTexts => IsPhotos ? _photos?.Texts : null;
 
-    public string Explanation => IsPhotos ? PhotoTexts?.Explanation ?? "" : (IsCalendars
-        ? "To back up your calendars ASync needs to read them: every event with its repetitions, changes, reminders and guests. It never " +
-          "changes or deletes anything, and sends them only to your own server's storage (encrypted there if the folder is end-to-end). " +
-          "ASync asks to add events only when you restore a backup."
-        : "To back up your contacts ASync needs to read them: names, numbers, addresses, photos and the rest, of the accounts you choose. " +
-          "It never changes or deletes anything, and sends them only to your own server's storage (encrypted there if the folder is " +
-          "end-to-end). ASync asks to add contacts only when you restore a backup.");
+    public string Explanation => IsPhotos ? PhotoTexts?.Explanation ?? "" : CollectionTexts.Explanation(Kind);
 
     /// <summary>Photos: what partial access means, where the platform has it ("" otherwise).</summary>
     public string PartialText => _photos?.OffersPartial == true ? PhotoTexts!.PartialText : "";
