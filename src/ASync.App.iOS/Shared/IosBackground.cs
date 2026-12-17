@@ -151,7 +151,7 @@ public static class IosWake
     public static string? Reason(IReadOnlyDictionary<string, string?> userInfo)
     {
         if (!userInfo.TryGetValue("async", out var tag) || tag != "wake") return null;
-        return userInfo.TryGetValue("reason", out var reason) && reason is PushWake.Changed or PushWake.Overdue or PushWake.Test or PushWake.Browse
+        return userInfo.TryGetValue("reason", out var reason) && reason is PushWake.Changed or PushWake.Overdue or PushWake.Test or PushWake.Browse or PushWake.SyncNow
             ? reason : PushWake.Changed;
     }
 

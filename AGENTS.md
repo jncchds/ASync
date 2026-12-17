@@ -3377,11 +3377,15 @@ device's distributor endpoint (for example ntfy). Implemented in `ASync.Api/Serv
   changes (TwoWay, Mirror Download), is not paused and is not the origin (`PushQueue.FolderChanged`); it is sent only if
   that device has **no live hub connection** (`DeviceConnections.IsConnected`: connected devices get the event). The
   alert scan queues a wake for every device with an open **Overdue** incident. Browsing an asleep device's folders sends a
-  `browse` wake directly, not queued (see "Web UI: browsing a device's folders"). `PushThrottle`: at most one change wake per
+  `browse` wake directly, not queued (see "Web UI: browsing a device's folders"). *Sync now* in the web UI for an offline device
+  sends a `sync` wake directly (forced), which runs **every** folder of the device: a `changed` wake runs only folders that
+  download (`BackgroundPlanner.FoldersToWake`), so a Backup folder's Sync now did nothing before 1.4. Apps before 1.4 do not know
+  `sync` (iOS took it for `changed`), so `PushService.SyncNowReason` sends them `test` instead, by the device's `AppVersion`.
+  `PushThrottle`: at most one change wake per
   device per `Push__ChangedSeconds` (60), one overdue wake per `Push__OverdueHours` (6), one browse wake per 20 seconds,
   the test always.
 - **How:** requests only queue (`PushQueue`, bounded, drops the oldest); `PushDispatcher` (hosted) sends one at a time
-  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse"}` (no user data; `TTL` and
+  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse|sync"}` (no user data; `TTL` and
   `Urgency: high` headers that Web Push servers understand), Content-Length, through the `push` HTTP client: no
   redirects, `Push__TimeoutSeconds` (10). The outcome is stored on the device; 404/410 (the distributor dropped the
   registration) removes the target. **SSRF:** the same stance as alert webhooks: the address comes from the person's own

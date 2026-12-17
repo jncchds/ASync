@@ -302,6 +302,7 @@ public sealed class IosBackgroundTests : IDisposable
     {
         Assert.Equal(PushWake.Changed, IosWake.Reason(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "changed" }));
         Assert.Equal(PushWake.Overdue, IosWake.Reason(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "overdue" }));
+        Assert.Equal(PushWake.SyncNow, IosWake.Reason(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "sync" }));
         Assert.Equal(PushWake.Changed, IosWake.Reason(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "something new" }));
         Assert.Null(IosWake.Reason(new Dictionary<string, string?> { ["aps"] = "{}" }));
         Assert.Equal(IosWake.FetchResult.NoData, IosWake.Result([]));

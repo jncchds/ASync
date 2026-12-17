@@ -10,6 +10,10 @@
   server on your home network needs. Allow everything you want on the phone, then set up the folders from the web. Refused
   once, the button opens the system settings; with partial access (*Select photos*, *Limited Access*) it leads to full access.
   The battery and All files access moved here from their own cards; *Background sync* keeps wake-ups and the reminder.
+- **Fixed: *Sync now* on a backup folder of an offline phone did nothing.** The web UI woke the phone, but with the wake-up for
+  "another device changed something", which skips backups (Photos, Contacts, Calendars, Backup folders): the log said "no folder
+  to run". It now sends its own wake-up that runs every folder; phones still on 1.3 get one that does the same there.
+- **Fixed: the Devices page showed "Charging, %"** without the battery level.
 
 ## v1.3.0 — 2026-12-16
 

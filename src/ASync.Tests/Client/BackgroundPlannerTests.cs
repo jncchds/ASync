@@ -50,6 +50,8 @@ public class BackgroundPlannerTests
         Assert.Equal([1, 3], BackgroundPlanner.FoldersToWake(folders, PushWake.Changed));
         Assert.Equal([1, 2, 3, 4], BackgroundPlanner.FoldersToWake(folders, PushWake.Overdue));
         Assert.Equal([1, 2, 3, 4], BackgroundPlanner.FoldersToWake(folders, PushWake.Test));
+        // Sync now from the web UI: every folder, backups included (a change wake skipped them, so nothing ran).
+        Assert.Equal([1, 2, 3, 4], BackgroundPlanner.FoldersToWake(folders, PushWake.SyncNow));
     }
 
     [Fact]

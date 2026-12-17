@@ -33,7 +33,7 @@ export function powerText(s: DeviceStatus): string | null {
   const parts: string[] = []
   if (s.charging === true) parts.push(s.batteryPercent == null ? 'On power' : 'Charging')
   else if (s.charging === false) parts.push('On battery')
-  if (s.batteryPercent != null) parts.push(` %${s.batteryLow ? ' (low)' : ''}`)
+  if (s.batteryPercent != null) parts.push(`${s.batteryPercent} %${s.batteryLow ? ' (low)' : ''}`)
   else if (s.batteryLow) parts.push('battery low')
   if (s.lowPowerMode) parts.push('Low Power Mode')
   return parts.length ? parts.join(', ') : null
