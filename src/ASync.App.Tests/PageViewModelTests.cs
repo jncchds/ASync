@@ -217,6 +217,75 @@ public class PageViewModelTests
     }
 
     [Fact]
+    public async Task AFolder_SyncNow_WithoutConditions_RunsAtOnce_WithThemAsksWhichToIgnore()
+    {
+        await using var f = await StartAsync(Statuses.Connected(Statuses.Folder()));
+        var folder = f.Shell.Dashboard.Folders.Single();
+        await folder.AskSyncNowCommand.ExecuteAsync(null);
+        Assert.Equal(["sync 1"], f.Agent.Calls);
+        Assert.Null(f.Agent.LastIgnore);
+        Assert.Null(f.Shell.CurrentDialog);
+
+        // With conditions: a dialog with each one's state now (from the agent's status), all ticked.
+        f.Agent.Status = f.Agent.Status with { Conditions = new DeviceStatusDto(NetworkKind.Cellular, Metered: true, Charging: true, BatteryPercent: 80, BatteryLow: false) };
+        f.Agent.PushFolder(Statuses.Folder() with { Conditions = new RunConditionsDto(UnmeteredOnly: true, ChargingOnly: true) });
+        await ShellFixture.Until(() => folder.ConditionsText is not null);
+        await folder.AskSyncNowCommand.ExecuteAsync(null);
+        var choice = Assert.IsType<SyncChoiceViewModel>(f.Shell.CurrentDialog);
+        Assert.Equal(2, choice.Choices.Count);
+        Assert.All(choice.Choices, c => Assert.True(c.Ignore));
+        Assert.Equal("Not now: on mobile data (metered)", choice.Choices[0].StateText);
+        Assert.True(choice.Choices[0].IsUnmet);
+        Assert.Equal("Holds now: charging", choice.Choices[1].StateText);
+        Assert.False(choice.WillWait);
+
+        // Keeping Wi-Fi, which does not hold: it says the run will wait, and the run keeps it.
+        choice.Choices[0].Ignore = false;
+        Assert.True(choice.WillWait);
+        Assert.Equal("Sync when they hold", choice.ConfirmText);
+        f.Agent.SyncResult = id => [new FolderRunDto(1, "Docs", true, "Waiting for Wi-Fi (this folder syncs only on unmetered networks)", true,
+            DateTimeOffset.UtcNow, Deferred: true)];
+        await choice.ConfirmCommand.ExecuteAsync(null);
+        Assert.Null(f.Shell.CurrentDialog);
+        Assert.Equal(new RunConditionsDto(false, true, false), f.Agent.LastIgnore);
+        Assert.StartsWith("Docs did not sync: Waiting for Wi-Fi", f.Shell.Message);
+        Assert.Equal("Docs did not sync", f.Platform.Notifications[^1].Title);
+    }
+
+    [Fact]
+    public async Task AFolder_Stop_ReplacesSyncNowWhileItRuns_AndStopsTheRun()
+    {
+        await using var f = await StartAsync(Statuses.Connected(Statuses.Folder()));
+        var folder = f.Shell.Dashboard.Folders.Single();
+        Assert.False(folder.StopCommand.CanExecute(null));
+        Assert.True(folder.ShowRunNow);
+
+        f.Agent.PushFolder(Statuses.Folder() with { Activity = FolderActivity.Syncing });
+        await ShellFixture.Until(() => folder.IsRunning);
+        Assert.False(folder.ShowRunNow);
+        Assert.True(folder.StopCommand.CanExecute(null));
+        await folder.StopCommand.ExecuteAsync(null);
+        Assert.Equal("cancel 1", f.Agent.Calls[^1]);
+        Assert.Equal("stopped", f.Shell.Message);
+    }
+
+    [Fact]
+    public async Task SyncAll_WithConditions_AsksWhichToIgnore_AndTellsWhichFoldersWait()
+    {
+        await using var f = await StartAsync(Statuses.Connected(Statuses.Folder() with { Conditions = new RunConditionsDto(BatteryNotLow: true) }));
+        await ShellFixture.Until(() => f.Shell.AllConditions is not null);
+        await f.Shell.AskSyncAllCommand.ExecuteAsync(null);
+        var choice = Assert.IsType<SyncChoiceViewModel>(f.Shell.CurrentDialog);
+        Assert.Single(choice.Choices);
+        choice.Choices[0].Ignore = false;
+        f.Agent.SyncResult = id => [new FolderRunDto(1, "Docs", true, "Waiting: the battery is low", true, DateTimeOffset.UtcNow, Deferred: true)];
+        await choice.ConfirmCommand.ExecuteAsync(null);
+        Assert.Equal(RunConditionsDto.None, f.Agent.LastIgnore);
+        Assert.Contains("Docs: Waiting: the battery is low", f.Shell.Message);
+        Assert.Equal("Docs did not sync", f.Platform.Notifications[^1].Title);
+    }
+
+    [Fact]
     public async Task AFolder_ASyncThatFails_IsShownAsAnError()
     {
         await using var f = await StartAsync(Statuses.Connected(Statuses.Folder()));

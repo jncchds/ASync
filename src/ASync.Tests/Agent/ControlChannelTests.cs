@@ -30,7 +30,7 @@ internal sealed class FakeControlHandler : IControlHandler
 
     public Task<AgentStatusDto> StatusAsync(CancellationToken ct) => Task.FromResult(Status);
 
-    public async Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete, CancellationToken ct)
+    public async Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete, CancellationToken ct, RunConditionsDto? ignore = null)
     {
         Calls.Add($"sync {folderId?.ToString() ?? "all"} {allowMassDelete}");
         if (HoldSync is { } hold) await hold.Task.WaitAsync(ct);

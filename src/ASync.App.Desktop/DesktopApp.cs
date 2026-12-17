@@ -119,7 +119,12 @@ internal sealed class DesktopApp : App
         var menu = new NativeMenu
         {
             _updateItem,
-            Item("Sync now", () => shell.SyncAllCommand.Execute(null)),
+            // With run conditions set, Sync now asks which to ignore: in the window.
+            Item("Sync now", () =>
+            {
+                if (shell.AllConditions is not null) ShowWindow(window);
+                shell.AskSyncAllCommand.Execute(null);
+            }),
             _pauseItem,
             new NativeMenuItemSeparator(),
             Item("Open ASync", () => ShowWindow(window)),

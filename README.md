@@ -96,8 +96,14 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     until then their runs look only at what changed.
   - **Browse…** next to the local folder picks it on the device itself instead of typing the path: see
     [Choosing a device's folder from the web](#choosing-a-devices-folder-from-the-web).
-  - **Sync now** next to a device in a folder asks that device to sync the folder at once (its *Run by itself only*
-    conditions do not apply). An offline phone with wake-ups is woken; otherwise it syncs when it next connects.
+  - **Sync now** next to a device in a folder asks that device to sync the folder at once. If the device has *Run by
+    itself only* conditions for it, *Sync now…* first asks which of them to ignore this time, each with whether it held
+    when the device last reported its network and battery; all are ignored unless you untick them. One you keep that does
+    not hold makes the device wait, and the row says so ("Did not start: Waiting for Wi-Fi…"); it syncs by itself once it
+    holds. An offline phone with wake-ups is woken; otherwise it syncs when it next connects.
+  - **Syncing / Backing up** shows next to a device while it runs the folder, with **Stop** in place of *Sync now*: what
+    was transferred stays, and the folder continues when it is next due. *Waiting* says the device's conditions hold its
+    runs back (hover for why).
   - **A removed device** stays in its folders, marked *Removed device*, and no longer syncs. If the app was reinstalled
     on it, [Reclaim…](#reinstalling-reclaiming-a-device) on the Devices page brings it back whole. **Move to…** gives one
     folder's path, ignore list and settings to another device (the same name is chosen first) and takes the removed one
@@ -721,6 +727,12 @@ same one as `async-cli service install`), so it carries on with the window close
   buttons (*Sync now* or *Back up now*, *Open folder*, or what it needs first: *Unlock…*, *Choose folder…*); the rest is
   in its **⋯** menu: *Pause*/*Resume*, *Change folder…*, *Ignored here…*, *Restore…*, *Conditions…* and *Stop syncing
   here…*. A long path shows on one line: tap it to see it whole. *Sync all* and *Pause all* (in the top bar) for everything.
+- **Sync now with conditions:** when a folder has conditions on this device (*Conditions…*), *Sync now* (and *Sync all*, and
+  the tray's *Sync now*) asks which to ignore this time, each with whether it holds right now ("Not now: on mobile data").
+  All are ignored unless you untick them. If a condition you kept does not hold, the folder does not start: the app says why
+  at the top and in a notification, and it syncs by itself once the condition holds.
+- **Stop:** while a folder syncs or backs up, its card shows *Stop* instead of *Sync now*. What was transferred stays; the
+  rest follows on its next run. `async-cli stop [--folder N]` does the same from a terminal.
 - **End-to-end folders** set up on another device show *Unlock…*: enter the passphrase or the recovery key. It goes to
   the agent only, which keeps the unlocked key so backups run unattended; it is never shown or logged.
 - **Tray:** the icon shows up to date, syncing or a problem (the tooltip says which); its menu has *Sync now*, *Pause
@@ -892,7 +904,7 @@ would not allow it):
 
 - **On a schedule:** each folder runs at its interval (at least every 15 minutes, Android's shortest), also after a
   restart of the phone and with the app swiped away. Opening the app runs every folder at once; *Sync now* runs one at
-  once whatever its conditions.
+  once, ignoring the conditions you leave ticked (all, unless you untick some).
 - **Conditions:** *Conditions…* on a folder (or the folder's device form in the web UI) chooses *On Wi-Fi* (not on
   mobile data or a metered hotspot), *While charging* and *When the battery is not low*. Scheduled runs and wake-ups wait
   for them; the folder shows why it waits ("Waiting for Wi-Fi"). Computers honour the charging and battery rules, and the
@@ -1220,7 +1232,8 @@ Identities made by earlier versions keep working and are moved to the new form t
 |---|---|
 | `enroll` | Adds this machine to your account: with `--code`, with the web UI's [link](#links-that-add-a-device), or by showing a link and code to approve in the web UI. |
 | `status`, `folders` | This device, and the folders assigned to it. With a running agent, `status` also shows what each folder is doing. |
-| `sync [--folder N] [--progress]` | Syncs (or backs up) every folder, or one, once. `--progress` prints a line for every part of a large upload the server has stored. An interrupted upload or download continues on the next sync. |
+| `sync [--folder N] [--progress] [--keep-conditions wifi,charging,battery\|all]` | Syncs (or backs up) every folder, or one, once. `--progress` prints a line for every part of a large upload the server has stored. An interrupted upload or download continues on the next sync. The folders' run conditions are ignored, except those named in `--keep-conditions`: a folder whose kept condition does not hold is not synced ("Not synced: Waiting for Wi-Fi …"). |
+| `stop [--folder N]` | Stops the runs the agent has going (all, or one folder's). What was transferred stays; they continue when next due. |
 | `run` | Keeps syncing: on schedule, when files change, and as soon as another device changes a folder. The default in Docker. Refused while another agent (the service) runs for the same config directory. |
 | `service install\|uninstall\|status [--system]` | Runs the agent in the background as a service of this OS (see above). |
 | `set-path`, `pause`, `resume` | Changes this device's settings for a folder. |

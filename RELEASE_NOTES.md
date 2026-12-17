@@ -1,5 +1,23 @@
 # Release notes
 
+## v1.5.0 — 2026-12-17
+
+- **Sync now asks which conditions to ignore:** when a folder has *Run by itself only* conditions on a device (Wi-Fi,
+  charging, battery not low), *Sync now* first asks which of them to ignore this time, each with whether it holds now
+  ("Not now: on mobile data", "Holds now: charging"). It does so in the apps (the folder's *Sync now*, *Sync all* and the
+  tray's *Sync now*) and in the web UI, where the state comes from the device's last report. All are ignored unless you
+  untick some, so one click and *Sync now* run as before. If a condition you kept does not hold, the folder does not start
+  and you are told why: at the top of the app and in a notification, or in the device's row in the web UI ("Did not start:
+  Waiting for Wi-Fi…"). It then syncs by itself once the condition holds. `async-cli sync --keep-conditions
+  wifi,charging,battery` does the same from a terminal.
+- **See and stop running syncs:** the web UI's Folders page shows *Syncing* (or *Backing up*) next to a device while it runs
+  the folder, with a *Stop* button in place of *Sync now*, and *Waiting* when the device's conditions hold its runs back.
+  In the apps a running folder's card shows *Stop* in place of *Sync now*; `async-cli stop [--folder N]` stops runs from a
+  terminal. A stopped run keeps what it transferred, and the folder continues when it is next due.
+- **TestFlight:** adding an uploaded build to the public tester group now retries when App Store Connect answers 404 for a
+  build it has just listed as processed, which kept v1.4.0 from the public testers. It retries for up to 15 minutes, also
+  through Apple's other endpoint for the same link.
+
 ## v1.4.0 — 2026-12-17
 
 - **Permissions in the phone apps' Settings:** one *Permissions* card lists everything ASync may ask for, one compact row each

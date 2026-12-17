@@ -90,6 +90,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
 label { display: block; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem; min-width: 0; }
 label.checkbox { display: flex; gap: 0.5rem; align-items: center; color: var(--text); }
 label.checkbox input { width: auto; margin: 0; flex-shrink: 0; }
+label.checkbox.two-line { align-items: flex-start; margin-bottom: 0.6rem; }
+label.checkbox.two-line input { margin-top: 0.2rem; }
+label.checkbox.two-line > span { display: flex; flex-direction: column; gap: 0.1rem; }
 .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 0 1rem; }
 .form-row.compact { grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); }
 .form-row .full { grid-column: 1 / -1; }

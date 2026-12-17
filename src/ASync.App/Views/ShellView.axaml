@@ -28,7 +28,7 @@
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
           <!-- Every folder at once: only with the folders on screen. -->
-          <Button Classes="icon" Name="SyncAll" Command="{Binding SyncAllCommand}" ToolTip.Tip="Sync every folder now"
+          <Button Classes="icon" Name="SyncAll" Command="{Binding AskSyncAllCommand}" ToolTip.Tip="Sync every folder now"
                   IsVisible="{Binding ShowsDashboard}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <PathIcon Data="{StaticResource SyncGlyph}" VerticalAlignment="Center" />

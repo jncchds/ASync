@@ -427,6 +427,10 @@ export interface FolderDevice {
   changesWaitingUntil: string | null
   /** What this device ignores besides the folder's excludes. */
   excludes: string[]
+  /** A sync or backup of the folder runs on the device now, since then (live, while the device is online). */
+  runningSince?: string | null
+  /** Why the device's runs of the folder wait for its run conditions ("Waiting for Wi-Fi…"; live, while it is online). */
+  waiting?: string | null
 }
 
 // ── Photos and videos ────────────────────────────────────────────────────────
@@ -490,8 +494,8 @@ interface DeviceCollections {
 export const getDeviceCollections = (id: string, kind: 'Contacts' | 'Calendars') =>
   api.get<DeviceCollections>(`/devices/${id}/collections`, { params: { kind } }).then(r => r.data)
 
-/** Automatic runs wait for these; "Sync now" on the device ignores them. */
-interface RunConditions {
+/** Automatic runs wait for these; "Sync now" ignores those the person chooses (all by default). */
+export interface RunConditions {
   unmeteredOnly: boolean
   chargingOnly: boolean
   batteryNotLow: boolean
@@ -679,9 +683,15 @@ export const deleteFolder = (id: number, purge = false, confirm?: string) =>
 export const issueRecoveryKey = (id: number, req: { password?: string; confirm?: boolean }) =>
   api.post<RecoveryKey>(`/folders/${id}/recovery-key`, req).then(r => r.data)
 export const attachFolderDevice = (id: number, req: AttachDevice) => api.put<Folder>(`/folders/${id}/devices`, req).then(r => r.data)
-/** Sync now for one device of a folder: the server tells it (or wakes it); resolves with what happened, for people. */
-export const syncFolderDeviceNow = (id: number, deviceId: string) =>
-  api.post<{ message: string }>(`/folders/${id}/devices/${deviceId}/sync`).then(r => r.data.message)
+/**
+ * Sync now for one device of a folder: the server tells it (or wakes it); resolves with what happened, for people. `ignore`: the
+ * run conditions this run ignores (omitted: all); one it keeps that does not hold makes the device wait and say why.
+ */
+export const syncFolderDeviceNow = (id: number, deviceId: string, ignore?: RunConditions) =>
+  api.post<{ message: string }>(`/folders/${id}/devices/${deviceId}/sync`, ignore ? { ignore } : {}).then(r => r.data.message)
+/** Stops the folder's run on the device (what was transferred stays; it continues when next due). */
+export const cancelFolderDeviceRun = (id: number, deviceId: string) =>
+  api.post<{ message: string }>(`/folders/${id}/devices/${deviceId}/cancel`).then(r => r.data.message)
 export const detachFolderDevice = (id: number, deviceId: string) => api.delete<Folder>(`/folders/${id}/devices/${deviceId}`).then(r => r.data)
 
 /** True for a 409: someone changed the folder since it was loaded. */

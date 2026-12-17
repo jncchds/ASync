@@ -24,7 +24,8 @@ public interface IAgentSession : IAsyncDisposable
     /// <summary>A full status first, then every change, until the agent stops (the enumeration ends) or <paramref name="ct"/> is cancelled.</summary>
     IAsyncEnumerable<ControlEvent> SubscribeAsync(CancellationToken ct);
 
-    Task<List<FolderRunDto>> SyncAsync(int? folderId, CancellationToken ct);
+    /// <summary>Runs a folder (or all) now; <paramref name="ignore"/>: the run conditions the run ignores (null: all).</summary>
+    Task<List<FolderRunDto>> SyncAsync(int? folderId, CancellationToken ct, RunConditionsDto? ignore = null);
     Task<string> SetPausedAsync(int folderId, bool paused, CancellationToken ct);
     Task<string> SetPathAsync(int folderId, string path, CancellationToken ct);
 
@@ -104,7 +105,7 @@ public sealed class ControlAgentConnector(string configDirectory) : IAgentConnec
         public HelloDto Hello => client.Hello;
         public Task<AgentStatusDto> StatusAsync(CancellationToken ct) => client.StatusAsync(ct);
         public IAsyncEnumerable<ControlEvent> SubscribeAsync(CancellationToken ct) => client.SubscribeAsync(ct);
-        public Task<List<FolderRunDto>> SyncAsync(int? folderId, CancellationToken ct) => client.SyncAsync(folderId, ct: ct);
+        public Task<List<FolderRunDto>> SyncAsync(int? folderId, CancellationToken ct, RunConditionsDto? ignore = null) => client.SyncAsync(folderId, ct: ct, ignore: ignore);
         public Task<string> SetPausedAsync(int folderId, bool paused, CancellationToken ct) => client.SetPausedAsync(folderId, paused, ct);
         public Task<string> SetPathAsync(int folderId, string path, CancellationToken ct) => client.SetPathAsync(folderId, path, ct);
         public Task<string> UnlockAsync(int folderId, string secret, CancellationToken ct) => client.UnlockAsync(folderId, secret, ct);

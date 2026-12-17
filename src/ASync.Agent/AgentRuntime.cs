@@ -625,7 +625,8 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
 
     // ── Status ────────────────────────────────────────────────────────────────
 
-    private AgentStatusDto BuildStatus()
+    /// <param name="withConditions">Read the device's network and battery too (a status request; not every event).</param>
+    private AgentStatusDto BuildStatus(bool withConditions = false)
     {
         var agent = _agent;
         DeviceIdentity? identity = null;
@@ -660,7 +661,15 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             Contacts = AccessNow(_options.Contacts is { } c ? () => c.Access : null),
             Calendars = AccessNow(_options.Calendars is { } k ? () => k.Access : null),
             CollectionRestore = _collectionRestore,
+            Conditions = withConditions ? ConditionsNow() : null,
         };
+    }
+
+    private DeviceStatusDto? ConditionsNow()
+    {
+        if (_options.Conditions is not { } probe) return null;
+        try { return AttemptReporter.ToStatus(probe.Read()); }
+        catch (Exception e) when (e is not OperationCanceledException) { return null; }
     }
 
     private FolderStatusDto Map(FolderState s)
@@ -709,7 +718,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
 
     public HelloDto Hello() => new(ControlProtocol.Version, _options.Version, Environment.ProcessId, _options.Mode, _store.Root);
 
-    public Task<AgentStatusDto> StatusAsync(CancellationToken ct) => Task.FromResult(BuildStatus());
+    public Task<AgentStatusDto> StatusAsync(CancellationToken ct) => Task.FromResult(BuildStatus(withConditions: true));
 
     /// <summary>The running agent, or an error that says why there is none.</summary>
     private (SyncAgent Agent, AsyncApiClient Api) Running()
@@ -725,7 +734,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         return (agent, api);
     }
 
-    public async Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete, CancellationToken ct)
+    public async Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete, CancellationToken ct, RunConditionsDto? ignore = null)
     {
         var (agent, _) = Running();
         List<int> ids;
@@ -741,17 +750,17 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             ids = [.. agent.Folders.Select(f => f.Folder.FolderId)];
             if (ids.Count == 0) throw new ControlException("No folders yet: assign some to this device in the web UI.");
         }
-        var results = await Task.WhenAll(ids.Select(id => RunOnceAsync(agent, id, allowMassDelete, ct)));
+        var results = await Task.WhenAll(ids.Select(id => RunOnceAsync(agent, id, allowMassDelete, ct, ignore)));
         return [.. results];
     }
 
-    private async Task<FolderRunDto> RunOnceAsync(SyncAgent agent, int folderId, bool allowMassDelete, CancellationToken ct)
+    private async Task<FolderRunDto> RunOnceAsync(SyncAgent agent, int folderId, bool allowMassDelete, CancellationToken ct, RunConditionsDto? ignore)
     {
         for (var attempt = 0; ; attempt++)
         {
             try
             {
-                var result = await agent.RequestRunAsync(folderId, allowMassDelete, ct);
+                var result = await agent.RequestRunAsync(folderId, allowMassDelete, ct, ignore: ignore);
                 return Map(result, DateTimeOffset.UtcNow);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested && attempt < 3)

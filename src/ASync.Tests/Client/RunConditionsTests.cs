@@ -191,6 +191,39 @@ public class RunConditionsTests : IDisposable
     }
 
     [Fact]
+    public async Task APersonsRequest_KeepsTheConditionsItDoesNotIgnore()
+    {
+        var (agent, server, _, stop) = await StartAsync();
+        try
+        {
+            // Sync now that keeps every condition: on mobile data it waits and says why, like an automatic run.
+            var kept = await agent.RequestRunAsync(7, ignore: RunConditionsDto.None);
+            Assert.True(kept is { Deferred: true, Skipped: true, Ok: true });
+            Assert.Contains("Wi-Fi", kept.Message);
+            Assert.Contains("Wi-Fi", agent.Folders.Single().Waiting);
+            Assert.Equal(0, server.Leases);
+
+            // Ignoring the others is not enough; ignoring the one that does not hold is.
+            Assert.True((await agent.RequestRunAsync(7, ignore: new RunConditionsDto(ChargingOnly: true, BatteryNotLow: true))).Deferred);
+            var ignored = await agent.RequestRunAsync(7, ignore: new RunConditionsDto(UnmeteredOnly: true));
+            Assert.False(ignored.Deferred);
+            Assert.Equal(1, server.Leases);
+        }
+        finally { await stop(); }
+    }
+
+    [Fact]
+    public void TheWebUisIgnoredConditions_AreReadFromTheEventArgument()
+    {
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(new { unmeteredOnly = true, chargingOnly = false, batteryNotLow = true });
+        Assert.Equal(new RunConditionsDto(true, false, true), SyncAgent.IgnoredConditions(json));
+        Assert.Null(SyncAgent.IgnoredConditions(null)); // an older server: every condition ignored
+        Assert.Null(SyncAgent.IgnoredConditions(System.Text.Json.JsonSerializer.SerializeToElement(3)));
+        Assert.Equal(RunConditionsDto.None, new RunConditionsDto(true, false, true).Without(RunConditionsDto.All));
+        Assert.Equal(new RunConditionsDto(ChargingOnly: true), RunConditionsDto.All.Without(new RunConditionsDto(true, false, true)));
+    }
+
+    [Fact]
     public async Task RunAtStart_RunsEveryFolderOnceTheListLoads()
     {
         var (_, server, _, stop) = await StartAsync(runAtStart: true, metered: false);

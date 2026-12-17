@@ -40,6 +40,10 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
     [ObservableProperty] public partial Pill State { get; private set; } = new("", PillKind.Muted);
 
     [ObservableProperty] public partial bool IsBusy { get; private set; }
+    /// <summary>A sync or backup runs (not maintenance): Stop replaces Sync now.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StopCommand))]
+    public partial bool IsRunning { get; private set; }
     [ObservableProperty] public partial bool IsProgressIndeterminate { get; private set; }
     [ObservableProperty] public partial double ProgressPercent { get; private set; }
     [ObservableProperty] public partial string ProgressText { get; private set; } = "";
@@ -113,8 +117,8 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
 
     public string RunNowText => IsPhotos || IsCollection ? "Back up now" : "Sync now";
 
-    /// <summary>Sync now / Back up now among the main actions: not while it waits to be unlocked or set up.</summary>
-    public bool ShowRunNow => CanRunHere && !Locked;
+    /// <summary>Sync now / Back up now among the main actions: not while it waits to be unlocked or set up, nor while it runs (Stop then).</summary>
+    public bool ShowRunNow => CanRunHere && !Locked && !IsRunning;
 
     /// <summary>
     /// The card's first line: where it lives here (and a Mirror's direction), or what a Photos, Contacts or Calendars folder
@@ -177,6 +181,8 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
 
         var busy = f.Activity is FolderActivity.Syncing or FolderActivity.BackingUp or FolderActivity.Maintenance;
         IsBusy = busy;
+        IsRunning = f.Activity is FolderActivity.Syncing or FolderActivity.BackingUp;
+        if (!IsRunning) _stopAsked = false;
         if (busy && f.Progress is { } p)
         {
             var fraction = p.TotalBytes is > 0 and long totalBytes ? (double)p.Bytes / totalBytes
@@ -240,6 +246,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
         SetUpEncryptionCommand.NotifyCanExecuteChanged();
         RestorePhotosCommand.NotifyCanExecuteChanged();
         SyncNowCommand.NotifyCanExecuteChanged();
+        AskSyncNowCommand.NotifyCanExecuteChanged();
         OpenFolderCommand.NotifyCanExecuteChanged();
         UnlockCommand.NotifyCanExecuteChanged();
         RefreshStorage();
@@ -274,12 +281,59 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
 
     private bool CanSync() => !Working && CanRunHere && !Paused && !Locked;
 
+    /// <summary>Sync now, every run condition ignored (as the automation and older versions do).</summary>
     [RelayCommand(CanExecute = nameof(CanSync))]
-    private Task SyncNow() => RunAsync(async (s, ct) =>
+    private Task SyncNow() => SyncAsync(null);
+
+    /// <summary>
+    /// The card's Sync now: at once when this device has no run conditions for the folder; otherwise a choice of the ones to
+    /// ignore, each with whether it holds now (<see cref="SyncChoiceViewModel"/>).
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSync))]
+    private async Task AskSyncNow()
     {
-        var result = (await s.SyncAsync(Id, ct)).FirstOrDefault();
-        return result is null ? null : result.Ok || result.Skipped ? $"{result.Name}: {result.Message}" : throw new ControlException($"{result.Name}: {result.Message}");
+        if (_folder.Conditions is not { Any: true } conditions)
+        {
+            await SyncAsync(null);
+            return;
+        }
+        var choice = new SyncChoiceViewModel(shell, $"{RunNowText}: {Name}", conditions, SyncAsync);
+        shell.Push(choice);
+        await choice.LoadAsync();
+    }
+
+    /// <summary>Set by Stop: the run's "stopped" result is not a wait for the conditions.</summary>
+    private bool _stopAsked;
+
+    /// <summary>Runs the folder now; <paramref name="ignore"/>: the run conditions it ignores (null: all). A run that waits for the
+    /// ones it keeps says so at the top and as a notification.</summary>
+    private Task SyncAsync(RunConditionsDto? ignore) => RunAsync(async (s, ct) =>
+    {
+        var result = (await s.SyncAsync(Id, ct, ignore)).FirstOrDefault();
+        if (result is null) return null;
+        if (!result.Ok && !result.Skipped) throw new ControlException($"{result.Name}: {result.Message}");
+        if (result.Deferred && !_stopAsked && ignore is not null)
+        {
+            var text = WaitText(result);
+            shell.Platform.Notify($"{result.Name} did not sync", text);
+            return $"{result.Name} did not sync: {text}";
+        }
+        return $"{result.Name}: {result.Message}";
     });
+
+    /// <summary>A Sync now that waits for the run conditions it kept: why, and what happens next.</summary>
+    internal static string WaitText(FolderRunDto result) =>
+        $"{result.Message}. It syncs by itself once that holds, or press Sync now and tick that condition to ignore it.";
+
+    private bool CanStop() => IsRunning;
+
+    /// <summary>Stops the run in progress; what was transferred stays and the folder runs again when it is next due.</summary>
+    [RelayCommand(CanExecute = nameof(CanStop))]
+    private Task Stop()
+    {
+        _stopAsked = true;
+        return shell.RunAsync((s, ct) => s.CancelAsync(Id, ct)!);
+    }
 
     private bool CanChange() => !Working;
 

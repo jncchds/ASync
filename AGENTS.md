@@ -274,7 +274,8 @@ Implemented (task 26, the wait after local changes; migration `FolderChangeDelay
   **ChangeMaxDelaySeconds** (the cap after the first unsynced change, default 600, between the quiet period and 1 day;
   `ChangeDelayDefaults`). Database defaults, so folders from before the migration behave as before plus the cap. In
   `FolderDto`, `SaveFolderRequest` and `DeviceFolderDto`. The devices' "changes waiting until" is not stored: it is kept with
-  their hub connection (`DeviceConnections`) and added to `FolderDeviceDto.ChangesWaitingUntil` by `GET /api/folders`.
+  their hub connection (`DeviceConnections`) and added to `FolderDeviceDto.ChangesWaitingUntil` by `GET /api/folders`. So are
+  a run in progress and a wait for the run conditions (`FolderLiveStateDto`: `FolderDeviceDto.RunningSince`, `Waiting`).
 - **Folder.FullRescanHours** (migration `FolderFullRescan`, default 12, 1–720): how often devices that follow recorded changes
   scan the folder in full anyway (see "Change tracking and full rescans"). In the same three DTOs.
 - **FolderChange** (migration `FolderChangeLog`; `src/ASync.Core/Models/FolderChange.cs`): Id (bigint identity: the sequence),
@@ -738,14 +739,20 @@ the folder's root on its back-end, inside the owner's area when the back-end is 
   the right to reconcile a Mirror or TwoWay folder.
 - **Live events:** SignalR `/hubs/sync` sends `SyncEvent {seq, name, args}` on the method `event`, only
   through `ISyncNotifier`. Devices join `device:<id>` and people join `user:<id>`. The events are
-  `config.changed`, `folder.changed` (folderId, originDeviceId), `folder.status`, `folder.sync` (folderId, to one device:
-  its owner pressed *Sync now* for it on the Folders page, `POST /api/folders/{id}/devices/{deviceId}/sync`; the agent runs
-  the folder as a person's request, run conditions not applying; an offline device is woken by push when it can be, else 409;
-  a paused or removed one is 409; rate-limited with browsing), `device.revoked` (to the
+  `config.changed`, `folder.changed` (folderId, originDeviceId), `folder.status`, `folder.sync` (folderId, ignored run
+  conditions; to one device: its owner pressed *Sync now* for it on the Folders page,
+  `POST /api/folders/{id}/devices/{deviceId}/sync` with `SyncNowRequest.Ignore`, no body = all ignored; the agent runs the
+  folder as a person's request keeping the conditions not ignored, and without the second argument (older servers) none;
+  an offline device is woken by push when it can be, else 409; a paused or removed one is 409; rate-limited with
+  browsing), `folder.cancel` (folderId, to one device: *Stop* on the Folders page, `POST .../devices/{deviceId}/cancel`,
+  409 when it is offline; the agent's `CancelRuns`), `device.revoked` (to the
   device being removed), `alerts.changed` (to people, when incidents open, change or close) and `device.status`
   (deviceId, to its owner: it connected, disconnected or reported a new browsing state). Task 26 adds the device-only hub
   method `ReportChangesWaiting(folderId, until?)` (local changes wait for the quiet period until then, or none wait any
-  more): kept in memory with the device's connections, forgotten when it goes offline, sent to the owner as `folder.status`. Since task 17 the hub also
+  more): kept in memory with the device's connections, forgotten when it goes offline, sent to the owner as `folder.status`.
+  `ReportFolderState(folderId, FolderLiveStateDto)` works the same way for what a folder does now: `RunningSince` while a
+  sync or backup runs (set as the run starts, cleared as it ends), `Waiting` while its run conditions hold runs back (the
+  reason); an empty state forgets it. The agent sends it again after a reconnect. Since task 17 the hub also
   carries the two device-only calls of "Web UI: browsing a device's folders": the device's `ReportBrowse` and the
   server's `browse` client result.
 
@@ -2050,7 +2057,8 @@ window closed or the app ended, and the CLI and the app always see the same agen
 
 **Tray** (`TrayIcon` with a `NativeMenu`): icons drawn at start-up (`TrayIcons`: the logo plus a dot in the light
 palette's Success, white/fuchsia or Danger; the menu itself is the OS's and takes no theme) for ok, syncing and problem (agent missing or not enrolled, offline, revoked, a failed run, a server alert, a
-locked folder); the tooltip says which. Menu: Sync now, Pause all/Resume all, Open ASync, Open the web UI, Quit
+locked folder); the tooltip says which. Menu: Sync now (with run conditions set: the window opens on the choice of which
+to ignore), Pause all/Resume all, Open ASync, Open the web UI, Quit
 ASync. Closing the window hides it while a tray host exists (on Linux a StatusNotifierWatcher on the session bus,
 checked with `gdbus`; `ASYNC_APP_TRAY=0/1` overrides); without one, closing ends the app. Quit ends the app, never the
 agent.
@@ -2523,12 +2531,28 @@ Backups are not delayed (a snapshot of a half-written file is the usual backup b
 (the web UI's device-folder form, `AttachDeviceRequest.Conditions`; null keeps them) or by the device (the apps' folder
 *Conditions…* editor → control op `set-conditions` → `PATCH /api/sync/folders/{id}`). A change bumps the folder's
 revision, so the devices reload.
-- **They apply to automatic runs only:** interval, file changes, `folder.changed`, wake-ups, WorkManager. A person's
-  request (*Sync now*, `async-cli sync`) ignores them. In the agent: `SyncAgent.Conditions` (an `IDeviceConditionsProbe`)
-  and `RunConditions.Blocked` before each automatic run; a blocked run is a *Deferred* result ("Waiting for Wi-Fi (this
-  folder syncs only on unmetered networks)"), not reported to the server, shown as the folder's `Waiting` (the apps show
-  it instead of the next run, with a *Waiting* pill); with `RunOnInterval` the agent looks again after
-  `ConditionsRecheck` (5 min). Overdue detection still counts: a Wi-Fi-only phone that never sees Wi-Fi becomes overdue.
+- **Automatic runs keep them all:** interval, file changes, `folder.changed`, wake-ups, WorkManager. A person's request
+  (*Sync now*, `async-cli sync`) ignores those it names: `SyncAgent.RequestRunAsync(..., ignore)` (null = all, as before
+  1.5), control op `sync` with `ignore`, the hub's `folder.sync` second argument, `async-cli sync --keep-conditions
+  wifi,charging,battery|all`. Requests that meet before a run ignore the union of theirs. In the agent:
+  `SyncAgent.Conditions` (an `IDeviceConditionsProbe`) and `RunConditions.Blocked(conditions.Without(ignored))` before each
+  run; a blocked run is a *Deferred* result ("Waiting for Wi-Fi (this folder syncs only on unmetered networks)"), shown as
+  the folder's `Waiting` (the apps show it instead of the next run, with a *Waiting* pill; the server gets it through
+  `ReportFolderState`, and the web UI shows a *Waiting* pill and the reason); with `RunOnInterval` the agent looks again
+  after `ConditionsRecheck` (5 min), so a Sync now that waits runs once they hold. Overdue detection still counts: a
+  Wi-Fi-only phone that never sees Wi-Fi becomes overdue.
+- **Sync now asks which to ignore** when the device has conditions for the folder (otherwise it runs at once): the apps'
+  `SyncChoiceViewModel` (card's *Sync now*, the top bar's *Sync all* and the tray's *Sync now* with the union of the
+  folders' conditions; the tray then shows the window) and the web UI's `SyncNowDialog`. Each condition shows whether it
+  holds: the apps from the agent's status (`AgentStatusDto.Conditions`, read on the `status` request only, not with every
+  event), the web UI from the device's last reported `DeviceStatusDto` (with its age). All are ticked (ignored) at first,
+  as Sync now always was. A run that then waits says so: the apps at the top and as a notification ("Docs did not sync:
+  Waiting for Wi-Fi…"), the web UI in the device's row ("Did not start: …"). The automation's `SyncNowCommand` and
+  `SyncAllCommand` still ignore everything.
+- **Stop:** a running sync or backup (not maintenance) can be stopped: the apps' card shows *Stop* instead of *Sync now*
+  while it runs (control op `cancel`), the web UI's row shows *Syncing* / *Backing up* and *Stop* (`folder.cancel`),
+  `async-cli stop [--folder]`. The run ends as *Deferred* ("Stopped; it continues on the next run"); what was transferred
+  stays.
 - **What each platform can see:** Android all three (`ConnectivityManager.isActiveNetworkMetered`, the sticky battery
   intent: plugged, level ≤ 15 % and not charging = low); WorkManager's constraints express the same three. Desktops and
   the CLI (`DesktopConditions`): Linux power from `/sys/class/power_supply` (mains/USB online, battery capacity; devices'

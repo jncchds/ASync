@@ -76,7 +76,8 @@ public sealed class InProcessAgentConnector(IControlHandler agent, ControlEventH
             }
         }
 
-        public Task<List<FolderRunDto>> SyncAsync(int? folderId, CancellationToken ct) => Call(() => agent.SyncAsync(folderId, false, ct), ct);
+        public Task<List<FolderRunDto>> SyncAsync(int? folderId, CancellationToken ct, RunConditionsDto? ignore = null) =>
+            Call(() => agent.SyncAsync(folderId, false, ct, ignore), ct);
 
         public Task<string> SetPausedAsync(int folderId, bool paused, CancellationToken ct) => Call(() => agent.SetPausedAsync(folderId, paused, ct), ct);
 

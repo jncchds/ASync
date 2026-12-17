@@ -145,6 +145,9 @@ public sealed record ControlRequest
     public string? Secret { get; init; }
     /// <summary><c>sync</c>: let this run delete more than half of a folder's files.</summary>
     public bool AllowMassDelete { get; init; }
+    /// <summary><c>sync</c>: the run conditions this run ignores (null: all, as older agents always do). Those it does not
+    /// ignore and that do not hold make the run wait (a <see cref="FolderRunDto.Deferred"/> result saying why).</summary>
+    public RunConditionsDto? Ignore { get; init; }
     /// <summary><c>enroll</c>, <c>device-code</c>: the server's address.</summary>
     public string? Server { get; init; }
     /// <summary><c>enroll</c>: the add-device code. A one-time secret: never logged.</summary>
@@ -328,6 +331,8 @@ public sealed record AgentStatusDto
     public MediaAccess? Calendars { get; init; }
     /// <summary>The last (or running) import of a Contacts or Calendars snapshot into the phone.</summary>
     public MediaRestoreDto? CollectionRestore { get; init; }
+    /// <summary>The device's network and battery now, as the run conditions see them (null: an older agent, or none known).</summary>
+    public DeviceStatusDto? Conditions { get; init; }
 }
 
 /// <summary>

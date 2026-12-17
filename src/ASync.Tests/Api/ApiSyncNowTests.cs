@@ -45,7 +45,13 @@ public class ApiSyncNowTests(ApiWorld world) : IClassFixture<ApiWorld>
             })
             .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
             .Build();
-        hub.On<SyncEvent>("event", e => { if (e.Name == SyncEvents.SyncNow) received.TrySetResult(e); });
+        var kept = new TaskCompletionSource<SyncEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource<SyncEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.On<SyncEvent>("event", e =>
+        {
+            if (e.Name == SyncEvents.SyncNow && !received.TrySetResult(e)) kept.TrySetResult(e);
+            if (e.Name == SyncEvents.CancelRun) cancelled.TrySetResult(e);
+        });
         await hub.StartAsync();
 
         using (var ok = await world.SendAsync(HttpMethod.Post, url, world.AliceToken))
@@ -54,7 +60,35 @@ public class ApiSyncNowTests(ApiWorld world) : IClassFixture<ApiWorld>
             Assert.Contains("syncing", await ok.Content.ReadAsStringAsync());
         }
         var e = await received.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(folder.Id.ToString(), e.Args.Single()?.ToString());
+        Assert.Equal(folder.Id.ToString(), e.Args[0]?.ToString());
+        Assert.Equal(RunConditionsDto.All, global::ASync.Client.Core.SyncAgent.IgnoredConditions(e.Args[1])); // no body: every condition ignored
+
+        // The run conditions it ignores go along; with some kept, the answer says it may wait.
+        using (var conditions = await world.SendAsync(HttpMethod.Put, $"api/folders/{folder.Id}/devices", world.AliceToken,
+                   new AttachDeviceRequest(pc, @"C:\Users\alice\Documents", Conditions: new RunConditionsDto(UnmeteredOnly: true, ChargingOnly: true))))
+            Assert.True(conditions.IsSuccessStatusCode);
+        using (var keeping = await world.SendAsync(HttpMethod.Post, url, world.AliceToken, new SyncNowRequest(new RunConditionsDto(ChargingOnly: true))))
+        {
+            Assert.Equal(HttpStatusCode.OK, keeping.StatusCode);
+            Assert.Contains("as soon as", await keeping.Content.ReadAsStringAsync());
+        }
+        var withKept = await kept.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(new RunConditionsDto(ChargingOnly: true), global::ASync.Client.Core.SyncAgent.IgnoredConditions(withKept.Args[1]));
+
+        // What the device reports doing shows on the folder; Stop reaches it; going offline forgets the state.
+        var started = DateTimeOffset.UtcNow;
+        await hub.InvokeAsync("ReportFolderState", folder.Id, new FolderLiveStateDto(RunningSince: started));
+        var live = (await world.GetAsync<FolderDto>($"api/folders/{folder.Id}", world.AliceToken)).Devices.Single();
+        Assert.Equal(started.ToUnixTimeSeconds(), live.RunningSince?.ToUnixTimeSeconds());
+        using (var stop = await world.SendAsync(HttpMethod.Post, $"api/folders/{folder.Id}/devices/{pc}/cancel", world.AliceToken))
+            Assert.Equal(HttpStatusCode.OK, stop.StatusCode);
+        Assert.Equal(folder.Id.ToString(), (await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10))).Args.Single()?.ToString());
+        await hub.InvokeAsync("ReportFolderState", folder.Id, new FolderLiveStateDto(Waiting: "Waiting for Wi-Fi"));
+        live = (await world.GetAsync<FolderDto>($"api/folders/{folder.Id}", world.AliceToken)).Devices.Single();
+        Assert.Null(live.RunningSince);
+        Assert.Equal("Waiting for Wi-Fi", live.Waiting);
+        using (var bobStop = await world.SendAsync(HttpMethod.Post, $"api/folders/{folder.Id}/devices/{pc}/cancel", world.BobToken))
+            Assert.Equal(HttpStatusCode.NotFound, bobStop.StatusCode);
 
         // Someone else's folder, and a device token, get nowhere.
         using (var bob = await world.SendAsync(HttpMethod.Post, url, world.BobToken)) Assert.Equal(HttpStatusCode.NotFound, bob.StatusCode);

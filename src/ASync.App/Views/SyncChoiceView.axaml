@@ -1,0 +1,38 @@
+<!-- Sync now with run conditions set: which ones this run ignores, each with whether it holds on this device now. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ASync.App.ViewModels"
+             x:Class="ASync.App.Views.SyncChoiceView"
+             x:DataType="vm:SyncChoiceViewModel"
+             VerticalAlignment="Center" MaxWidth="460" Margin="16">
+  <Border Classes="dialog" Name="SyncChoice">
+    <StackPanel Spacing="10">
+      <TextBlock Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" />
+      <TextBlock Classes="h3" Text="Ignore for this run" />
+      <ItemsControl Name="SyncConditions" ItemsSource="{Binding Choices}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:SyncConditionChoice">
+            <CheckBox IsChecked="{Binding Ignore}">
+              <StackPanel>
+                <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                <TextBlock Classes="small muted" Classes.success="{Binding IsMet}" Classes.error="{Binding IsUnmet}"
+                           Text="{Binding StateText}" TextWrapping="Wrap" />
+              </StackPanel>
+            </CheckBox>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Border Classes="notice" IsVisible="{Binding WillWait}">
+        <TextBlock Classes="small" Name="SyncOutcomeWait" Text="{Binding Outcome}" TextWrapping="Wrap" />
+      </Border>
+      <TextBlock Classes="muted small" Name="SyncOutcome" Text="{Binding Outcome}" TextWrapping="Wrap" IsVisible="{Binding !WillWait}" />
+      <StackPanel Classes="footer">
+        <Button Classes="secondary" Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" />
+        <Button Name="ConfirmSync" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsDefault="True" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>
