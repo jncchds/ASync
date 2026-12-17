@@ -356,8 +356,10 @@ public sealed class AllFilesAccessTests : IDisposable
 
         f.Shell.Open<LocalFolderViewModel>()!.CancelCommand.Execute(null);
         f.Shell.OpenSettingsCommand.Execute(null);
-        await Pump(() => Shows(window, "StorageCard"));
-        Assert.StartsWith("All files access is on", Named<TextBlock>(window, "StorageText").Text);
-        Assert.True(Named<Border>(window, "StorageCard").Bounds.Width <= 360);
+        await Pump(() => Shows(window, "PermissionsCard"));
+        var row = PermissionsTests.RowView(window, "AllFilesAccess");
+        Assert.Contains("Allowed", PermissionsTests.Texts(row));
+        Assert.Equal("Settings", row.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && b.Content is string).Content);
+        Assert.True(Named<Border>(window, "PermissionsCard").Bounds.Width <= 360);
     }
 }

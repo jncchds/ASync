@@ -283,8 +283,8 @@ internal sealed class FakeCollectionAccess(FolderKind kind) : ICollectionAccess
     public void RaiseChanged() => Changed?.Invoke();
 }
 
-/// <summary>Android 13's notification permission: <see cref="Request"/> grants (or not: <see cref="Grants"/>) and says so.</summary>
-internal sealed class FakeNotificationAccess : INotificationAccess
+/// <summary>A permission switch (notifications, the local network…): <see cref="Request"/> grants (or not: <see cref="Grants"/>) and says so.</summary>
+internal sealed class FakeSwitch : IPermissionSwitch
 {
     public CallLog<string> Calls { get; } = new();
     public bool Allowed { get; set; }
@@ -299,6 +299,9 @@ internal sealed class FakeNotificationAccess : INotificationAccess
     }
 
     public void OpenSettings() => Calls.Add("settings");
+
+    /// <summary>Changed in the system settings.</summary>
+    public void RaiseChanged() => Changed?.Invoke();
 }
 
 internal sealed class FakeService : IAgentServiceManager
@@ -389,9 +392,9 @@ internal sealed class FakePlatform : IPlatformServices
     public ICollectionAccess? Contacts => ContactsAccess;
     public ICollectionAccess? Calendars => CalendarsAccess;
 
-    /// <summary>Set for a phone whose app asks to show notifications (Android 13+).</summary>
-    public FakeNotificationAccess? NotificationPermission { get; set; }
-    public INotificationAccess? NotificationAccess => NotificationPermission;
+    /// <summary>The phone's other permission switches (Android's notifications, iOS's local network…).</summary>
+    public List<SystemPermission> Switches { get; } = [];
+    public IReadOnlyList<SystemPermission> SystemPermissions => Switches;
 }
 
 /// <summary>A phone's shared storage: volumes are directories of a test's temporary directory.</summary>

@@ -36,7 +36,8 @@ public static class IosBackgroundTexts
             "When the app is signed with push and the server sends Apple pushes (Push__Mode=Direct), the server can wake this iPhone " +
             "when another device changes a folder or when it has not synced for too long. The message only says \"wake up\", and iOS " +
             "delivers few of them. Without push, folders still sync on iOS's schedule and when you open the app.",
-        ReminderNote: "A notification from the iPhone itself, moved on after every successful run: it needs neither the server nor push.");
+        ReminderNote: "A notification from the iPhone itself, moved on after every successful run: it needs neither the server nor push.",
+        PermissionBrief: "Allow this to sync in the background and to remind you.");
 
     /// <summary>Nothing to ask for: Background App Refresh is available and the notification question was answered (no nagging after a no).</summary>
     public static bool Unrestricted(IosRefreshStatus refresh, IosNotificationStatus notifications) =>

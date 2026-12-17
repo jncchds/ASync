@@ -2,11 +2,14 @@
 
 ## v1.4.0 — 2026-12-17
 
-- **Permissions in the phone apps' Settings:** a new *Permissions* card lists what ASync may ask for, one compact row each with
-  a short line ("Allow this to back up all photos or chosen albums.") and the details behind its ⓘ: photos and videos, contacts
-  and calendars on both phones, and on Android also the location in photos, adding contacts and events back for a restore, and
-  notifications. Allow everything you want on the phone, then set up the folders from the web. Refused once, the button opens
-  the system settings; with partial access (*Select photos*, *Limited Access*) it leads to full access.
+- **Permissions in the phone apps' Settings:** one *Permissions* card lists everything ASync may ask for, one compact row each
+  with a short line ("Allow this to back up all photos or chosen albums.") and the details behind its ⓘ: background sync
+  (Android's battery optimisation, iOS's Background App Refresh), photos and videos, contacts and calendars on both phones; on
+  Android also All files access, the location in photos, adding contacts and events back for a restore, notifications,
+  background data with Data Saver on, and keeping permissions while the app is unused; on iOS the local network, which a
+  server on your home network needs. Allow everything you want on the phone, then set up the folders from the web. Refused
+  once, the button opens the system settings; with partial access (*Select photos*, *Limited Access*) it leads to full access.
+  The battery and All files access moved here from their own cards; *Background sync* keeps wake-ups and the reminder.
 
 ## v1.3.0 — 2026-12-16
 

@@ -835,9 +835,11 @@ no web UI buttons there.
   settings.
 - **In the Files app:** your folders and backups show in Android's Files app and every file picker, fetched when opened:
   see [ASync in the Files app](#async-in-the-files-app).
-- **Permissions in one place:** *Settings → Permissions* lists what ASync may ask for, one short row each: photos and videos,
-  the location in photos, contacts, calendars, adding contacts and events back for a restore, and notifications. Tap *Allow*
-  for what you want backed up (once refused, the button opens Android's settings for the app), then set up the folders,
+- **Permissions in one place:** *Settings → Permissions* lists everything ASync may ask for, one short row each: battery
+  (background sync on time), All files access, photos and videos, the location in photos, contacts, calendars, adding
+  contacts and events back for a restore, notifications, background data with Data Saver on, and keeping permissions while
+  the app is unused (Android 11+ otherwise takes them back from apps not opened for months, which would stop the backups).
+  Tap *Allow* for what you want (once refused, the button opens Android's settings page for it), then set up the folders,
   albums and accounts here or in the web UI. The ⓘ of each row says what it is for.
 - **In the background (M4-2):** folders keep syncing and backing up with the app closed, on their interval (Android runs
   background work at most every 15 minutes), only on Wi-Fi or while charging if you say so, and the server can wake the
@@ -854,7 +856,7 @@ no web UI buttons there.
   <img src="docs/screenshots/android-allfiles-explain-light.png" alt="Why ASync asks for All files access" width="24%">
   <img src="docs/screenshots/android-allfiles-system-light.png" alt="Android's All files access switch for ASync" width="24%">
   <img src="docs/screenshots/android-allfiles-picker-light.png" alt="ASync's folder picker at the top of the storage" width="24%">
-  <img src="docs/screenshots/android-allfiles-settings-dark.png" alt="Settings: Folders on this phone" width="24%">
+  <img src="docs/screenshots/android-allfiles-settings-dark.png" alt="Settings: All files access" width="24%">
 </p>
 
 Android's own folder picker refuses the top level of the internal storage, of an SD card or USB drive, and Download
@@ -865,7 +867,7 @@ would not allow it):
 - **Granting it:** *Choose folder…* (or *Change folder…*) explains why in one screen; *Allow all files access* opens
   Android's page for ASync (*Settings → Apps → Special app access → All files access → ASync* on most phones): turn on
   *Allow access to manage all files* and go back. *Use the system picker* keeps Android's picker instead. On Android 8–10
-  the app asks for the storage permission instead. *Settings → Folders on this phone* shows whether it is on and opens
+  the app asks for the storage permission instead. Its row in *Settings → Permissions* shows whether it is on and opens
   the same page to change it.
 - **ASync's folder picker:** the internal storage, each SD card and USB drive by name, and every folder on them: choose
   the top of a volume, Download, or anything below; *New folder here* makes one. The server and the web UI show the
@@ -900,8 +902,8 @@ would not allow it):
   transfers a day) continues where it stopped at the next run.
 - **Battery:** the first time, the app explains and offers *Allow*: Android then asks whether ASync may run in the
   background without battery optimisation. Without it, Android may hold background runs back for hours when the phone
-  is idle. *Settings → Background sync* shows the state, opens Android's battery list, and says what else your phone's
-  maker needs: Xiaomi, Huawei/Honor, Samsung, OnePlus/OPPO/realme, vivo and others stop background apps beyond Android's
+  is idle. The *Battery* row of *Settings → Permissions* shows the state, opens Android's battery list, and says what else
+  your phone's maker needs: Xiaomi, Huawei/Honor, Samsung, OnePlus/OPPO/realme, vivo and others stop background apps beyond Android's
   rules (see [dontkillmyapp.com](https://dontkillmyapp.com)).
 - **Reminder:** when a folder has not synced for 3 days (*Settings → Remind me when nothing synced for*: 1–14 days or
   never), the phone itself shows a notification. It is moved on after every successful run and needs neither the
@@ -999,9 +1001,10 @@ To build it: `dotnet workload install android`, an Android SDK (`ANDROID_HOME`) 
   Live Photos, edits, RAW and iCloud originals.
 - **Contacts and calendars** (*Add folder… → Contacts / Calendars*): see [Backing up contacts and calendars](#backing-up-contacts-and-calendars),
   with what iOS keeps from apps (notes, writing guests).
-- **Permissions in one place:** *Settings → Permissions* lists photos, contacts and calendars, one short row each with an ⓘ;
-  allow what you want backed up there, then set up the folders in the web UI or the app. With *Limited Access* the row offers
-  *Allow full access…* (iOS's Settings for the app).
+- **Permissions in one place:** *Settings → Permissions* lists Background App Refresh (with notifications), photos, contacts,
+  calendars and the local network (needed when your server is on your home network: iOS asks once, and syncs to it fail
+  without it), one short row each with an ⓘ. Allow what you want there, then set up the folders in the web UI or the app. With
+  *Limited Access* the row offers *Allow full access…* (iOS's Settings for the app).
 - **In the Files app:** your folders and backups as the location **ASync — <your server>**, files fetched when opened (iOS 16
   and later, a signed build): see [ASync in the iOS Files app](#async-in-the-ios-files-app).
 - **Picked folders in iCloud Drive or another app's storage** work also when their files are not downloaded to the iPhone: ASync

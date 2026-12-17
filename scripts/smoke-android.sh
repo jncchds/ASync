@@ -897,7 +897,7 @@ adb shell "ls /sdcard/ASyncSmoke/docs" | tr -d '\r' | grep -q conflict && fail "
 
 ctl settings >/dev/null
 sleep 1
-ctl "show StorageCard" >/dev/null
+ctl "show PermissionsCard" >/dev/null
 shot allfiles-settings
 has '.settings' && pass "Settings shows All files access as allowed" || fail "settings" "$(state)"
 ctl "show BrowsingPanel" >/dev/null

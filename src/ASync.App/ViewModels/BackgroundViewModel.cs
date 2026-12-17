@@ -47,6 +47,9 @@ public sealed partial class BackgroundViewModel : ObservableObject
 
     public string BatteryText => _services.RestrictionText ?? (BatteryUnrestricted ? Texts.Unrestricted : Texts.Restricted);
 
+    /// <summary>What holds background work back now, when the platform says more than allowed or not (iOS: Low Power Mode…).</summary>
+    public string? RestrictionText => _services.RestrictionText;
+
     public string? VendorHint => _services.VendorHint;
     public bool HasVendorHint => VendorHint is not null;
 
@@ -119,6 +122,7 @@ public sealed partial class BackgroundViewModel : ObservableObject
         {
             BatteryUnrestricted = _services.IsIgnoringBatteryOptimizations;
             OnPropertyChanged(nameof(BatteryText));
+            OnPropertyChanged(nameof(RestrictionText));
             BatteryPromptDismissed = _shell.Settings.BatteryPromptDismissed;
             Distributors = _services.Distributors();
             var push = _services.Push;

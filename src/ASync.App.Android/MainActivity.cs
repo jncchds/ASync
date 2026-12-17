@@ -115,8 +115,8 @@ public sealed class MainActivity : AvaloniaMainActivity
         // And from a contacts or calendar permission changed there.
         AndroidCollectionAccess.Contacts.NotifyChanged();
         AndroidCollectionAccess.Calendars.NotifyChanged();
-        // And from the app's notification settings.
-        AndroidNotificationAccess.Instance.NotifyChanged();
+        // And from the notification, data or unused-app settings.
+        AndroidPermissionSwitch.NotifyAll();
     }
 
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)

@@ -76,9 +76,11 @@ public interface IPlatformServices
     ICollectionAccess? Contacts => null;
     ICollectionAccess? Calendars => null;
 
-    /// <summary>The permission to show notifications, where the app asks for it itself (Android 13+); null where there is none to ask
-    /// here (desktops; iOS asks in the background card).</summary>
-    INotificationAccess? NotificationAccess => null;
+    /// <summary>
+    /// The platform's other permissions for Settings → Permissions, each on or off (Android: notifications, keeping permissions
+    /// when the app is unused, background data with Data Saver; iOS: the local network). Empty on desktops.
+    /// </summary>
+    IReadOnlyList<SystemPermission> SystemPermissions => [];
 
     /// <summary>
     /// Why this platform's file manager shows no ASync location, when the build cannot have one (iOS: an unsigned or
@@ -90,19 +92,25 @@ public interface IPlatformServices
     ICollectionAccess? CollectionAccess(FolderKind kind) => kind == FolderKind.Contacts ? Contacts : kind == FolderKind.Calendars ? Calendars : null;
 }
 
-/// <summary>The phone's permission to show notifications (Android's POST_NOTIFICATIONS). <see cref="Changed"/> may fire on any thread.</summary>
-public interface INotificationAccess
+/// <summary>
+/// A permission that is on or off: the system's question or a switch in its settings. <see cref="Changed"/> may fire on any thread.
+/// </summary>
+public interface IPermissionSwitch
 {
     bool Allowed { get; }
 
-    /// <summary>The system's question; the answer arrives through <see cref="Changed"/>.</summary>
+    /// <summary>The system's question, or its page with the switch; the answer arrives through <see cref="Changed"/>.</summary>
     void Request();
 
-    /// <summary>The app's notification settings (once the question can no longer be asked).</summary>
+    /// <summary>The system's page for it (once the question can no longer be asked).</summary>
     void OpenSettings();
 
     event Action? Changed;
 }
+
+/// <summary>One of <see cref="IPlatformServices.SystemPermissions"/>: its row's words (a one-line brief starting "Allow this to …"
+/// and the details behind the ⓘ) and the permission itself.</summary>
+public sealed record SystemPermission(string Id, string Title, string Brief, string Info, IPermissionSwitch Access);
 
 /// <summary>A UnifiedPush distributor installed on the phone (ntfy, say).</summary>
 public sealed record PushDistributor(string Id, string Name);
@@ -168,7 +176,7 @@ public interface IBackgroundServices
 /// </summary>
 public sealed record BackgroundTexts(
     string AllowanceLabel, string Unrestricted, string Restricted, string PromptTitle, string PromptExplanation, string AllowLabel,
-    string SettingsLabel, string PushLabel, string PushExplanation, string ReminderNote);
+    string SettingsLabel, string PushLabel, string PushExplanation, string ReminderNote, string? PermissionBrief = null);
 
 /// <summary>The app's own preferences (not the agent's: those live on the server).</summary>
 public sealed record AppSettings

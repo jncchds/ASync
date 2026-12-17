@@ -62,7 +62,8 @@
       </StackPanel>
     </Border>
 
-    <!-- Phones: everything ASync may ask for, one compact row each; the details behind the ⓘ. -->
+    <!-- Phones: everything ASync may ask for (background work, All files access, photos, contacts, calendars, the platform's
+         switches), one compact row each; the details behind the ⓘ. Wake-ups and the reminder stay in Background sync below. -->
     <Border Classes="card" Name="PermissionsCard" IsVisible="{Binding HasPermissions}">
       <StackPanel Spacing="10">
         <WrapPanel Classes="label-row">
@@ -81,7 +82,7 @@
           </ItemsControl.Styles>
           <ItemsControl.ItemTemplate>
             <DataTemplate DataType="vm:PermissionRow">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" AutomationProperties.AutomationId="{Binding Id}">
                 <StackPanel Spacing="2" VerticalAlignment="Center">
                   <WrapPanel ItemSpacing="6" LineSpacing="2">
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -92,9 +93,11 @@
                     <c:InfoButton Text="{Binding Info}" VerticalAlignment="Center" />
                   </WrapPanel>
                   <TextBlock Classes="muted small" Text="{Binding Brief}" TextWrapping="Wrap" />
+                  <TextBlock Classes="small" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="small" Content="{Binding ActionText}" Command="{Binding ActCommand}"
-                        IsVisible="{Binding HasAction}" VerticalAlignment="Center" />
+                <!-- Allowed: a secondary button to change it, where the row keeps one (the battery, All files access). -->
+                <Button Grid.Column="1" Classes="small" Classes.secondary="{Binding IsAllowed}" Content="{Binding ActionText}"
+                        Command="{Binding ActCommand}" IsVisible="{Binding HasAction}" VerticalAlignment="Center" />
               </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
@@ -102,37 +105,9 @@
       </StackPanel>
     </Border>
 
-    <Border Classes="card" Name="StorageCard" IsVisible="{Binding HasStorage}">
-      <StackPanel Spacing="8">
-        <TextBlock Classes="h2" Text="Folders on this phone" />
-        <WrapPanel ItemSpacing="8" LineSpacing="4">
-          <TextBlock Classes="label" Text="All files access" VerticalAlignment="Center" Margin="0" />
-          <Border Classes="pill success" IsVisible="{Binding Storage.HasAllFilesAccess, FallbackValue=False}"><TextBlock Text="Allowed" /></Border>
-          <Border Classes="pill warning" IsVisible="{Binding !Storage.HasAllFilesAccess, FallbackValue=False}"><TextBlock Text="Not allowed" /></Border>
-          <c:InfoButton Text="Turned off later, folders at real paths stop with a message (nothing is deleted anywhere) until it is on again or they are chosen with the system picker." />
-        </WrapPanel>
-        <TextBlock Name="StorageText" Text="{Binding Storage.StatusText, FallbackValue=''}" />
-        <Button Name="ChangeAllFilesAccess" Content="{Binding Storage.ChangeText, FallbackValue=''}" Command="{Binding Storage.ChangeCommand, FallbackValue={x:Null}}"
-                HorizontalAlignment="Left" />
-        <TextBlock Classes="muted small" Text="{Binding Storage.UnreachableNote, FallbackValue=''}"
-                   IsVisible="{Binding Storage.UnreachableNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
-      </StackPanel>
-    </Border>
-
     <Border Classes="card" Name="BackgroundCard" IsVisible="{Binding HasBackground}">
       <StackPanel Spacing="12">
         <TextBlock Classes="h2" Text="Background sync" />
-        <StackPanel Spacing="6">
-          <TextBlock Classes="label" Text="{Binding Background.Texts.AllowanceLabel, FallbackValue=''}" />
-          <TextBlock Name="BatteryText" Text="{Binding Background.BatteryText, FallbackValue=''}" />
-          <WrapPanel ItemSpacing="8" LineSpacing="8">
-            <Button Name="AllowBattery" Content="{Binding Background.Texts.AllowLabel, FallbackValue=''}" Command="{Binding Background.AllowBatteryCommand, FallbackValue={x:Null}}"
-                    IsVisible="{Binding !Background.BatteryUnrestricted, FallbackValue=False}" />
-            <Button Classes="secondary" Name="BatterySettings" Content="{Binding Background.Texts.SettingsLabel, FallbackValue=''}" Command="{Binding Background.OpenBatterySettingsCommand, FallbackValue={x:Null}}" />
-          </WrapPanel>
-          <TextBlock Classes="muted small" Name="VendorHint" Text="{Binding Background.VendorHint, FallbackValue=''}"
-                     IsVisible="{Binding Background.HasVendorHint, FallbackValue=False}" />
-        </StackPanel>
         <StackPanel Spacing="6">
           <WrapPanel Classes="label-row">
             <TextBlock Classes="label" Text="{Binding Background.Texts.PushLabel, FallbackValue=''}" />

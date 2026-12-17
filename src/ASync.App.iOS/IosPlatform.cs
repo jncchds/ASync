@@ -165,4 +165,7 @@ public sealed class IosPlatform(IosTreeFactory trees) : IPlatformServices
 
     /// <summary>Background App Refresh, the notification permission, Apple's push and the reminder.</summary>
     public IBackgroundServices? Background => IosBackground.Services;
+
+    /// <summary>The local network permission (a server on the home network).</summary>
+    public IReadOnlyList<SystemPermission> SystemPermissions { get; } = [IosLocalNetwork.Permission];
 }
