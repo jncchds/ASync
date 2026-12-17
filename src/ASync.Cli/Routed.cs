@@ -93,7 +93,28 @@ internal static class Routed
 
     private static string Size(long bytes) => ASync.Engine.Maintenance.ByteSize.Format(bytes);
 
-    public static async Task<int> SyncAsync(ControlClient agent, int? only, bool allowMassDelete, bool progress, TextWriter output, CancellationToken ct)
+    /// <summary>
+    /// <c>--keep-conditions</c> as the run conditions a sync ignores: every one but those named (null when the option is absent:
+    /// all ignored, as Sync now does).
+    /// </summary>
+    public static RunConditionsDto? IgnoredConditions(string? keep)
+    {
+        if (keep is null) return null;
+        bool wifi = false, charging = false, battery = false;
+        foreach (var word in keep.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            switch (word.ToLowerInvariant())
+            {
+                case "wifi" or "wi-fi" or "unmetered": wifi = true; break;
+                case "charging" or "charger": charging = true; break;
+                case "battery" or "battery-not-low": battery = true; break;
+                case "all": wifi = charging = battery = true; break;
+                default: throw new CliException($"--keep-conditions: unknown condition \"{word}\" (wifi, charging, battery or all).");
+            }
+        return new RunConditionsDto(!wifi, !charging, !battery);
+    }
+
+    public static async Task<int> SyncAsync(ControlClient agent, int? only, bool allowMassDelete, bool progress, TextWriter output, CancellationToken ct,
+        RunConditionsDto? ignore = null)
     {
         var status = await agent.StatusAsync(ct);
         if (status.State == AgentState.Revoked) throw new CliException(status.Problem ?? "This device was removed from its account.");
@@ -114,7 +135,7 @@ internal static class Routed
             List<FolderRunDto> results;
             try
             {
-                results = await agent.SyncAsync(folder.FolderId, allowMassDelete, ct);
+                results = await agent.SyncAsync(folder.FolderId, allowMassDelete, ct, ignore);
             }
             finally
             {
@@ -123,7 +144,7 @@ internal static class Routed
             }
             foreach (var r in results)
             {
-                output.WriteLine($"  {(r.Ok ? "" : "FAILED: ")}{r.Message}");
+                output.WriteLine($"  {(r.Ok ? r.Deferred && ignore is not null ? "Not synced: " : "" : "FAILED: ")}{r.Message}");
                 if (!r.Ok) failed++;
             }
         }

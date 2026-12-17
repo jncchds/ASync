@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  detachFolderDevice, getAlertIncidents, getDevices, getFolders, getStorageBackends, syncFolderDeviceNow,
+  cancelFolderDeviceRun, detachFolderDevice, getAlertIncidents, getDevices, getFolders, getStorageBackends, syncFolderDeviceNow,
   type AlertIncident, type Device, type Folder, type FolderDevice, type FolderUsage,
 } from '../api'
 import ConvertFolderDialog from '../components/ConvertFolderDialog'
@@ -12,6 +12,7 @@ import PlainFileBrowser from '../components/PlainFileBrowser'
 import PurgeList from '../components/PurgeList'
 import RecoveryKeyDialog from '../components/RecoveryKeyDialog'
 import SnapshotBrowser from '../components/SnapshotBrowser'
+import SyncNowDialog from '../components/SyncNowDialog'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
 import { MoreMenu } from '../components/ui/MoreMenu'
 import { StatusPill } from '../components/ui/StatusPill'
@@ -280,21 +281,39 @@ function DeviceRow({ folder: f, member: d, devices, alert, onEdit, onMove, onRem
   onRemove: () => void
 }) {
   // Removed on the Devices page (adding a computer or phone again makes a new device): it no longer syncs.
-  const gone = !devices.some(x => x.id === d.deviceId)
+  const device = devices.find(x => x.id === d.deviceId)
+  const gone = !device
   /** Sync now: what the server said (the device was told, woken, or could not be reached). */
   const [syncNote, setSyncNote] = useState<string | null>(null)
+  /** The last Sync now kept some run conditions: if the device then waits for them, the row says so plainly. */
+  const [keptConditions, setKeptConditions] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const sync = useAction()
+  const stop = useAction()
+  const hasConditions = d.conditions.unmeteredOnly || d.conditions.chargingOnly || d.conditions.batteryNotLow
+  const running = !!d.runningSince
 
+  /** Sync now: at once without run conditions; otherwise the choice of which to ignore. */
   const syncNow = async () => {
     setSyncNote(null)
+    setKeptConditions(false)
+    if (hasConditions) { setChoosing(true); return }
     let text = ''
     if (await sync.run(async () => { text = await syncFolderDeviceNow(f.id, d.deviceId) }, { fallback: 'Could not reach the device.' })) setSyncNote(text)
   }
 
+  const stopRun = async () => {
+    setSyncNote(null)
+    let text = ''
+    if (await stop.run(async () => { text = await cancelFolderDeviceRun(f.id, d.deviceId) }, { fallback: 'Could not reach the device.' })) setSyncNote(text)
+  }
+
   const state = gone
     ? <StatusPill tone="danger" title="Removed from your account; it no longer syncs. After a reinstall, use Reclaim… on Devices; or move its settings to another device, or remove it here.">Removed device</StatusPill>
+    : running ? <StatusPill tone="accent" title={`Since ${formatDate(d.runningSince!)}`}>{f.mode === 'Backup' ? 'Backing up' : 'Syncing'}</StatusPill>
     : alert ? <StatusPill tone={alertTone(alert.kind)} title={alert.detail}>⚠ {ALERT_KIND_LABELS[alert.kind]}</StatusPill>
     : d.paused ? <StatusPill tone="warning">Paused</StatusPill>
+    : d.waiting ? <StatusPill title={d.waiting}>Waiting</StatusPill>
     : null
 
   return (
@@ -338,8 +357,17 @@ function DeviceRow({ folder: f, member: d, devices, alert, onEdit, onMove, onRem
         {d.changesWaitingUntil && (
           <span className="hint" title={formatDate(d.changesWaitingUntil)}>Changes waiting: syncs {relativeTime(d.changesWaitingUntil)}</span>
         )}
-        {syncNote && <span className="hint success-text">{syncNote}</span>}
+        {keptConditions && d.waiting && !running
+          ? <span className="hint error-text">Did not start: {d.waiting}. It syncs by itself once that holds, or use Sync now and ignore it.</span>
+          : d.waiting && !running && <span className="hint">{d.waiting}</span>}
+        {syncNote && !(keptConditions && d.waiting) && <span className="hint success-text">{syncNote}</span>}
         {sync.error && <span className="hint error-text">{sync.error}</span>}
+        {stop.error && <span className="hint error-text">{stop.error}</span>}
+        {choosing && (
+          <SyncNowDialog folder={f} member={d} device={device}
+            onSent={(text, keeps) => { setChoosing(false); setSyncNote(text); setKeptConditions(keeps) }}
+            onCancel={() => setChoosing(false)} />
+        )}
       </td>
       <td className="actions-cell">
         <div className="row-actions">
@@ -347,10 +375,17 @@ function DeviceRow({ folder: f, member: d, devices, alert, onEdit, onMove, onRem
             ? <button className="secondary small" onClick={onMove}
                 title={`Give another device ${d.deviceName}'s folder path, ignore list and settings; ${d.deviceName} leaves the folder`}>Move to…</button>
             : <>
-                <button className="secondary small" onClick={() => void syncNow()} disabled={sync.busy || d.paused}
-                  title={d.paused ? 'Paused on this device: resume it first' : `Ask ${d.deviceName} to sync this folder now (its run conditions do not apply)`}>
-                  {sync.busy ? 'Asking…' : 'Sync now'}
-                </button>
+                {running
+                  ? <button className="danger small" onClick={() => void stopRun()} disabled={stop.busy}
+                      title={`Stop this run on ${d.deviceName}: what was transferred stays, and it continues when next due`}>
+                      {stop.busy ? 'Stopping…' : 'Stop'}
+                    </button>
+                  : <button className="secondary small" onClick={() => void syncNow()} disabled={sync.busy || d.paused}
+                      title={d.paused ? 'Paused on this device: resume it first'
+                        : hasConditions ? `Ask ${d.deviceName} to sync this folder now; choose which run conditions to ignore`
+                        : `Ask ${d.deviceName} to sync this folder now`}>
+                      {sync.busy ? 'Asking…' : hasConditions ? 'Sync now…' : 'Sync now'}
+                    </button>}
                 <button className="secondary small" onClick={onEdit}>Edit</button>
               </>}
           <MoreMenu items={[{ label: 'Remove from folder…', danger: true, onClick: onRemove }]} />

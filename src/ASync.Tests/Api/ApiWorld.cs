@@ -138,6 +138,14 @@ public sealed class ApiWorld : IAsyncLifetime
         return (await response.Content.ReadFromJsonAsync<T>(Json))!;
     }
 
+    public async Task<T> GetAsync<T>(string url, string? token)
+    {
+        using var response = await SendAsync(HttpMethod.Get, url, token);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"GET {url}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        return (await response.Content.ReadFromJsonAsync<T>(Json))!;
+    }
+
     public Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, string? token, object? body = null)
     {
         var request = new HttpRequestMessage(method, url);

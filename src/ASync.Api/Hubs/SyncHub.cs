@@ -35,7 +35,7 @@ public class SyncHub(DeviceConnections connections, ISyncNotifier notifier, ILog
         {
             logger.LogInformation("Device {DeviceId} disconnected.", gone.DeviceId);
             await notifier.ToUserAsync(gone.UserId, SyncEvents.DeviceStatus, gone.DeviceId);
-            foreach (var folderId in connections.ClearChangesWaitingIfOffline(gone.DeviceId))
+            foreach (var folderId in connections.ClearChangesWaitingIfOffline(gone.DeviceId).Union(connections.ClearLiveIfOffline(gone.DeviceId)))
                 await notifier.ToUserAsync(gone.UserId, SyncEvents.FolderStatus, folderId, gone.DeviceId);
         }
         await base.OnDisconnectedAsync(exception);
@@ -60,6 +60,18 @@ public class SyncHub(DeviceConnections connections, ISyncNotifier notifier, ILog
     {
         if (Context.User?.DeviceId() is not Guid deviceId) throw new HubException("Only devices report their folders' state.");
         connections.SetChangesWaiting(deviceId, folderId, until);
+        await notifier.ToUserAsync(Context.User.UserId(), SyncEvents.FolderStatus, folderId, deviceId);
+    }
+
+    /// <summary>
+    /// A device telling what a folder does now: running since when, or waiting for its run conditions (and why); an empty
+    /// state when neither. Devices only; kept in memory while the device is connected, shown on the person's Folders page
+    /// (with Stop while it runs).
+    /// </summary>
+    public async Task ReportFolderState(int folderId, FolderLiveStateDto state)
+    {
+        if (Context.User?.DeviceId() is not Guid deviceId) throw new HubException("Only devices report their folders' state.");
+        connections.SetLive(deviceId, folderId, state);
         await notifier.ToUserAsync(Context.User.UserId(), SyncEvents.FolderStatus, folderId, deviceId);
     }
 }
@@ -107,6 +119,28 @@ public class DeviceConnections(ILogger<DeviceConnections> logger)
         var folders = new List<int>();
         foreach (var key in _changesWaiting.Keys)
             if (key.Device == deviceId && _changesWaiting.TryRemove(key, out _)) folders.Add(key.Folder);
+        return folders;
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid Device, int Folder), FolderLiveStateDto> _live = new();
+
+    /// <summary>A device's report of what a folder does now (an empty state forgets it). The waiting reason is cut to 300 characters.</summary>
+    public void SetLive(Guid deviceId, int folderId, FolderLiveStateDto state)
+    {
+        if (state.IsEmpty) _live.TryRemove((deviceId, folderId), out _);
+        else _live[(deviceId, folderId)] = state with { Waiting = state.Waiting is { Length: > 300 } w ? w[..300] : state.Waiting };
+    }
+
+    /// <summary>What the device last reported doing with the folder (null: nothing, or it is offline).</summary>
+    public FolderLiveStateDto? Live(Guid deviceId, int folderId) => _live.TryGetValue((deviceId, folderId), out var state) ? state : null;
+
+    /// <summary>The device went offline (no connection left): its folders' live state is forgotten. Returns those folders.</summary>
+    public List<int> ClearLiveIfOffline(Guid deviceId)
+    {
+        if (IsConnected(deviceId)) return [];
+        var folders = new List<int>();
+        foreach (var key in _live.Keys)
+            if (key.Device == deviceId && _live.TryRemove(key, out _)) folders.Add(key.Folder);
         return folders;
     }
 

@@ -73,8 +73,9 @@ public sealed class ControlClient : IAsyncDisposable
     public async Task<AgentStatusDto> StatusAsync(CancellationToken ct = default) =>
         (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.Status }, ct)).Status ?? throw new InvalidDataException("No status in the answer.");
 
-    public async Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete = false, CancellationToken ct = default) =>
-        (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.Sync, FolderId = folderId, AllowMassDelete = allowMassDelete }, ct)).Results ?? [];
+    /// <summary><paramref name="ignore"/>: the run conditions the run ignores (null: all).</summary>
+    public async Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete = false, CancellationToken ct = default, RunConditionsDto? ignore = null) =>
+        (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.Sync, FolderId = folderId, AllowMassDelete = allowMassDelete, Ignore = ignore }, ct)).Results ?? [];
 
     public async Task<string> SetPausedAsync(int folderId, bool paused, CancellationToken ct = default) =>
         (await SendAsync(new ControlRequest { Op = paused ? ControlProtocol.Ops.Pause : ControlProtocol.Ops.Resume, FolderId = folderId }, ct)).Message ?? "";

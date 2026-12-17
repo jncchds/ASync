@@ -22,6 +22,11 @@ var folderOption = new Option<int>("--folder", "-f") { Description = "Folder id 
 var optionalFolderOption = new Option<int?>("--folder", "-f") { Description = "Only this folder." };
 var massDeleteOption = new Option<bool>("--allow-mass-delete") { Description = "Allow a sync to delete more than half of a folder's files." };
 var progressOption = new Option<bool>("--progress") { Description = "Print a line for every part of a large upload the server has stored." };
+var keepConditionsOption = new Option<string?>("--keep-conditions")
+{
+    Description = "Keep these run conditions of the folders (wifi, charging, battery, or all; comma-separated) instead of ignoring them: "
+        + "a folder whose kept condition does not hold is not synced now, and says why.",
+};
 var noBrowseOption = new Option<bool>("--no-browse") { Description = "Never let the web UI browse this device's folders (also: ASYNC_ALLOW_BROWSE=0)." };
 var passphraseFileOption = new Option<string?>("--passphrase-file") { Description = "Read the passphrase from this file (else ASYNC_PASSPHRASE, else ask)." };
 
@@ -161,7 +166,8 @@ Define("sync", "Sync (or back up) folders once, now (through the running agent, 
 {
     if (await AgentAsync(ctx, ct) is { } running)
         await using (running)
-            return await Routed.SyncAsync(running, p.GetValue(optionalFolderOption), p.GetValue(massDeleteOption), p.GetValue(progressOption), Console.Out, ct);
+            return await Routed.SyncAsync(running, p.GetValue(optionalFolderOption), p.GetValue(massDeleteOption), p.GetValue(progressOption), Console.Out, ct,
+                Routed.IgnoredConditions(p.GetValue(keepConditionsOption)));
     await using var agent = new SyncAgent(ctx.Api, ctx.Store, ctx.Loggers.CreateLogger("sync"))
     {
         AllowMassDeletion = p.GetValue(massDeleteOption),
@@ -173,16 +179,31 @@ Define("sync", "Sync (or back up) folders once, now (through the running agent, 
         throw new CliException(only is null
             ? "No folders yet: assign some to this device in the web UI."
             : $"Folder {only} is not assigned to this device. `async-cli folders` lists the ones that are.");
+    var ignore = Routed.IgnoredConditions(p.GetValue(keepConditionsOption));
     var failed = 0;
     foreach (var folder in folders)
     {
         Console.WriteLine($"{folder.Name}…");
+        if (ignore is not null && RunConditions.Blocked(folder.Conditions?.Without(ignore), DesktopConditions.Instance.Read()) is { } why)
+        {
+            Console.WriteLine($"  Not synced: {why}.");
+            continue;
+        }
         var result = await agent.RunFolderAsync(folder, ct);
         Console.WriteLine($"  {(result.Ok ? "" : "FAILED: ")}{result.Message}");
         if (!result.Ok) failed++;
     }
     return failed == 0 ? 0 : 1;
-}, optionalFolderOption, massDeleteOption, progressOption);
+}, optionalFolderOption, massDeleteOption, progressOption, keepConditionsOption);
+
+Define("stop", "Stop the runs in progress (all folders, or --folder): what was transferred stays; they continue when next due.", async (ctx, p, ct) =>
+{
+    if (await AgentAsync(ctx, ct) is not { } running)
+        throw new CliException("The agent is not running, so nothing runs in the background (a `sync` in another terminal stops with Ctrl+C).");
+    await using (running)
+        Console.WriteLine(await running.CancelAsync(p.GetValue(optionalFolderOption), ct));
+    return 0;
+}, optionalFolderOption);
 
 Define("run", "Keep syncing: on schedule, on file changes and when other devices change folders. Enrolls first from ASYNC_SERVER/ASYNC_ENROLL_CODE if needed.",
     async (ctx, p, ct) =>

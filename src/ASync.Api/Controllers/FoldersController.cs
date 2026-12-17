@@ -30,9 +30,17 @@ public class FoldersController(IFolderRepository folders, FolderService service,
             .ToList();
     }
 
-    /// <summary>The devices' live state the server only keeps in memory: local changes waiting for the quiet period.</summary>
+    /// <summary>The devices' live state the server only keeps in memory: local changes waiting for the quiet period, a run in
+    /// progress, runs waiting for the run conditions.</summary>
     private static FolderDto WithLive(FolderDto dto, Hubs.DeviceConnections? live) => live is null ? dto :
-        dto with { Devices = [.. dto.Devices.Select(d => d with { ChangesWaitingUntil = live.ChangesWaiting(d.DeviceId, dto.Id) })] };
+        dto with
+        {
+            Devices = [.. dto.Devices.Select(d =>
+            {
+                var now = live.Live(d.DeviceId, dto.Id);
+                return d with { ChangesWaitingUntil = live.ChangesWaiting(d.DeviceId, dto.Id), RunningSince = now?.RunningSince, Waiting = now?.Waiting };
+            })],
+        };
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<FolderDto>> Get(int id, [FromServices] Hubs.DeviceConnections? live = null) =>
@@ -157,13 +165,14 @@ public class FoldersController(IFolderRepository folders, FolderService service,
     }
 
     /// <summary>
-    /// Sync now for one device of the folder: a connected device gets <see cref="SyncEvents.SyncNow"/>; one that is not
-    /// is woken by push when it can be (it then syncs its folders); otherwise 409, it syncs when it next connects.
+    /// Sync now for one device of the folder: a connected device gets <see cref="SyncEvents.SyncNow"/> with the run conditions
+    /// it ignores (<see cref="SyncNowRequest.Ignore"/>; no body ignores them all); one that is not is woken by push when it can
+    /// be (it then syncs its folders, as its conditions allow); otherwise 409, it syncs when it next connects.
     /// </summary>
     [HttpPost("{id:int}/devices/{deviceId:guid}/sync")]
     [EnableRateLimiting(RateLimits.Browse)] // the per-person budget for requests that reach devices
     public async Task<IActionResult> SyncNow(int id, Guid deviceId, [FromServices] DeviceConnections connections,
-        [FromServices] ISyncNotifier notifier, [FromServices] Services.Push.PushService push)
+        [FromServices] ISyncNotifier notifier, [FromServices] Services.Push.PushService push, [FromBody] SyncNowRequest? req = null)
     {
         if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         var membership = folder.Devices.FirstOrDefault(d => d.DeviceId == deviceId);
@@ -173,8 +182,12 @@ public class FoldersController(IFolderRepository folders, FolderService service,
 
         if (connections.IsConnected(deviceId))
         {
-            await notifier.ToDevicesAsync([deviceId], SyncEvents.SyncNow, folder.Id);
-            return Ok(new { message = $"{device.Name} is syncing \"{folder.Name}\" now." });
+            var ignore = req?.Ignore ?? RunConditionsDto.All;
+            await notifier.ToDevicesAsync([deviceId], SyncEvents.SyncNow, folder.Id, ignore);
+            var honoured = FolderMapper.Conditions(membership).Without(ignore);
+            return Ok(new { message = honoured.Any
+                ? $"{device.Name} was asked to sync \"{folder.Name}\" as soon as its remaining conditions allow."
+                : $"{device.Name} is syncing \"{folder.Name}\" now." });
         }
         if (push.CanWake(device))
         {
@@ -184,6 +197,23 @@ public class FoldersController(IFolderRepository folders, FolderService service,
             return Conflict(new { message = $"{device.Name} is offline and could not be woken: {woken.Message}" });
         }
         return Conflict(new { message = $"{device.Name} is offline. It syncs \"{folder.Name}\" when it next connects." });
+    }
+
+    /// <summary>
+    /// Stops the run of the folder on one device (<see cref="SyncEvents.CancelRun"/>): what was transferred stays, and the
+    /// device runs the folder again when it is next due. 409 when the device is not connected.
+    /// </summary>
+    [HttpPost("{id:int}/devices/{deviceId:guid}/cancel")]
+    [EnableRateLimiting(RateLimits.Browse)]
+    public async Task<IActionResult> CancelRun(int id, Guid deviceId, [FromServices] DeviceConnections connections, [FromServices] ISyncNotifier notifier)
+    {
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        var membership = folder.Devices.FirstOrDefault(d => d.DeviceId == deviceId);
+        if (membership?.Device is not { } device) return NotFound(new { message = "That device is not part of this folder." });
+        if (!connections.IsConnected(deviceId))
+            return Conflict(new { message = $"{device.Name} is offline, so it cannot be told to stop. A run it had going ends with it." });
+        await notifier.ToDevicesAsync([deviceId], SyncEvents.CancelRun, folder.Id);
+        return Ok(new { message = $"{device.Name} was told to stop syncing \"{folder.Name}\"; it continues when next due." });
     }
 
     private ActionResult<FolderDto> Outcome(ServiceResult<Core.Models.Folder> result) =>

@@ -99,7 +99,9 @@
                   <Button Classes="small" Content="Unlock…" Command="{Binding UnlockCommand}" IsVisible="{Binding CanBeUnlocked}" />
                   <Button Classes="small" Name="SetUpEncryption" Content="Set up encryption…" Command="{Binding SetUpEncryptionCommand}" IsVisible="{Binding NeedsSetup}" />
                   <Button Classes="small" Content="Choose folder…" Command="{Binding ChooseFolderCommand}" IsVisible="{Binding NeedsPath}" />
-                  <Button Classes="small" Content="{Binding RunNowText}" Command="{Binding SyncNowCommand}" IsVisible="{Binding ShowRunNow}" />
+                  <Button Classes="small" Name="RunNow" Content="{Binding RunNowText}" Command="{Binding AskSyncNowCommand}" IsVisible="{Binding ShowRunNow}" />
+                  <Button Classes="small danger" Name="StopRun" Content="Stop" Command="{Binding StopCommand}" IsVisible="{Binding IsRunning}"
+                          ToolTip.Tip="Stop this run: what was transferred stays, and it continues when next due" />
                   <Button Classes="small secondary" Content="Open folder" Command="{Binding OpenFolderCommand}" IsVisible="{Binding ShowFolderButtons}" />
                   <Button Classes="small secondary" Name="ChoosePhotos" Content="Photos…" Command="{Binding ChoosePhotosCommand}" IsVisible="{Binding IsPhotos}" />
                   <Button Classes="small secondary" Name="ChooseCollections" Content="{Binding ChooseCollectionsText}" Command="{Binding ChooseCollectionsCommand}"

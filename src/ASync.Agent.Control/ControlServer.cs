@@ -12,7 +12,8 @@ public interface IControlHandler
 {
     HelloDto Hello();
     Task<AgentStatusDto> StatusAsync(CancellationToken ct);
-    Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete, CancellationToken ct);
+    /// <summary><paramref name="ignore"/>: the run conditions the run ignores (null: all).</summary>
+    Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete, CancellationToken ct, RunConditionsDto? ignore = null);
     Task<string> SetPausedAsync(int folderId, bool paused, CancellationToken ct);
     Task<string> SetPathAsync(int folderId, string path, CancellationToken ct);
     Task<string> UnlockAsync(int folderId, string secret, CancellationToken ct);
@@ -226,7 +227,7 @@ public sealed class ControlServer : IAsyncDisposable
             {
                 ControlProtocol.Ops.Hello => new ControlResponse { Id = r.Id, Ok = true, Hello = _handler.Hello() },
                 ControlProtocol.Ops.Status => new ControlResponse { Id = r.Id, Ok = true, Status = await _handler.StatusAsync(ct) },
-                ControlProtocol.Ops.Sync => new ControlResponse { Id = r.Id, Ok = true, Results = await _handler.SyncAsync(r.FolderId, r.AllowMassDelete, ct) },
+                ControlProtocol.Ops.Sync => new ControlResponse { Id = r.Id, Ok = true, Results = await _handler.SyncAsync(r.FolderId, r.AllowMassDelete, ct, r.Ignore) },
                 ControlProtocol.Ops.Pause => new ControlResponse { Id = r.Id, Ok = true, Message = await _handler.SetPausedAsync(Folder(), true, ct) },
                 ControlProtocol.Ops.Resume => new ControlResponse { Id = r.Id, Ok = true, Message = await _handler.SetPausedAsync(Folder(), false, ct) },
                 ControlProtocol.Ops.SetPath => new ControlResponse

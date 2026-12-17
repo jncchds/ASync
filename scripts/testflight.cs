@@ -133,11 +133,7 @@ async Task<int> ReleaseAsync(HttpClient http, Action signIn, string app, string 
     }
 
     Say($"Adding it to {external.Count} external group(s).");
-    if (!dryRun)
-        await SendAsync(http, HttpMethod.Post, $"/v1/builds/{id}/relationships/betaGroups", new JsonObject
-        {
-            ["data"] = new JsonArray([.. external.Select(g => (JsonNode)new JsonObject { ["type"] = "betaGroups", ["id"] = (string)g["id"]! })]),
-        });
+    if (!dryRun) await AddToGroupsAsync(http, signIn, id, [.. external.Select(g => (string)g["id"]!)], Say);
 
     // Testers are told, and the build is handed out, by Apple itself once it is approved.
     var detail = await GetOneAsync(http, $"/v1/builds/{id}/buildBetaDetail");
@@ -177,6 +173,57 @@ static JsonObject Body(string type, string? id, JsonObject? attributes, string? 
     if (attributes is not null) data["attributes"] = attributes;
     if (build is not null) data["relationships"] = new JsonObject { ["build"] = new JsonObject { ["data"] = new JsonObject { ["type"] = "builds", ["id"] = build } } };
     return new JsonObject { ["data"] = data };
+}
+
+// The build to the groups. App Store Connect has answered 404 ("no resource of type 'builds'") here for a build it had just listed
+// as processed (v1.4.0), and the run then stopped short of the public testers: a 404 is tried again for up to 15 minutes, each
+// time also from the groups' side (the same link, made through POST /v1/betaGroups/{id}/relationships/builds).
+static async Task AddToGroupsAsync(HttpClient http, Action signIn, string build, List<string> groups, Action<string> say)
+{
+    var until = DateTimeOffset.UtcNow.AddMinutes(15);
+    for (var attempt = 1; ; attempt++)
+    {
+        var (status, text) = await TrySendAsync(http, HttpMethod.Post, $"/v1/builds/{build}/relationships/betaGroups", new JsonObject
+        {
+            ["data"] = new JsonArray([.. groups.Select(g => (JsonNode)new JsonObject { ["type"] = "betaGroups", ["id"] = g })]),
+        });
+        if (status is >= 200 and < 300) return;
+        if (status == 404)
+        {
+            var added = 0;
+            foreach (var group in groups)
+            {
+                var (groupStatus, _) = await TrySendAsync(http, HttpMethod.Post, $"/v1/betaGroups/{group}/relationships/builds", new JsonObject
+                {
+                    ["data"] = new JsonArray(new JsonObject { ["type"] = "builds", ["id"] = build }),
+                });
+                if (groupStatus is >= 200 and < 300) added++;
+            }
+            if (added == groups.Count)
+            {
+                say("Added from the groups' side (the build's side answered 404).");
+                return;
+            }
+        }
+        var transient = status is 404 or 409 or 429 or >= 500 or 0;
+        if (!transient || DateTimeOffset.UtcNow >= until)
+            throw new Failure($"POST /v1/builds/{build}/relationships/betaGroups: {status} {text}");
+        say($"App Store Connect answered {status} (attempt {attempt}); trying again in a minute.");
+        await Task.Delay(TimeSpan.FromMinutes(1));
+        signIn(); // a token lasts 15 minutes
+    }
+}
+
+/// <summary>The status (0: no answer) and body of a request that may fail.</summary>
+static async Task<(int Status, string Text)> TrySendAsync(HttpClient http, HttpMethod method, string path, JsonObject body)
+{
+    try
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
+        using var response = await http.SendAsync(request);
+        return ((int)response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+    catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return (0, e.Message); }
 }
 
 static async Task SendAsync(HttpClient http, HttpMethod method, string path, JsonObject body)

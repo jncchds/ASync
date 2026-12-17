@@ -108,11 +108,30 @@ public record FolderDeviceDto(
     DateTime? LastSyncAt, bool? LastSyncOk, string? LastSyncMessage, RunConditionsDto? Conditions = null,
     MediaSelectionDto? Media = null, MediaCountsDto? MediaCounts = null,
     CollectionSelectionDto? Collections = null, CollectionCountsDto? CollectionCounts = null, DateTimeOffset? ChangesWaitingUntil = null,
-    string[]? Excludes = null);
+    string[]? Excludes = null, DateTimeOffset? RunningSince = null, string? Waiting = null);
+
+/// <summary>
+/// What a connected device tells the server about one of its folders now, for the web UI (kept in memory while it is
+/// connected): <paramref name="RunningSince"/> while a sync or backup runs, <paramref name="Waiting"/> while its run
+/// conditions hold runs back ("Waiting for Wi-Fi…").
+/// </summary>
+public record FolderLiveStateDto(DateTimeOffset? RunningSince = null, string? Waiting = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsEmpty => RunningSince is null && Waiting is null;
+}
+
+/// <summary>
+/// Sync now for one device of a folder. <paramref name="Ignore"/>: which of the device's run conditions this run ignores
+/// (a flag set = ignored); null ignores them all, as Sync now always did. A condition that is not ignored and does not hold
+/// makes the device wait (it says why, and runs once it holds).
+/// </summary>
+public record SyncNowRequest(RunConditionsDto? Ignore = null);
 
 /// <summary>
 /// When a device may run a folder by itself (its interval, file changes, wake-ups): only on unmetered networks, only
-/// while charging, not on a low battery. All false = always. A person's "Sync now" ignores them. Platforms honour what
+/// while charging, not on a low battery. All false = always. A person's "Sync now" ignores those they choose (all by
+/// default; see <see cref="SyncNowRequest"/>). Platforms honour what
 /// they can see (see AGENTS.md "Run conditions"): Android all three; desktops the power rules, metered networks on Linux
 /// (NetworkManager).
 /// </summary>
@@ -121,6 +140,17 @@ public record RunConditionsDto(bool UnmeteredOnly = false, bool ChargingOnly = f
     public static readonly RunConditionsDto None = new();
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Any => UnmeteredOnly || ChargingOnly || BatteryNotLow;
+
+    /// <summary>Every condition: as <c>Ignore</c> of a run, one that ignores them all.</summary>
+    public static readonly RunConditionsDto All = new(true, true, true);
+
+    /// <summary>These rules without the ones <paramref name="ignored"/> names (null: nothing ignored).</summary>
+    public RunConditionsDto Without(RunConditionsDto? ignored) => ignored is null ? this
+        : new(UnmeteredOnly && !ignored.UnmeteredOnly, ChargingOnly && !ignored.ChargingOnly, BatteryNotLow && !ignored.BatteryNotLow);
+
+    /// <summary>The conditions either names (null counts as none).</summary>
+    public static RunConditionsDto? Union(RunConditionsDto? a, RunConditionsDto? b) => a is null ? b : b is null ? a
+        : new(a.UnmeteredOnly || b.UnmeteredOnly, a.ChargingOnly || b.ChargingOnly, a.BatteryNotLow || b.BatteryNotLow);
 }
 
 /// <summary>
@@ -287,10 +317,13 @@ public static class SyncEvents
     /// <summary>Args: folderId, deviceId (absent for server maintenance). A sync, prune or check finished (for web UIs).</summary>
     public const string FolderStatus = "folder.status";
     /// <summary>
-    /// Args: folderId. Sent to one device: its owner pressed Sync now for it in the web UI. It runs the folder as its own
-    /// Sync now does (run conditions do not apply). Agents that do not know it ignore it.
+    /// Args: folderId, and (newer servers) the <see cref="RunConditionsDto"/> of conditions the run ignores. Sent to one
+    /// device: its owner pressed Sync now for it in the web UI. It runs the folder as its own Sync now does; without the
+    /// second argument every condition is ignored. Agents that do not know it ignore it.
     /// </summary>
     public const string SyncNow = "folder.sync";
+    /// <summary>Args: folderId. Sent to one device: its owner pressed Stop in the web UI. It stops that folder's run, if one runs.</summary>
+    public const string CancelRun = "folder.cancel";
     /// <summary>No args. Sent to a device as it is removed from the account: it should check its sign-in and stop.</summary>
     public const string DeviceRevoked = "device.revoked";
     /// <summary>No args. Alert incidents of the person opened, changed or closed: fetch <c>GET /api/alerts/incidents</c> again.</summary>

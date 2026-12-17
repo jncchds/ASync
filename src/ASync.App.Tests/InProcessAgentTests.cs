@@ -30,7 +30,7 @@ public class InProcessAgentTests
         }
 
         public Task<AgentStatusDto> StatusAsync(CancellationToken ct) => Task.FromResult(Answer("status", Status));
-        public Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete, CancellationToken ct) =>
+        public Task<List<FolderRunDto>> SyncAsync(int? folderId, bool allowMassDelete, CancellationToken ct, RunConditionsDto? ignore = null) =>
             Task.FromResult(Answer($"sync {folderId} {allowMassDelete}", new List<FolderRunDto> { new(1, "Docs", true, "1 up", false, DateTimeOffset.UtcNow) }));
         public Task<string> SetPausedAsync(int folderId, bool paused, CancellationToken ct) => Task.FromResult(Answer($"pause {folderId} {paused}", "paused"));
         public Task<string> SetPathAsync(int folderId, string path, CancellationToken ct) => Task.FromResult(Answer($"set-path {folderId} {path}", "moved"));

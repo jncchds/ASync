@@ -1,5 +1,6 @@
 using ASync.Agent.Control;
 using ASync.App.Services;
+using ASync.Contracts;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -436,13 +437,45 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Sync every folder now, every run condition ignored (the automation's; people get <see cref="AskSyncAllCommand"/>).</summary>
     [RelayCommand]
-    private Task SyncAll() => RunAsync(async (s, ct) =>
+    private Task SyncAll() => SyncAllAsync(null);
+
+    /// <summary>The run conditions any folder of this device has (null: none), which Sync all offers to ignore.</summary>
+    public RunConditionsDto? AllConditions =>
+        (Status?.Folders ?? []).Where(f => !f.Paused).Select(f => f.Conditions).Aggregate((RunConditionsDto?)null, RunConditionsDto.Union) is { Any: true } any
+            ? any : null;
+
+    /// <summary>
+    /// Sync all (the top bar, the tray): at once when no folder has run conditions here; otherwise a choice of the ones to ignore,
+    /// each with whether it holds now (<see cref="SyncChoiceViewModel"/>).
+    /// </summary>
+    [RelayCommand]
+    private async Task AskSyncAll()
+    {
+        if (AllConditions is not { } conditions)
+        {
+            await SyncAllAsync(null);
+            return;
+        }
+        var choice = new SyncChoiceViewModel(this, "Sync every folder now", conditions, SyncAllAsync);
+        Push(choice);
+        await choice.LoadAsync();
+    }
+
+    private Task SyncAllAsync(RunConditionsDto? ignore) => RunAsync(async (s, ct) =>
     {
         ShowMessage("Syncing every folder…");
-        var results = await s.SyncAsync(null, ct);
+        var results = await s.SyncAsync(null, ct, ignore);
         var failed = results.Count(r => !r.Ok && !r.Skipped);
-        return failed == 0 ? $"Synced {results.Count} folder{(results.Count == 1 ? "" : "s")}." : $"{failed} of {results.Count} folders failed.";
+        // Folders that wait for the conditions this run kept: said at the top and as a notification.
+        var waiting = ignore is null ? [] : results.Where(r => r.Deferred).ToList();
+        var ran = results.Count - waiting.Count;
+        var text = failed == 0 ? $"Synced {ran} folder{(ran == 1 ? "" : "s")}." : $"{failed} of {results.Count} folders failed.";
+        if (waiting.Count == 0) return text;
+        var why = string.Join("; ", waiting.Select(r => $"{r.Name}: {r.Message}"));
+        Platform.Notify(waiting.Count == 1 ? $"{waiting[0].Name} did not sync" : $"{waiting.Count} folders did not sync", why);
+        return $"{text} Not now, they sync by themselves once their conditions hold — {why}.";
     });
 
     [RelayCommand]

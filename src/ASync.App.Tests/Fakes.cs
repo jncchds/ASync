@@ -62,7 +62,14 @@ internal sealed class FakeAgent : IAgentConnector, IAgentSession
     }
 
     public Task<AgentStatusDto> StatusAsync(CancellationToken ct) => Answer("status", Status);
-    public Task<List<FolderRunDto>> SyncAsync(int? folderId, CancellationToken ct) => Answer($"sync {folderId?.ToString() ?? "all"}", SyncResult(folderId));
+    /// <summary>What the last <c>sync</c> ignored of the run conditions (null: all).</summary>
+    public RunConditionsDto? LastIgnore { get; private set; }
+
+    public Task<List<FolderRunDto>> SyncAsync(int? folderId, CancellationToken ct, RunConditionsDto? ignore = null)
+    {
+        LastIgnore = ignore;
+        return Answer($"sync {folderId?.ToString() ?? "all"}", SyncResult(folderId));
+    }
     public Task<string> SetPausedAsync(int folderId, bool paused, CancellationToken ct) =>
         Answer($"{(paused ? "pause" : "resume")} {folderId}", $"folder {folderId} {(paused ? "paused" : "resumed")}");
     public Task<string> SetPathAsync(int folderId, string path, CancellationToken ct) => Answer($"set-path {folderId} {path}", $"now at {path}");
