@@ -190,14 +190,16 @@ static async Task AddToGroupsAsync(HttpClient http, Action signIn, string build,
         if (status is >= 200 and < 300) return;
         if (status == 404)
         {
+            if (attempt == 1) await DiagnoseAsync(http, build, say);
             var added = 0;
             foreach (var group in groups)
             {
-                var (groupStatus, _) = await TrySendAsync(http, HttpMethod.Post, $"/v1/betaGroups/{group}/relationships/builds", new JsonObject
+                var (groupStatus, groupText) = await TrySendAsync(http, HttpMethod.Post, $"/v1/betaGroups/{group}/relationships/builds", new JsonObject
                 {
                     ["data"] = new JsonArray(new JsonObject { ["type"] = "builds", ["id"] = build }),
                 });
                 if (groupStatus is >= 200 and < 300) added++;
+                else if (attempt == 1) say($"From the group's side: {groupStatus} {Detail(groupText)}");
             }
             if (added == groups.Count)
             {
@@ -212,6 +214,29 @@ static async Task AddToGroupsAsync(HttpClient http, Action signIn, string build,
         await Task.Delay(TimeSpan.FromMinutes(1));
         signIn(); // a token lasts 15 minutes
     }
+}
+
+// What App Store Connect says about a build it refuses to link (for the public log: states and codes only, no names).
+static async Task DiagnoseAsync(HttpClient http, string build, Action<string> say)
+{
+    foreach (var path in new[] { $"/v1/builds/{build}?fields[builds]=version,processingState,expired,usesNonExemptEncryption",
+                                 $"/v1/builds/{build}/buildBetaDetail", $"/v1/builds/{build}/betaAppReviewSubmission" })
+    {
+        try
+        {
+            using var response = await http.GetAsync(path);
+            var text = await response.Content.ReadAsStringAsync();
+            var attributes = response.IsSuccessStatusCode ? JsonNode.Parse(text)?["data"]?["attributes"]?.ToJsonString() : Detail(text);
+            say($"GET {path.Split('?')[0]}: {(int)response.StatusCode} {attributes}");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { say($"GET {path.Split('?')[0]}: {e.Message}"); }
+    }
+}
+
+static string Detail(string text)
+{
+    try { return (string?)JsonNode.Parse(text)?["errors"]?[0]?["detail"] ?? text; }
+    catch (System.Text.Json.JsonException) { return text.Length > 300 ? text[..300] : text; }
 }
 
 /// <summary>The status (0: no answer) and body of a request that may fail.</summary>

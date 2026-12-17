@@ -693,6 +693,9 @@ wait_state ".folders[] | select(.name == \"Phone docs\") | .waiting | strings | 
 shot folder-waiting
 else
   note "no mobile network on this emulator with Wi-Fi off ($(bgstate | jq -c .conditions)): the mobile-data checks are left out"
+  # The file the Wi-Fi checks below wait for, made now as the mobile-data branch would have.
+  echo "made while the phone had no mobile network" > "$work/cli-docs/on-mobile-data-$stamp.txt"
+  cli_sync
 fi
 adb shell svc wifi enable
 # The emulator's Wi-Fi does not always join its network again by itself.
@@ -703,7 +706,7 @@ ctl "bg-due $docs 5" >/dev/null
 wait_for 120 bash -c "adb shell cat /sdcard/ASyncSmoke/docs/on-mobile-data-$stamp.txt 2>/dev/null | grep -q mobile" \
   && pass "on Wi-Fi the file comes down" || fail "sync on wifi" "$(adb logcat -d -s ASync | tail -10)"
 wait_for 60 logged 'Background run of "Phone docs" (scheduled)' && pass "through the folder's job, now that its constraint holds" \
-  || fail "job on wifi" || fail "sync on wifi" "$(adb logcat -d -s ASync | tail -10)"
+  || fail "job on wifi" "$(adb logcat -d -s ASync | tail -10)"
 api PUT "/api/folders/$docs/devices" "{\"deviceId\":\"$device\",\"localPath\":\"$tree\",\"conditions\":{\"unmeteredOnly\":false,\"chargingOnly\":false,\"batteryNotLow\":false}}" >/dev/null
 
 section "background work: UnifiedPush wake-ups (ntfy)"

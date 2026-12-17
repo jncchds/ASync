@@ -1,5 +1,12 @@
 # Release notes
 
+## v1.6.0 — 2026-12-18
+
+- **Android emulator test:** when the emulator has no mobile network with Wi-Fi off, the test still makes the file its Wi-Fi
+  checks wait for (it failed v1.5.0's run though the app was fine).
+- **TestFlight:** when App Store Connect refuses to add a build to the public group, the log says what it reports about
+  the build (its state, export compliance, beta review), to find out why v1.4.0 and v1.5.0 were refused.
+
 ## v1.5.0 — 2026-12-17
 
 - **Sync now asks which conditions to ignore:** when a folder has *Run by itself only* conditions on a device (Wi-Fi,
