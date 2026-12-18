@@ -102,6 +102,9 @@ public sealed class Automation : BroadcastReceiver
                 if (arg.Length > 0) shell.Enroll.Server = arg;
                 await shell.Enroll.StartDeviceCodeCommand.ExecuteAsync(null);
                 return shell.Enroll.Pending?.UserCode ?? shell.Enroll.Error ?? "no code";
+            case "blank": // Settings → Blank screen, as its button; "blank state" only says whether it shows
+                if (arg != "state") new SettingsViewModel(shell).BlankScreenCommand.Execute(null);
+                return BlankScreen.IsOpen ? "shown" : "closed";
             case "scan":
                 _ = shell.Enroll.ScanCommand.ExecuteAsync(null); // returns when the scanner closes
                 return "scanner open";

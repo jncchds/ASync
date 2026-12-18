@@ -138,6 +138,17 @@
       </StackPanel>
     </Border>
 
+    <Border Classes="card" Name="BlankScreenCard" IsVisible="{Binding SupportsBlankScreen}">
+      <StackPanel Spacing="8">
+        <WrapPanel Classes="label-row">
+          <TextBlock Classes="h2" Text="Keep syncing with a black screen" VerticalAlignment="Center" />
+          <c:InfoButton Text="{Binding BlankScreenInfo}" />
+        </WrapPanel>
+        <TextBlock Classes="muted small" Text="For long syncs that keep being stopped in the background." TextWrapping="Wrap" />
+        <Button Classes="secondary" Name="BlankScreen" Content="Blank screen" Command="{Binding BlankScreenCommand}" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+
     <Border Classes="card">
       <StackPanel Spacing="6">
         <TextBlock Classes="h2" Text="About" />

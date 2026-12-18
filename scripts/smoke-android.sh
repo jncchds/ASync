@@ -597,6 +597,18 @@ if [[ -n "$shots" ]]; then
   sleep 2
 fi
 
+section "blank screen"
+ctl blank >/dev/null
+sleep 2
+[[ "$(ctl "blank state")" == shown ]] && pass "Settings → Blank screen covers the app" || fail "blank screen" "$(ctl "blank state")"
+[[ "$(adb shell dumpsys window windows)" == *KEEP_SCREEN_ON* ]] && pass "and keeps the phone awake" || fail "blank screen keeps the phone awake"
+shot blank-screen
+sleep 6 # the hint is gone
+adb shell input tap 300 600; sleep 1
+[[ "$(ctl "blank state")" == shown ]] && pass "one tap only shows the hint again" || fail "blank screen after one tap"
+adb shell input tap 300 600; sleep 2
+[[ "$(ctl "blank state")" == closed ]] && pass "the second tap leaves it" || fail "blank screen after two taps"
+
 if [[ -z "${SKIP_BACKGROUND:-}" ]]; then
 section "background work: WorkManager, battery, conditions"
 stamp=$(date +%s) # file names of this run: a rerun on a kept phone must not find the last run's files
