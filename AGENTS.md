@@ -1465,6 +1465,9 @@ anyway. Shapes are in `ASync.Contracts/Browse.cs`:
 people's endpoint, checked by `ApiSecurityTests`), rate-limited per person (`RateLimits.Browse`, 120 a minute: every click
 is one, and each makes the device read its disk).
 - Someone else's device: 404 (ownership before anything else, the mkdir body included).
+- **The folder list does not wait for the live connection.** `SyncAgent.RunAsync` opens the hub and fetches the folders side
+  by side (an iPhone woken by a push has about 15 seconds for the list), then fetches once more for what changed in between.
+  Both have a time limit (`ConnectLimit`), and the first fetch is retried within seconds (`AgentStartTests`).
 - **An asleep phone is woken.** Android freezes or ends the app in the background, and its hub connection goes; a
   device without a connection but with a UnifiedPush endpoint (and `Push__Mode` sending) is `Wakeable`, not `Offline`.
   Browsing it sends a `browse` wake-up (`IDeviceWaker` → `PushService.WakeAsync`, at most one per 20 seconds per device:

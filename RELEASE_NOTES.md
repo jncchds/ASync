@@ -1,5 +1,13 @@
 # Release notes
 
+## v1.7.0 — 2026-12-18
+
+- **iPhone wake-ups find their folders:** when iOS started the app fresh for a push or a background task, the app opened its
+  live connection first and only then asked for its folders, so a slow connection could end the wake-up with nothing synced
+  ("no folders (signed out, or the server did not answer)"). It now does both at once, gives up on a request that is never
+  answered, and tries again within seconds when the network is not up yet. The other apps and `async-cli` start the same way.
+  If it still happens, the log now says that the folder list did not arrive in time.
+
 ## v1.6.0 — 2026-12-18
 
 - **Purges and conversions survive a slow database:** when PostgreSQL did not answer in time ("The operation has timed

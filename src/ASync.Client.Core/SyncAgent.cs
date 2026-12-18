@@ -80,7 +80,13 @@ public sealed class SyncAgent : IAsyncDisposable
     private volatile bool _hubReconnecting;
     private volatile AgentConnection _connection = AgentConnection.Connecting;
     private volatile string? _problem;
-    private bool _loaded;
+    private volatile bool _loaded;
+
+    /// <summary>
+    /// How long opening the live connection, and fetching the folder list, may take before they count as failed and are tried
+    /// again: a connection that went dead without a word (a phone's network changed, or the system froze the app) has no end.
+    /// </summary>
+    internal TimeSpan ConnectLimit { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>The live-updates connection to the server (and whether the device was revoked).</summary>
     public AgentConnection Connection => _connection;
@@ -706,8 +712,9 @@ public sealed class SyncAgent : IAsyncDisposable
         SetConnection(AgentConnection.Connecting);
         try
         {
-            await ConnectHubAsync(ct);
-            await ReloadAsync(ct);
+            // Side by side: a phone that iOS woke for seconds needs its folders, also when the live connection is slow to open.
+            await Task.WhenAll(ConnectHubAsync(ct), LoadFoldersAsync(ct));
+            await ReloadAsync(ct); // what changed before the live connection was there to say so
             using var refresh = new PeriodicTimer(TimeSpan.FromMinutes(10)); // in case an event was missed
             while (await refresh.WaitForNextTickAsync(ct)) await ReloadAsync(ct);
         }
@@ -721,6 +728,20 @@ public sealed class SyncAgent : IAsyncDisposable
         }
     }
 
+    /// <summary>The first fetch of the folder list, tried again soon while it fails (a phone's network is often not up yet when it wakes).</summary>
+    private async Task LoadFoldersAsync(CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            // Short at first: a wake-up has about 15 seconds for this.
+            var limit = TimeSpan.FromSeconds(6 * (attempt + 1));
+            await ReloadAsync(ct, limit < ConnectLimit ? limit : ConnectLimit);
+            if (_loaded || _revoked is not null) return;
+            await Task.Delay(TimeSpan.FromSeconds(Math.Min(300, Math.Pow(2, Math.Min(attempt, 9)))), ct);
+            if (_loaded) return; // the live connection came up and loaded them
+        }
+    }
+
     private async Task ConnectHubAsync(CancellationToken ct)
     {
         _hub = new HubConnectionBuilder()
@@ -728,7 +749,9 @@ public sealed class SyncAgent : IAsyncDisposable
             {
                 // Reconnecting signs in afresh: the server closes a revoked device's connection while its token still
                 // looks valid, and only a sign-in tells the agent why.
-                try { return await _api.GetTokenAsync(CancellationToken.None, forceRefresh: _hubReconnecting); }
+                // Limited: one sign-in runs at a time, so one that hangs would hold up every other request.
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try { return await _api.GetTokenAsync(limit.Token, forceRefresh: _hubReconnecting); }
                 catch (DeviceRevokedException e) { Observe(e); throw; }
             })
             .WithAutomaticReconnect(new ForeverRetry())
@@ -796,9 +819,12 @@ public sealed class SyncAgent : IAsyncDisposable
 
     private async Task<bool> TryStartHubAsync(CancellationToken ct, bool logFailure)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(ConnectLimit);
         try
         {
-            await _hub!.StartAsync(ct);
+            try { await _hub!.StartAsync(limit.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("the server did not answer in time"); }
             _hubStartedAt = DateTimeOffset.UtcNow;
             SetConnection(AgentConnection.Connected);
             await ReportBrowseStateAsync(ct);
@@ -940,13 +966,22 @@ public sealed class SyncAgent : IAsyncDisposable
     }
 
     /// <summary>Fetches the folder list and starts, updates or stops workers to match.</summary>
-    public async Task ReloadAsync(CancellationToken ct)
+    public Task ReloadAsync(CancellationToken ct) => ReloadAsync(ct, ConnectLimit);
+
+    private async Task ReloadAsync(CancellationToken ct, TimeSpan timeout)
     {
         await _reloadGate.WaitAsync(ct);
         try
         {
             List<DeviceFolderDto> folders;
-            try { folders = await _api.GetFoldersAsync(ct); }
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(timeout);
+            try { folders = await _api.GetFoldersAsync(limit.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning("Could not fetch folders: the server did not answer within {Seconds:0} seconds.", timeout.TotalSeconds);
+                return;
+            }
             catch (Exception e) when (e is ApiException or HttpRequestException)
             {
                 Observe(e);

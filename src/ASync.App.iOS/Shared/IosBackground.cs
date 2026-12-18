@@ -488,7 +488,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
                     log($"Background: {kind} task runs {ids.Count} folder(s).");
                     results = await Task.WhenAll(ids.Select(id => run(id, expired)));
                 }
-                else log($"Background: {kind} task: no folders yet (signed out, or the server did not answer).");
+                else log($"Background: {kind} task: the folder list did not arrive in time.");
             }
             catch (OperationCanceledException) when (expired.IsCancellationRequested) { }
         }
@@ -518,7 +518,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         {
             if (!await waitForFolders(limit.Token))
             {
-                report?.Invoke($"Woken by the server ({reason}): no folders (signed out, or the server did not answer)");
+                report?.Invoke($"Woken by the server ({reason}): the folder list did not arrive in time, so nothing ran");
                 return IosWake.FetchResult.NoData;
             }
             var ids = BackgroundPlanner.FoldersToWake(_folders, reason);
