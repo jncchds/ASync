@@ -1,5 +1,13 @@
 # Release notes
 
+## v1.8.0 — 2026-12-18
+
+- **Releases no longer build everything again:** CI builds and tests each part once for the same sources, on a `ci/` branch,
+  on `main` or for a pull request, and a version tag publishes those packages. Macs and Windows runners are only used when
+  something they build has changed. The Docker images and the GitHub Release now come out together.
+- **Older clients are tested against a new server:** CI runs the last released `async-cli` against each server change, so a
+  change that would break installed clients shows before a release.
+
 ## v1.7.0 — 2026-12-18
 
 - **iPhone wake-ups find their folders:** when iOS started the app fresh for a push or a background task, the app opened its

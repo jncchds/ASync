@@ -1,16 +1,20 @@
 name: Build, test and release
 
-# A version tag (git tag v0.1.1 && git push origin v0.1.1) publishes the Docker images and a published GitHub Release
-# with the desktop installers, the async-cli archives and packages, the Android APK and the Velopack update feed, once
-# every test job has passed: installed apps see it at once. Pull requests run the tests and build every package (nothing is published); a manual run
-# (workflow_dispatch) builds and publishes the images of the chosen ref, and builds the packages without a release.
-# Pushes to main build and test everything too and publish nothing: they fill the caches (NuGet, npm, Docker layers)
-# that tag and pull request runs start from. A run reads only the caches of its own ref and of main, so without this
-# every tag built from nothing.
+# Everything is built and tested once per state of its sources, wherever that happens first, and reused from then on:
+#   - a push to a ci/<task> branch (scripts/ci.sh <task>) does what the change affects and keeps the packages;
+#   - a push to main finds the same sources done and normally builds nothing but the Docker layers for the cache;
+#   - a version tag (git tag v0.1.1 && git push origin v0.1.1) takes the packages kept for its sources and publishes them:
+#     the Docker images and a published GitHub Release with the desktop installers, the async-cli archives and packages,
+#     the Android APK and the Velopack update feed, which installed apps see at once. What is missing it builds first.
+# The `plan` job decides (.github/scripts/ci-parts.mjs: what each part depends on, and the artifacts that prove it was done);
+# its table is in the run's summary. ci/<task>-only-test (or e2e, desktop, packages, apk, several joined with "-") runs just
+# those, for a quick try: it leaves no proof. Pull requests do what they affect and publish nothing. A manual run
+# (workflow_dispatch) also pushes the images of the chosen ref, under their commit's tag only.
 on:
   push:
     branches:
       - main
+      - 'ci/**'
     # Not evaluated for tags.
     paths-ignore:
       - '**.md'
@@ -25,10 +29,49 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
-# Runners are pinned to an Ubuntu release (ubuntu-latest moves to a new one on GitHub's schedule): move them on purpose.
+permissions:
+  contents: read
+  actions: read # finding and downloading other runs' artifacts
+
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: 'false' # an artifact per image build that nobody reads
+
+# Runners are pinned to a release (the -latest labels move to a new one on GitHub's schedule): move them on purpose
+# (Windows and macOS: in ci-parts.mjs). Every job has a time limit: GitHub's own is 6 hours.
+# Jobs a run does not need are skipped, so the ones after them say themselves that nothing before them may have failed.
 jobs:
-  test:
+  plan:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      nuget: ${{ steps.plan.outputs.nuget }}
+      only: ${{ steps.plan.outputs.only }}
+      released: ${{ steps.plan.outputs.released }}
+      delta: ${{ steps.plan.outputs.delta }}
+      test: ${{ steps.plan.outputs.test }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+      compat: ${{ steps.plan.outputs.compat }}
+      android: ${{ steps.plan.outputs.android }}
+      images: ${{ steps.plan.outputs.images }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      packages: ${{ steps.plan.outputs.packages }}
+      artifacts: ${{ steps.plan.outputs.artifacts }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - id: plan
+        name: What this run has to do
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/ci-parts.mjs plan
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.test == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -38,12 +81,12 @@ jobs:
         with:
           dotnet-version: '10.x'
 
-      - name: NuGet cache
-        uses: actions/cache@v5
+      - name: NuGet cache (written on main only)
+        uses: actions/cache/restore@v5
         with:
           path: ~/.nuget/packages
-          key: nuget-test-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
-          restore-keys: nuget-test-
+          key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Build (warnings are errors)
         run: dotnet build ASync.slnx --configuration Release -warnaserror
@@ -92,8 +135,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: src/async-ui/package-lock.json
 
       - name: Type-check and lint UI
         working-directory: src/async-ui
@@ -102,18 +143,25 @@ jobs:
           npx tsc --noEmit -p tsconfig.app.json
           npx eslint .
 
-  # The agent and the desktop app on the desktop systems: builds async-cli, the agent, the desktop app (async-desktop) and
-  # the tests there (DPAPI, named pipes, the Keychain binding, launchd/Task Scheduler, the Run key and the toast code are
-  # only compiled on Linux) and runs the agent's unit tests, which need no Docker: the control protocol over a named pipe
-  # (Windows) or a Unix socket (macOS), the single-instance lock, CLI routing, the service files, secrets (DPAPI on
-  # Windows), and the app's view-model and headless view tests. Installing a real service and running the real app are
-  # only exercised on Linux (scripts/smoke-agent-service.sh, scripts/smoke-desktop.sh).
-  agent-desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+      - name: Note that these sources passed
+        if: needs.plan.outputs.only == ''
+        run: echo "passed in run $GITHUB_RUN_ID" > passed.txt
+
+      - name: Keep the note
+        if: needs.plan.outputs.only == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ fromJSON(needs.plan.outputs.artifacts).test }}
+          path: passed.txt
+          overwrite: true
+
+  # The real server stack (docker compose) with two async-cli agents plus one in the async-cli image: TwoWay, Mirror,
+  # Backup (Transport and end-to-end), live updates and revocation. See scripts/e2e-sync.cs.
+  e2e:
+    needs: plan
+    if: needs.plan.outputs.e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -123,12 +171,138 @@ jobs:
         with:
           dotnet-version: '10.x'
 
-      - name: NuGet cache
-        uses: actions/cache@v5
+      - name: NuGet cache (written on main only)
+        uses: actions/cache/restore@v5
         with:
           path: ~/.nuget/packages
-          key: nuget-desktop-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
-          restore-keys: nuget-desktop-${{ runner.os }}-
+          key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Both images from the layers the last `images` job on main left (read only: writing these scopes from here would
+      # drop their arm64 layers). The script then uses these images instead of building its own.
+      - name: Build the server image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: async-e2e-async-server
+          cache-from: type=gha,scope=async-server
+
+      - name: Build the async-cli image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.cli
+          load: true
+          tags: async-cli:e2e
+          cache-from: type=gha,scope=async-cli
+
+      - name: End-to-end sync test
+        env:
+          ASYNC_E2E_PREBUILT: '1'
+        run: scripts/e2e-sync.sh
+
+      - name: Note that these sources passed
+        if: needs.plan.outputs.only == ''
+        run: echo "passed in run $GITHUB_RUN_ID" > passed.txt
+
+      - name: Keep the note
+        if: needs.plan.outputs.only == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ fromJSON(needs.plan.outputs.artifacts).e2e }}
+          path: passed.txt
+          overwrite: true
+
+  # This server with the async-cli people already have: the last release's own program from its GitHub Release. e2e builds
+  # both sides from the same commit, so it cannot see a server change that breaks installed clients.
+  compat:
+    needs: plan
+    if: needs.plan.outputs.compat == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.x'
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the server image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: async-e2e-async-server
+          cache-from: type=gha,scope=async-server
+
+      - name: The released async-cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASED: ${{ needs.plan.outputs.released }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/released"
+          gh release download "$RELEASED" --pattern 'async-cli-*-linux-x64.tar.gz' --output - | tar -xz -C "$RUNNER_TEMP/released"
+          "$RUNNER_TEMP/released/async-cli" --version
+
+      - name: End-to-end sync test with the released async-cli
+        env:
+          ASYNC_E2E_PREBUILT: '1'
+        run: ASYNC_E2E_RELEASED_CLI="$RUNNER_TEMP/released/async-cli" scripts/e2e-sync.sh
+
+      - name: Note that these sources passed
+        if: needs.plan.outputs.only == ''
+        run: echo "passed in run $GITHUB_RUN_ID" > passed.txt
+
+      - name: Keep the note
+        if: needs.plan.outputs.only == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ fromJSON(needs.plan.outputs.artifacts).compat }}
+          path: passed.txt
+          overwrite: true
+
+  # The agent and the desktop app on the desktop systems: builds async-cli, the agent, the desktop app (async-desktop) and
+  # the tests there (DPAPI, named pipes, the Keychain binding, launchd/Task Scheduler, the Run key and the toast code are
+  # only compiled on Linux) and runs the agent's unit tests, which need no Docker: the control protocol over a named pipe
+  # (Windows) or a Unix socket (macOS), the single-instance lock, CLI routing, the service files, secrets (DPAPI on
+  # Windows), and the app's view-model and headless view tests. Installing a real service and running the real app are
+  # only exercised on Linux (scripts/smoke-agent-service.sh, scripts/smoke-desktop.sh).
+  agent-desktop:
+    needs: plan
+    if: needs.plan.outputs.desktop != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.desktop) }}
+    name: agent-desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.x'
+
+      - name: NuGet cache (written on main only)
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Build agent, CLI, desktop app and tests (warnings are errors)
         run: |
@@ -146,6 +320,18 @@ jobs:
       - name: App tests (view models, headless views)
         run: dotnet test src/ASync.App.Tests/ASync.App.Tests.csproj --configuration Release --no-build
 
+      - name: Note that these sources passed
+        if: needs.plan.outputs.only == ''
+        run: echo "passed in run $GITHUB_RUN_ID" > passed.txt
+
+      - name: Keep the note
+        if: needs.plan.outputs.only == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: passed.txt
+          overwrite: true
+
   # The desktop app's installers and update feed (Velopack), async-cli archives, and the Linux .deb/.rpm, for every target
   # on its own OS (Velopack builds Windows packages only on Windows and macOS packages only on macOS): scripts/package.sh.
   # Signing runs only when its secrets exist (none yet: the builds are unsigned):
@@ -153,24 +339,16 @@ jobs:
   #   macOS: MACOS_CERTIFICATE (base64 .p12 with the Developer ID Application and Installer identities),
   #          MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_APP_IDENTITY, MACOS_SIGN_INSTALL_IDENTITY;
   #          notarization also: APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (an app-specific password)
-  # Packages are built only once every test job has passed: a release needs all of them, and building them for a
-  # failing commit only spends runner minutes (macOS and Windows ones above all).
+  # Packages are built only once every test job has passed: they are what a release of these sources publishes, and building
+  # them for a failing commit only spends runner minutes (macOS and Windows ones above all).
   package:
-    needs: [test, e2e, agent-desktop]
+    needs: [plan, test, e2e, compat, agent-desktop]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.plan.outputs.packages != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - rid: linux-x64
-            os: ubuntu-24.04
-          - rid: linux-arm64
-            os: ubuntu-24.04-arm
-          - rid: win-x64
-            os: windows-2025
-          - rid: win-arm64
-            os: windows-2025
-          - rid: osx-arm64
-            os: macos-15
+        include: ${{ fromJSON(needs.plan.outputs.packages) }}
+    name: package (${{ matrix.rid }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # A package takes 3-5 minutes. Waiting for a runner does not count: a job GitHub never gives one (macOS arm64 is often
     # short) ends as cancelled after about 15 minutes, and rerun-on-capacity.yml runs it again.
@@ -192,20 +370,12 @@ jobs:
         with:
           dotnet-version: '10.x'
 
-      - name: NuGet cache
-        uses: actions/cache@v5
+      - name: NuGet cache (written on main only)
+        uses: actions/cache/restore@v5
         with:
           path: ~/.nuget/packages
-          key: nuget-package-${{ matrix.rid }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
-          restore-keys: nuget-package-${{ matrix.rid }}-
-
-      - name: Check the tag against VERSION
-        run: |
-          version=$(tr -d '[:space:]' < VERSION)
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION ($version). Tag v$version instead."
-            exit 1
-          fi
+          key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Install vpk (Velopack CLI, version from .config/dotnet-tools.json)
         run: dotnet tool restore
@@ -220,7 +390,7 @@ jobs:
 
       # The latest published release of this channel, so vpk can make a delta package against it (none before the first).
       - name: Previous release (for delta updates)
-        if: github.ref_type == 'tag'
+        if: needs.plan.outputs.delta == 'true'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -281,12 +451,22 @@ jobs:
         if: matrix.rid == 'linux-x64'
         run: scripts/smoke-packages.sh artifacts/packages/linux-x64
 
-      - name: Upload the packages
+      # The release's own Velopack files are the ones in assets.<rid>.json; the rest was downloaded for the delta.
+      - name: Leave out the previous release's files
+        run: |
+          cd "artifacts/packages/${{ matrix.rid }}/velopack"
+          jq -r '.[].RelativeFileName' "assets.${{ matrix.rid }}.json" | tr -d '\r' > "$RUNNER_TEMP/own.txt"
+          for f in *.nupkg; do grep -qxF "$f" "$RUNNER_TEMP/own.txt" || rm -v "$f"; done
+
+      - name: Keep the packages
         uses: actions/upload-artifact@v7
         with:
-          name: packages-${{ matrix.rid }}
+          name: ${{ matrix.artifact }}
           path: artifacts/packages/${{ matrix.rid }}/
           if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+          compression-level: 0
 
   # The Android app (src/ASync.App.Android, not in ASync.slnx: it needs the android workload): one sideloadable APK for
   # arm64 phones and x86_64 emulators, plus an AAB. Signed with the release keystore when its secrets exist
@@ -294,8 +474,10 @@ jobs:
   # differs: a PKCS12 keystore, keytool's default, has one password for both), otherwise with
   # the runner's throw-away debug keystore (such an APK cannot update one signed differently).
   android:
-    needs: [test, e2e, agent-desktop]
+    needs: [plan, test, e2e, compat, agent-desktop]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.plan.outputs.android == 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       HAS_ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE != '' }}
     steps:
@@ -307,26 +489,18 @@ jobs:
         with:
           dotnet-version: '10.x'
 
-      - name: NuGet cache
-        uses: actions/cache@v5
+      - name: NuGet cache (written on main only)
+        uses: actions/cache/restore@v5
         with:
           path: ~/.nuget/packages
-          key: nuget-android-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
-          restore-keys: nuget-android-
+          key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Check the tag against VERSION
-        run: |
-          version=$(tr -d '[:space:]' < VERSION)
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION ($version). Tag v$version instead."
-            exit 1
-          fi
 
       - name: Install the android workload and the SDK parts the project needs
         run: |
@@ -353,31 +527,138 @@ jobs:
       - name: Build the APK
         run: scripts/package-android.sh --aab
 
-      - name: Upload the APK
+      - name: Keep the APK
         uses: actions/upload-artifact@v7
         with:
-          name: packages-android
+          name: ${{ fromJSON(needs.plan.outputs.artifacts).android }}
           path: artifacts/packages/android/
           if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+          compression-level: 0
 
-  # The GitHub Release for the tag, published, with every package and the Velopack feed (releases.<channel>.json per target):
-  # the desktop app's update check reads published releases, so installed apps offer it at once. It runs only after the
-  # tests, the end-to-end test and every package build have passed.
-  release:
-    needs: [test, e2e, agent-desktop, package, android]
-    if: github.ref_type == 'tag'
+  # The Docker images. A version tag publishes them once everything a release needs is there; a manual run pushes the chosen
+  # ref under its commit's tag; a push to main only builds them, to fill the layer cache that e2e and tags start from.
+  images:
+    needs: [plan, test, e2e, compat, agent-desktop, package, android]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.plan.outputs.images == 'true' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: async-server
+            dockerfile: Dockerfile
+            # Docker Hub's description: the README's introduction plus these sections (the rest as links to GitHub).
+            readme-sections: Run it,Alerts,Quotas and storage health,Known limits,License
+            short-description: Self-hosted sync and backup server for all your devices, with a web UI and many storages
+          - image: async-cli
+            dockerfile: Dockerfile.cli
+            readme-sections: Run an agent,License
+            short-description: ASync's headless agent and CLI - syncs and backs up folders through an ASync server
+    name: images (${{ matrix.image }})
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download the packages
-        uses: actions/download-artifact@v8
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
         with:
-          pattern: packages-*
-          path: dist
+          cache-image: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # The version's own tag only from its git tag: a manual run must not replace a released image.
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=${{ needs.plan.outputs.version }},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=sha,prefix=sha-
+          labels: |
+            org.opencontainers.image.version=${{ needs.plan.outputs.version }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          # Only main writes the cache: every other run can read main's, and nothing else's.
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope={0}', matrix.image) || '' }}
+
+      # Docker Hub's description is the README adapted for Docker Hub: the introduction and the sections about this image,
+      # links pointing to GitHub, a link to the repository (.github/scripts/dockerhub-readme.mjs). Releases only.
+      - name: Prepare the Docker Hub description
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SECTIONS: ${{ matrix.readme-sections }}
+          IMAGE: ${{ matrix.image }}
+        run: node .github/scripts/dockerhub-readme.mjs README.md --title "$IMAGE" --sections "$SECTIONS" > "$RUNNER_TEMP/dockerhub-readme.md"
+
+      # Needs a Docker Hub token with the "Read, Write, Delete" scope (a "Read & Write" token can push but not edit descriptions).
+      - name: Update the Docker Hub description
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}
+          short-description: ${{ matrix.short-description }}
+          readme-filepath: ${{ runner.temp }}/dockerhub-readme.md
+
+  images-done:
+    needs: [plan, images]
+    if: ${{ !cancelled() && needs.images.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Note that the cache has the layers of these sources
+        run: echo "built in run $GITHUB_RUN_ID" > passed.txt
+
+      - name: Keep the note
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ fromJSON(needs.plan.outputs.artifacts).images }}
+          path: passed.txt
+          overwrite: true
+
+  # The GitHub Release for the tag, published, with every package and the Velopack feed (releases.<channel>.json per target):
+  # the desktop app's update check reads published releases, so installed apps offer it at once. It runs only when every test
+  # has passed for these sources, every package is there and the Docker images are out.
+  release:
+    needs: [plan, test, e2e, compat, agent-desktop, package, android, images]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && github.ref_type == 'tag' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download the packages, from whichever run built them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/ci-parts.mjs download dist
 
       - name: Collect the release files
         run: |
@@ -418,6 +699,17 @@ jobs:
           EOF
           sed -i "s/<version>/$version/g" notes.md
 
+      # The packages may be older than the last words in RELEASE_NOTES.md: what the app shows comes from the feed.
+      - name: The notes in the update feed
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          awk -v v="## v$version" 'index($0, v) == 1 { on = 1; next } on && /^## v/ { exit } on { print }' RELEASE_NOTES.md > feed-notes.md
+          for feed in release/releases.*.json; do
+            jq --rawfile notes feed-notes.md '.Assets |= map(if .NotesMarkdown then .NotesMarkdown = ($notes | gsub("^\\s+|\\s+$"; "")) | del(.NotesHTML) else . end)' "$feed" > feed.json
+            mv feed.json "$feed"
+          done
+          (cd release && rm SHA256SUMS && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS .)
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -431,144 +723,77 @@ jobs:
             gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "ASync $version" --notes-file notes.md
           fi
 
-  # The real server stack (docker compose) with two async-cli agents plus one in the async-cli image: TwoWay, Mirror,
-  # Backup (Transport and end-to-end), live updates and revocation. See scripts/e2e-sync.cs.
-  e2e:
-    runs-on: ubuntu-24.04
+  # main's NuGet caches, one per system: every other run only reads them (a cache written elsewhere could not be read by
+  # others and would push these out of the 10 GB). macOS has none of its own: downloading is cheaper than a Mac for this.
+  nuget:
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rids: linux-x64 linux-arm64
+          - os: windows-2025
+            rids: win-x64 win-arm64
+    name: nuget (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
+      - id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
+          lookup-only: true
+
       - name: Checkout
+        if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v7
 
       - name: Setup .NET
+        if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
 
-      - name: NuGet cache
-        uses: actions/cache@v5
+      - name: Restore what every job needs
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          RIDS: ${{ matrix.rids }}
+        run: |
+          dotnet tool restore
+          dotnet restore ASync.slnx
+          for rid in $RIDS; do
+            for project in src/ASync.Cli/ASync.Cli.csproj src/ASync.App.Desktop/ASync.App.Desktop.csproj; do
+              dotnet restore "$project" -r "$rid" -p:SelfContained=true -p:PublishReadyToRun=true
+            done
+          done
+
+      - name: Save
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
         with:
           path: ~/.nuget/packages
-          key: nuget-e2e-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
-          restore-keys: nuget-e2e-
+          key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      # Both images from the layers the last build-and-push on main left (read only: writing these scopes from here would
-      # drop their arm64 layers). The script then uses these images instead of building its own.
-      - name: Build the server image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Dockerfile
-          load: true
-          tags: async-e2e-async-server
-          cache-from: type=gha,scope=async-server
-
-      - name: Build the async-cli image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Dockerfile.cli
-          load: true
-          tags: async-cli:e2e
-          cache-from: type=gha,scope=async-cli
-
-      - name: End-to-end sync test
-        env:
-          ASYNC_E2E_PREBUILT: '1'
-        run: scripts/e2e-sync.sh
-
-  build-and-push:
-    needs: [test, e2e, agent-desktop]
-    # Images are published from version tags (and manual runs); a push to main only builds them, to fill the layer cache.
-    # Pull requests skip this job.
-    if: github.event_name != 'pull_request'
+  # Artifacts whose sources no branch has any more: an earlier build of the same version above all. Only lists them for now
+  # (--delete, with `actions: write` for this job, deletes them).
+  cleanup:
+    needs: [plan, test, e2e, compat, agent-desktop, package, android, images]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.plan.outputs.only == '' && github.event_name == 'push' && github.ref_type != 'tag' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    strategy:
-      matrix:
-        include:
-          - image: async-server
-            dockerfile: Dockerfile
-            # Docker Hub's description: the README's introduction plus these sections (the rest as links to GitHub).
-            readme-sections: Run it,Alerts,Quotas and storage health,Known limits,License
-            short-description: Self-hosted sync and backup server for all your devices, with a web UI and many storages
-          - image: async-cli
-            dockerfile: Dockerfile.cli
-            readme-sections: Run an agent,License
-            short-description: ASync's headless agent and CLI - syncs and backs up folders through an ASync server
-
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to Docker Hub
-        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
-        uses: docker/login-action@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          fetch-depth: 0
 
-      - name: Read app version
-        id: version
-        run: |
-          version=$(cat VERSION)
-          echo "value=$version" >> "$GITHUB_OUTPUT"
-          # A release tag must match VERSION, so the image tags and the version the app reports agree.
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION ($version). Tag v$version instead."
-            exit 1
-          fi
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}
-          tags: |
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=${{ steps.version.outputs.value }}
-            type=sha,prefix=sha-
-          labels: |
-            org.opencontainers.image.version=${{ steps.version.outputs.value }}
-
-      - name: Build and push
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image }}
-          # No export from a tag: no other run could read it.
-          cache-to: ${{ github.ref_type != 'tag' && format('type=gha,mode=max,scope={0}', matrix.image) || '' }}
-
-      # Docker Hub's description is the README adapted for Docker Hub: the introduction and the sections about this image,
-      # links pointing to GitHub, a link to the repository (.github/scripts/dockerhub-readme.mjs). Releases only.
-      - name: Prepare the Docker Hub description
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Artifacts nothing needs any more
         env:
-          SECTIONS: ${{ matrix.readme-sections }}
-          IMAGE: ${{ matrix.image }}
-        run: node .github/scripts/dockerhub-readme.mjs README.md --title "$IMAGE" --sections "$SECTIONS" > "$RUNNER_TEMP/dockerhub-readme.md"
-
-      # Needs a Docker Hub token with the "Read, Write, Delete" scope (a "Read & Write" token can push but not edit descriptions).
-      - name: Update the Docker Hub description
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: peter-evans/dockerhub-description@v5
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-          repository: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}
-          short-description: ${{ matrix.short-description }}
-          readme-filepath: ${{ runner.temp }}/dockerhub-readme.md
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/ci-parts.mjs cleanup

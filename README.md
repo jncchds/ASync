@@ -1291,6 +1291,8 @@ service included.
 `scripts/check-android.sh` compiles the Android app's code on Linux without the Android workload, and
 `scripts/smoke-android.sh` runs the app on an emulator (`.github/workflows/android.yml` runs it on GitHub for version tags
 or when a branch `android-ci/<name>` is pushed).
+`scripts/ci.sh <task>` runs the tests on GitHub instead of your machine: it pushes the commit to the branch `ci/<task>`, waits
+and prints what failed. Parts whose sources passed before are not run again, and a release publishes the packages built there.
 The iOS app builds only on a Mac: `scripts/check-ios.sh` compiles its code on Linux against the iOS reference assemblies,
 and `.github/workflows/ios.yml` builds it, runs `scripts/smoke-ios.sh` on a simulator and makes the .ipa on GitHub's macOS
 runners, when the iOS app changes on `main` (unless the same sources passed before), for version tags, or when a branch `ios-ci/<name>` is pushed to ask for a run.

@@ -1,11 +1,14 @@
 // End-to-end sync test, started by scripts/e2e-sync.sh (which builds the CLI, starts a throw-away server stack and cleans up):
 //   dotnet run scripts/e2e-sync.cs -- --cli <async-cli.dll> --server-container NAME [--server URL] [--work DIR]
-//                                     [--docker-image IMG --docker-network NET]
+//                                     [--docker-image IMG --docker-network NET] [--released true]
 // The person's side (admin account, a Local back-end under /data, folders, codes, attaching devices, revoking) goes
 // through the REST API; the devices' side is real `async-cli` agents with separate config directories. It looks at the
 // storage on the server's disk through the server container; with --docker-image a third agent runs from the async-cli
 // image. Alerts go to a small webhook listener on this machine, which the server reaches as host.docker.internal; the
 // server must run with a short overdue grace (e2e-sync.sh sets Alerts__MinimumGraceMinutes and Alerts__GraceFactor=0).
+// --cli is async-cli.dll or a self-contained async-cli program. --released true: it is the last release's, against this
+// server (CI's `compat` job): the test ends after the sections every client needs (syncing, backup, run mode, browsing).
+// A check in those of something the released client cannot do yet belongs under `if (!releasedCli)`.
 #:property TargetFramework=net10.0
 #:property ManagePackageVersionsCentrally=false
 #:property PublishAot=false
@@ -28,10 +31,12 @@ var server = Opt("server", "http://localhost:5190").TrimEnd('/');
 const string adminUser = "admin";
 const string adminPassword = "admin-password";
 var cli = Path.GetFullPath(opts.TryGetValue("cli", out var c) ? c : throw new ArgumentException("Pass --cli <path to async-cli.dll>."));
+var (cliProgram, cliFirst) = cli.EndsWith(".dll") ? ("dotnet", new[] { cli }) : (cli, Array.Empty<string>());
 var work = Path.GetFullPath(Opt("work", Path.Combine(Path.GetTempPath(), $"async-e2e-{Guid.NewGuid():N}")));
 var serverContainer = opts.TryGetValue("server-container", out var sc) ? sc : throw new ArgumentException("Pass --server-container <id>.");
 var dockerImage = opts.GetValueOrDefault("docker-image");
 var dockerNetwork = opts.GetValueOrDefault("docker-network");
+var releasedCli = Opt("released", "false") == "true";
 var runId = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
 var storageRoot = $"/data/e2e-{runId}";
 
@@ -797,6 +802,8 @@ async Task<int> RunAsync()
     var shown = await Cli(b, ["browsing"]);
     Check(on.Exit == 0 && shown.Output.Contains("allowed"), "B: `browsing --on` turns it back on", shown.Output);
 
+    if (releasedCli) return Finish();
+
     // ── A device adds folders itself (task 18) ────────────────────────────────
     Section("a device adds folders (task 18)");
     string? DeviceToken(Agent agent) => JsonNode.Parse(File.ReadAllText(Path.Combine(agent.Config, "token.json")))?["accessToken"]?.GetValue<string>();
@@ -1227,6 +1234,11 @@ async Task<int> RunAsync()
         await qb.SendAsync(HttpMethod.Delete, $"/api/folders/{quotaFolder}/devices/{agentD.Id}", token: tq);
     }
 
+    return Finish();
+}
+
+int Finish()
+{
     Console.WriteLine(failures.Count == 0 ? "\nAll end-to-end checks passed." : $"\n{failures.Count} check(s) failed:\n  - {string.Join("\n  - ", failures)}");
     return failures.Count == 0 ? 0 : 1;
 }
@@ -1247,7 +1259,7 @@ async Task<(int Exit, string Output)> Sync(Agent agent, int folderId, string wha
 }
 
 Task<(int Exit, string Output)> Cli(Agent agent, string[] cliArgs, Dictionary<string, string>? env = null) =>
-    Exec("dotnet", [cli, "--config", agent.Config, .. cliArgs], env);
+    Exec(cliProgram, [.. cliFirst, "--config", agent.Config, .. cliArgs], env);
 
 async Task<(int Exit, string Output)> Exec(string file, string[] execArgs, Dictionary<string, string>? env = null)
 {
@@ -1270,8 +1282,8 @@ Task<(int Exit, string Output)> Docker(string[] dockerArgs) => Exec("docker", do
 
 (Process Process, Log Log) Start(Agent agent, string[] cliArgs)
 {
-    var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
-    foreach (var a in (string[])[cli, "--config", agent.Config, .. cliArgs]) psi.ArgumentList.Add(a);
+    var psi = new ProcessStartInfo(cliProgram) { RedirectStandardOutput = true, RedirectStandardError = true };
+    foreach (var a in (string[])[.. cliFirst, "--config", agent.Config, .. cliArgs]) psi.ArgumentList.Add(a);
     var log = new Log();
     var p = new Process { StartInfo = psi };
     p.OutputDataReceived += (_, e) => log.Add(e.Data);

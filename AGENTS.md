@@ -96,6 +96,7 @@ src/
   ASync.PushRelay/        (later) ASync.Push behind POST /v1/wake, Docker image async-push-relay
 relay/cloudflare-worker/  (later) the same relay in TypeScript for free Cloudflare Workers (our hosted relay)
 scripts/
+  ci.sh                   tests on GitHub instead of this machine: pushes to ci/<task>, waits, prints what failed
   lib/smoke-common.sh     helpers the smoke-*.sh scripts source (pass/fail, wait_for, api, the app's state)
   e2e-sync.sh / .cs       end-to-end sync test: throw-away server stack + real async-cli agents (local and Docker)
   smoke-agent-service.sh  the agent as a real systemd user service: install, sync, restart, uninstall (Linux)
@@ -1778,7 +1779,7 @@ Gap item 5. Code: `PlainFilesController`, `Services/PlainFileService.cs` (`Plain
   `ASYNC_SERVER`, `ASYNC_ENROLL_CODE` and `ASYNC_DEVICE_NAME` when there is no identity yet.
 - `FileClientStore` doesn't fail when it can't chmod the root of `/config` (a mount owned by someone else);
   the files in it are still 0600.
-- CI builds it next to `async-server`, as a matrix in `docker-publish.yml`.
+- CI builds it next to `async-server` (job `images` in `docker-publish.yml`).
 - `Directory.Build.props` reads `VERSION` into `<Version>`, which is what `async-cli --version` and the
   `AppVersion` that devices report show. Before this they showed 1.0.0.
 
@@ -4020,11 +4021,38 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
 
 ## Packaging and CI
 
+- **Build once, reuse, publish** (`.github/workflows/docker-publish.yml`, "Build, test and release"). Macs and Windows
+  runners are few and slow, so nothing is built or tested twice for the same sources, and a release builds nothing.
+  - **Parts and hashes.** `.github/scripts/ci-parts.mjs` lists the parts (`test`, `e2e`, `compat`, `desktop-win`, `desktop-osx`,
+    the five desktop targets, `android`, `images`) and the files each is made from. A part's hash covers git's blob ids of
+    those files, its definition, the text of its job in the workflow, and `VERSION` where it is baked in (packages, APK,
+    images). A delta update also depends on the release it starts from. It is a hash of contents, not the commit: a merge, a
+    rebase or a docs change keeps it. **A file no part names counts for every part** (unless it is in `IGNORED`): when it
+    cannot be told what a change affects, everything runs. A new project or script has to be listed there.
+  - **Proofs and packages** are artifacts, which every branch can find (caches cannot be shared between branches):
+    `ok-<part>-<hash>` says the job passed, `pkg-<part>-<version>-<hash>` holds packages, built only after the tests of the
+    same commit passed. Only artifacts of the repository's own runs count, never a fork's. Packages are kept 30 days.
+  - **`plan`** (the first job) looks them up and turns the other jobs on or off; its table (part, hash, why) is in the run's
+    summary. `node .github/scripts/ci-parts.mjs show` prints the hashes of a local commit. Skipped jobs would skip everything
+    after them, so each later job's `if` says itself that nothing before it may have failed or been cancelled.
+  - **Branches `ci/<task>`** (`scripts/ci.sh <task>`: pushes the commit, waits, prints the failures) run what a change affects
+    and keep its packages. `ci/<task>-only-<parts>` (`test`, `e2e`, `desktop`, `packages`, `apk`, `android`, joined with "-") runs
+    just those and leaves no proof, for a quick try. `--done` deletes the branches after the merge.
+  - **`main`** normally finds everything done by the branch and only builds the Docker layers for the cache.
+  - **A version tag** downloads the packages of its sources from the runs that built them, builds what is missing or expired,
+    pushes the Docker images and then publishes the GitHub Release. The release notes in the Velopack feed are written then:
+    the packages may be older than the last words in `RELEASE_NOTES.md`.
+  - **`compat`**: `scripts/e2e-sync.sh` with the last release's own `async-cli` (`ASYNC_E2E_RELEASED_CLI`) against this server. `e2e`
+    builds both sides from one commit and cannot see a server change that breaks installed clients.
+  - **`cleanup`** lists the artifacts whose sources neither `main`, a `ci/` branch nor the newest tag has any more (an earlier
+    build of the same version above all), and logs older than a week. It deletes nothing until it is run with `--delete` and
+    `actions: write`.
+  - The iOS workflow and the Android emulator test still work by themselves (below).
 - **Docker** `async-server` and `async-cli` (`Dockerfile.cli`): built for linux/amd64 and arm64
   (`.github/workflows/docker-publish.yml`).
   - **Publishing is triggered by pushing a version tag:** `git tag v<VERSION> && git push origin v<VERSION>`.
     The tag must equal `v` + the `VERSION` file, or the build fails. The same tag makes the GitHub Release with
-    the desktop, CLI and Android packages (below), published as soon as every test and package job has passed.
+    the desktop, CLI and Android packages (below), published as soon as every part has passed or was passed before.
   - Image tags are `latest`, the `VERSION` value and `sha-…`.
   - **Docker Hub descriptions** (tags only): each image's description is the README adapted for Docker Hub by
     `.github/scripts/dockerhub-readme.mjs` (the same converter as the owner's other repositories, plus `--sections` and
@@ -4034,21 +4062,19 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     bytes; plus a short description, through `peter-evans/dockerhub-description`. `DOCKERHUB_TOKEN` needs the "Read, Write,
     Delete" scope for it (a "Read & Write" token pushes images but cannot edit descriptions). Renaming one of those README
     sections fails the step until the matrix names it again.
-  - Pushes to branches publish nothing. Pull requests run the tests and the end-to-end test, and a manual run
-    (`workflow_dispatch`) builds the chosen ref.
-  - **Caches and reuse.** A run reads only the caches of its own ref and of `main`, so pushes to `main` (not docs-only
-    ones) run the whole workflow without publishing, to leave caches for tag and pull request runs; a newer push cancels
-    the run before it (`concurrency`; tag runs are never cancelled).
-    - NuGet: `actions/cache` of `~/.nuget/packages`, one key per job (and package target), hashed over
-      `Directory.Packages.props`, the project files and the tool manifest; npm: `setup-node`'s cache.
-    - Docker layers: `type=gha`, one scope per image, written by `build-and-push` on `main` (and manual runs), not on
-      tags, whose caches nothing else could read. `e2e` builds both images from those scopes (read only: it builds amd64
-      alone and would drop the arm64 layers) and runs `scripts/e2e-sync.sh` with `ASYNC_E2E_PREBUILT=1`.
+  - Only tags publish. A manual run (`workflow_dispatch`) pushes the images of the chosen ref under `sha-…` only, so it cannot
+    replace a released version.
+  - **Caches** (10 GB for the repository; a run reads only its own ref's and `main`'s) are written on `main` alone.
+    - NuGet: one per system (job `nuget`, only when the packages changed), `~/.nuget/packages`, keyed over
+      `Directory.Packages.props`, the project files and the tool manifest. macOS has none and downloads.
+    - Docker layers: `type=gha`, one scope per image, written by `images`. `e2e` and `compat` build from those scopes (read
+      only: they build amd64 alone and would drop the arm64 layers), then run with `ASYNC_E2E_PREBUILT=1`.
     - Both Dockerfiles compile on `$BUILDPLATFORM` (a portable publish without apphost for the server, `-a $TARGETARCH`
       for the CLI), so arm64 never compiles under QEMU; only the server's runtime `apt-get` is emulated. `VERSION` is
       copied after the restore, so a version bump keeps the restore layer.
-  - **Job order:** `test`, `e2e` and `agent-desktop` (Windows, macOS) run first. `package`, `android` and
-    `build-and-push` need all three, so a failing commit builds no packages, APK or images; `release` needs everything.
+  - **Job order:** `plan`; `test`, `e2e`, `compat` and `agent-desktop` (Windows, macOS); `package` and `android`; `images`;
+    `release`. A failing commit builds no packages, APK or images, and a tag publishes images only when every package is there.
+    Every job has a time limit (GitHub's own is 6 hours).
     Tests of Android-only logic that use real Unix paths (`/storage/emulated/0`) return early on Windows.
   - The `test` job builds Release with `-warnaserror`, starts `docker-compose.test.yml` with `up -d --wait` (every
     server healthy) and runs `dotnet test --no-build` with the GitHubActionsTestLogger: failed tests appear as
@@ -4071,7 +4097,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   (or their device) → 404 on every endpoint with an id of someone else's folder, back-end, device, code, channel,
   purge, snapshot or upload. A new route parameter fails the test until it is mapped to another user's resource, a
   new anonymous endpoint until it is listed. `ApiQuotaTests` covers quotas over HTTP.
-- **Agent and desktop app on Windows and macOS** (job `agent-desktop`, `windows-latest` and `macos-latest`): builds
+- **Agent and desktop app on Windows and macOS** (job `agent-desktop`, `windows-2025` and `macos-15`): builds
   async-cli, the agent, the desktop app and the tests with `-warnaserror` and runs `src/ASync.Tests/Agent` (no Docker
   there): the control protocol over a named pipe or a socket, the lock, routing, service files, DPAPI on Windows; and
   `src/ASync.App.Tests` (view models, headless views). Releases wait for it. Installing a real service and running the
@@ -4081,23 +4107,23 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   `ASync.Tests` (xunit v2); the `test` job runs them too, with a TRX (the GitHubActions logger clashes with v3's test
   platform).
 - **Desktop packages and the GitHub Release** (jobs `package` and `release`; details in "Installers and updates (M3-3)"):
-  - `package` (pull requests, tags and manual runs): a matrix of the five targets on their own OS (linux-x64 on
+  - `package` (the targets whose sources changed): a matrix of the five targets on their own OS (linux-x64 on
     `ubuntu-24.04`, linux-arm64 on `ubuntu-24.04-arm`, win-x64 and win-arm64 on `windows-2025`, osx-arm64 on
     `macos-15`) runs `scripts/package.sh <rid>` (vpk from `dotnet tool restore`, nfpm downloaded on Linux) and uploads
-    `packages-<rid>`. On a tag it first downloads the channel's latest published release (`vpk download github`) so
+    `pkg-<rid>-<version>-<hash>`. It first downloads the channel's latest published release (`vpk download github`) so
     vpk makes a delta package. Signing steps run only when their secrets exist (`HAS_*` job variables, since `if:`
     cannot read secrets): Windows imports a .pfx and passes signtool parameters, macOS builds a temporary keychain
     with the Developer ID identities and a `notarytool` profile. linux-x64 also runs `scripts/smoke-packages.sh`.
-  - `release` (tags only; needs `test`, `e2e`, `agent-desktop` and `package`): collects every target's files, only this
+  - `release` (tags only; needs every job before it): collects every target's files, only this
     release's Velopack files (by `assets.<rid>.json`, with `releases.<rid>.json` and `RELEASES-<rid>` filtered to them),
     writes `SHA256SUMS`, and creates the GitHub Release for the tag, **published**, with the version's release notes plus a
     download table (`gh release create --verify-tag`; a re-run uploads with `--clobber` and publishes a draft with
     `gh release edit --draft=false`). Installed apps see it at once (their update check reads published releases). Until
     v0.1.6 it was a draft that a person published.
   - Docker images are published as before; the workflow is validated with `actionlint` (and shellcheck).
-- **Android** (job `android`, `ubuntu-24.04`, pull requests, tags and manual runs): .NET 10 with the `android` workload,
+- **Android** (job `android`, `ubuntu-24.04`, when its sources changed): .NET 10 with the `android` workload,
   Temurin 17, the SDK parts from the project's `InstallAndroidDependencies`, then `scripts/package-android.sh --aab`;
-  uploads `packages-android` (the APK and AAB). The release keystore comes from the secrets `ANDROID_KEYSTORE` (base64),
+  uploads `pkg-android-<version>-<hash>` (the APK and AAB). The release keystore comes from the secrets `ANDROID_KEYSTORE` (base64),
   `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD` (optional: defaults to the store password, as in a
   PKCS12 keystore) when they exist (`HAS_ANDROID_KEYSTORE`); without
   them the APK is signed with the runner's debug keystore, so each build has another signature and cannot update an
@@ -4106,7 +4132,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   (`reactivecircus/android-emulator-runner`, API 35 `default` x86_64, Pixel 6, KVM on `ubuntu-24.04`) with the server stack
   in Docker, async-cli and the ntfy app from F-Droid; the x86_64 APK (debug keystore) and async-cli are built before the
   emulator starts. Uploads `android-screenshots` and `android-logs` (logcat, the server, the script's logs). Runs only when
-  asked for, like iOS: a push to `android-ci/**` (`git push origin HEAD:android-ci/<task>`, deleted afterwards), version
+  asked for, like iOS: a push to `android-ci/**` (`git push origin HEAD:android-ci/<task>`, deleted afterwards) or `ci/<task>-only-android`, version
   tags, and `workflow_dispatch`.
 - **iOS** (`.github/workflows/ios.yml`, task 21): GitHub's macOS runners are the only Mac; they cost nothing for a public
   repository (a private one pays per minute), but they are slow and few, so the Mac jobs run **only when asked for**, never on a schedule, and a newer push to the same ref cancels the run before it
@@ -4125,7 +4151,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   - **Version tags:** the device job (and the smoke test, unless the same sources passed it), then the unsigned .ipa is **attached to that tag's GitHub Release** once
     `docker-publish.yml` has published it (polling up to 90 minutes, `gh release upload --clobber`): the desktop and Android
     release never waits for a macOS runner, and a slow or failed iOS build leaves the rest of the release alone (the .ipa is
-    then in the run's `packages-ios` artifact). `docker-publish.yml` is unchanged.
+    then in the run's `packages-ios` artifact).
   - Pull requests touching the iOS head or its scripts (path-filtered), and `workflow_dispatch` for a person.
   - **Two Mac jobs side by side** (`xcode-27`, pinned with its Xcode, `/Applications/Xcode_27.2.app`, and the ios workload through
     the workload set `10.0.116.1` (the CLI's spelling of the NuGet package version 10.116.1) = Microsoft.NET.Sdk.iOS 27.2.10029,

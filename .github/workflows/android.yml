@@ -4,7 +4,7 @@ name: Android
 # Docker, async-cli as the second device and the ntfy app for UnifiedPush. Runs only when asked for (AGENTS.md "Packaging and
 # CI", Android):
 #   - a push to an android-ci/** branch (`git push origin HEAD:android-ci/<name>`, deleted afterwards), how an agent asks
-#     for a run;
+#     for a run; also ci/<name>-only-android, like the other quick tries of docker-publish.yml;
 #   - a version tag (the release's APK itself is built by docker-publish.yml);
 #   - workflow_dispatch (for a person).
 # A newer push to the same ref cancels the run before it.
@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - 'android-ci/**'
+      - 'ci/**-only-android'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -42,12 +43,12 @@ jobs:
         with:
           dotnet-version: '10.x'
 
-      - name: NuGet cache
-        uses: actions/cache@v5
+      - name: NuGet cache (docker-publish.yml's, written on main only)
+        uses: actions/cache/restore@v5
         with:
           path: ~/.nuget/packages
-          key: nuget-android-${{ hashFiles('Directory.Packages.props', '**/*.csproj', '.config/dotnet-tools.json') }}
-          restore-keys: nuget-android-
+          key: nuget-Linux-newest
+          restore-keys: nuget-Linux-
 
       - name: Setup Java
         uses: actions/setup-java@v5
