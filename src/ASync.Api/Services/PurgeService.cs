@@ -63,11 +63,14 @@ public class PurgeService(
     // ── Checks ────────────────────────────────────────────────────────────────
 
     /// <summary>Null when no other folder's data lies in (or around) the job's root; otherwise why not.</summary>
-    public async Task<string?> OverlapAsync(PurgeJob job, IEnumerable<int>? alsoGoing = null)
+    public async Task<string?> OverlapAsync(PurgeJob job, IEnumerable<int>? alsoGoing = null) =>
+        Overlap(job, await folders.GetAllWithBackendAsync(), alsoGoing);
+
+    private string? Overlap(PurgeJob job, IEnumerable<Folder> all, IEnumerable<int>? alsoGoing = null)
     {
         var target = Location(storage.SettingsOf(job.StorageType, job.ProtectedStorageSettings), job.SharedStorage, job.OwnerUserId, job.RootPath);
         var skip = new HashSet<int>(alsoGoing ?? []) { job.FolderId };
-        foreach (var other in await folders.GetAllWithBackendAsync())
+        foreach (var other in all)
         {
             if (skip.Contains(other.Id) || other.StorageBackend is null) continue;
             StorageSettings settings;
@@ -157,67 +160,74 @@ public class PurgeService(
     /// One attempt at a job (called by <see cref="PurgeWorker"/>): it waits (status Waiting) while the data is in use, and
     /// otherwise deletes the tree and records the outcome. <paramref name="reportProgress"/> is called every couple of
     /// seconds with the running totals, from another task (save it through a separate database context).
+    /// Only the storage's failures end the job as failed. The database's are thrown: the job stays as it was last saved and
+    /// the worker tries it again.
     /// </summary>
     public async Task RunAsync(PurgeJob job, Func<long, long, Task> reportProgress, CancellationToken ct)
     {
         if (job.Finished) return;
-        IStorageBackend raw;
+        var all = await folders.GetAllWithBackendAsync();
+        string? overlap;
+        IStorageBackend? opened = null;
         try
         {
-            if (await OverlapAsync(job) is { } overlap) { await FinishAsync(job, PurgeStatus.Failed, overlap); return; }
-            raw = Open(job);
+            overlap = Overlap(job, all);
+            if (overlap is null) opened = Open(job);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            await FinishAsync(job, PurgeStatus.Failed, $"Could not open the storage: {e.Message}");
+            overlap = $"Could not open the storage: {e.Message}";
+        }
+        if (opened is null) { await FinishAsync(job, PurgeStatus.Failed, overlap); return; }
+
+        await using var raw = opened;
+        string? busy;
+        try { busy = await BusyAsync(job, raw, ct); }
+        catch (Exception e) when (e is not OperationCanceledException) { await FailAsync(job, e); return; }
+        if (busy is not null)
+        {
+            if (Now - job.CreatedAt > MaxWait)
+                await FinishAsync(job, PurgeStatus.Failed, $"{busy} Gave up after {MaxWait.TotalMinutes:0} minutes; nothing more was deleted.");
+            else if (job.Status != PurgeStatus.Waiting || job.Message != busy)
+                await SetAsync(job, PurgeStatus.Waiting, $"{busy} Waiting for it to finish.");
             return;
         }
 
-        await using (raw)
+        job.StartedAt ??= Now;
+        await SetAsync(job, PurgeStatus.Running, null);
+        long baseFiles = job.FilesDeleted, baseBytes = job.BytesDeleted;
+        StorageTree.DeleteResult result;
+        try
         {
-            try
-            {
-                if (await BusyAsync(job, raw, ct) is { } busy)
-                {
-                    if (Now - job.CreatedAt > MaxWait)
-                    {
-                        await FinishAsync(job, PurgeStatus.Failed, $"{busy} Gave up after {MaxWait.TotalMinutes:0} minutes; nothing more was deleted.");
-                        return;
-                    }
-                    if (job.Status != PurgeStatus.Waiting || job.Message != busy) await SetAsync(job, PurgeStatus.Waiting, $"{busy} Waiting for it to finish.");
-                    return;
-                }
+            await using (var reporter = new ProgressReporter<DeletedSoFar>(
+                p => ReportProgressAsync(job, baseFiles + p.Files, baseBytes + p.Bytes, reportProgress), logger, ct))
+                result = await StorageTree.DeleteAsync(raw, job.RootPath, new DeleteProgress(reporter), ct: ct);
 
-                job.StartedAt ??= Now;
-                await SetAsync(job, PurgeStatus.Running, null);
-                long baseFiles = job.FilesDeleted, baseBytes = job.BytesDeleted;
-                var progress = new LatestProgress();
-                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                var reporter = ReportLoopAsync(progress, (f, b) => ReportProgressAsync(job, baseFiles + f, baseBytes + b, reportProgress), stop.Token);
-                StorageTree.DeleteResult result;
-                try { result = await StorageTree.DeleteAsync(raw, job.RootPath, progress, ct: ct); }
-                finally
-                {
-                    await stop.CancelAsync();
-                    await reporter;
-                }
-
-                // Unfinished uploads no listing shows (S3 multipart uploads) under the root go too.
-                await PartUploads.For(raw).AbortStalePartsAsync(job.RootPath, DateTimeOffset.MaxValue, ct);
-                job.FilesDeleted = baseFiles + result.Files;
-                job.BytesDeleted = baseBytes + result.Bytes;
-                job.FilesLeft = result.Left;
-                logger.LogInformation("Purged folder {FolderId} ({Root}): {Files} files, {Bytes} bytes, {Left} left.",
-                    job.FolderId, job.RootPath, job.FilesDeleted, job.BytesDeleted, job.FilesLeft);
-                await FinishAsync(job, PurgeStatus.Done, result.Left == 0 ? null
-                    : $"{result.Left} file(s) were still there after two passes (written meanwhile, or not deletable).");
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                logger.LogWarning(e, "Purging folder {FolderId} failed.", job.FolderId);
-                await FinishAsync(job, PurgeStatus.Failed, $"Stopped after {job.FilesDeleted} file(s): {e.Message}");
-            }
+            // Unfinished uploads no listing shows (S3 multipart uploads) under the root go too.
+            await PartUploads.For(raw).AbortStalePartsAsync(job.RootPath, DateTimeOffset.MaxValue, ct);
         }
+        catch (Exception e) when (e is not OperationCanceledException) { await FailAsync(job, e); return; }
+
+        job.FilesDeleted = baseFiles + result.Files;
+        job.BytesDeleted = baseBytes + result.Bytes;
+        job.FilesLeft = result.Left;
+        logger.LogInformation("Purged folder {FolderId} ({Root}): {Files} files, {Bytes} bytes, {Left} left.",
+            job.FolderId, job.RootPath, job.FilesDeleted, job.BytesDeleted, job.FilesLeft);
+        await FinishAsync(job, PurgeStatus.Done, result.Left == 0 ? null
+            : $"{result.Left} file(s) were still there after two passes (written meanwhile, or not deletable).");
+    }
+
+    private async Task FailAsync(PurgeJob job, Exception e)
+    {
+        logger.LogWarning(e, "Purging folder {FolderId} failed.", job.FolderId);
+        await FinishAsync(job, PurgeStatus.Failed, $"Stopped after {job.FilesDeleted} file(s): {e.Message}");
+    }
+
+    private sealed record DeletedSoFar(long Files, long Bytes);
+
+    private sealed class DeleteProgress(ProgressReporter<DeletedSoFar> reporter) : IProgress<(long Files, long Bytes)>
+    {
+        public void Report((long Files, long Bytes) value) => reporter.Report(new DeletedSoFar(value.Files, value.Bytes));
     }
 
     /// <summary>Tells the requester's web UI that a job was queued, so its list of purges shows it at once.</summary>
@@ -243,25 +253,5 @@ public class PurgeService(
     {
         job.FinishedAt = Now;
         return SetAsync(job, status, message);
-    }
-
-    private static async Task ReportLoopAsync(LatestProgress progress, Func<long, long, Task> report, CancellationToken ct)
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
-            while (await timer.WaitForNextTickAsync(ct))
-                if (progress.Read() is { } latest) await report(latest.Files, latest.Bytes);
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    /// <summary>Keeps the last report (synchronously: <see cref="Progress{T}"/> would post to the thread pool).</summary>
-    private sealed class LatestProgress : IProgress<(long Files, long Bytes)>
-    {
-        private (long Files, long Bytes)? _latest;
-        private readonly Lock _lock = new();
-        public void Report((long Files, long Bytes) value) { lock (_lock) _latest = value; }
-        public (long Files, long Bytes)? Read() { lock (_lock) { var v = _latest; _latest = null; return v; } }
     }
 }

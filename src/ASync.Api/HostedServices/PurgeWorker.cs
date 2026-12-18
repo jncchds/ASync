@@ -38,7 +38,7 @@ public class PurgeWorker(IServiceScopeFactory scopes, PurgeSignal signal, ILogge
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    logger.LogWarning(e, "Purging stored folder data failed; it will be tried again.");
+                    logger.LogWarning(e, "Looking for folder data to purge failed (is the database busy?); tried again in 30 seconds.");
                 }
                 await signal.WaitAsync(PurgeService.RetryEvery, stoppingToken);
             }

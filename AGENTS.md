@@ -124,7 +124,8 @@ scripts/
   `AddApi`; `Auth/AuthRegistration.AddAsyncAuth` with the JWT and OIDC events; `RateLimits.AddRateLimits`, one fixed-window
   helper for its three policies), migrations, and the middleware. A new service goes into its group.
 - **Options/**: one class per config section, registered as singletons: `AlertOptions`, `SmtpOptions`, `UsageOptions`
-  (with `Quotas:WarnPercent`), `HealthOptions`, `UploadLimits`, `MaintenanceOptions`, `JwtOptions`. Services take these,
+  (with `Quotas:WarnPercent`), `HealthOptions`, `UploadLimits`, `MaintenanceOptions`, `JwtOptions`. `DatabaseConnection` adds
+  longer timeouts and a minimum pool to the connection string where it sets none. Services take these,
   not `IConfiguration`. `appsettings.Local.example.json` lists every key the server reads, with its default.
 - **Services/** hold the logic; controllers stay thin. Folders are split by job: `FolderService` (create, edit, list,
   delete), `FolderMembershipService` (devices joining and leaving, their settings and reports), `BackupRepositoryService`
@@ -1129,6 +1130,9 @@ Gap item 4. Code: `Services/PurgeService.cs`, `Services/AccountDeletionService.c
   5. Progress (files and bytes) is written every 2 seconds through a separate database scope; the result
      (`Done`, or `Failed` with a message) is stored and sent as `purge.changed` to the requester. A restart
      mid-way leaves the job `Running`; the worker resumes it (deleting is idempotent, counts add up).
+     Only the storage's errors make a job `Failed`. A database that does not answer (it often shares the busy disk)
+     leaves the job as last saved, to be tried again, and a progress write that fails is only logged
+     (`ProgressReporter`, shared with conversions).
 - **Why a background job:** a large repository on S3 or SFTP can take many minutes. An HTTP request would time
   out in a proxy and leave the person not knowing what happened; the job has a status the Folders and Users pages show
   (`GET /api/purges`, reloaded on `purge.changed`, which is also sent when a job is queued and on each progress write: the requester's jobs, finished ones for a week; deleting a folder answers 202 with its job) and survives

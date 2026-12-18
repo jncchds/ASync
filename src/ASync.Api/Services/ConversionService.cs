@@ -130,55 +130,53 @@ public class ConversionService(IFolderRepository folders, FolderBackendCache bac
     {
         if (Get(folder) is not { Running: true, RunBy: FolderConversionDto.Server } conversion) return;
         var latest = conversion;
-        var progress = new LatestProgress();
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var reporter = Task.Run(async () =>
-        {
-            try
-            {
-                using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
-                while (await timer.WaitForNextTickAsync(stop.Token))
-                    if (progress.Read() is { } p)
-                    {
-                        latest = latest with { Step = p.Step, Done = p.Done, Total = p.Total, Error = null };
-                        await saveProgress(latest);
-                    }
-            }
-            catch (OperationCanceledException) { }
-        }, CancellationToken.None);
         try
         {
+            await using var reporter = new ProgressReporter<ConvertProgress>(p =>
+            {
+                latest = latest with { Step = p.Step, Done = p.Done, Total = p.Total, Error = null };
+                return saveProgress(latest);
+            }, logger, ct);
             await using var root = await backendCache.OpenDedicatedAsync(folder);
-            var open = Opener(folder, ct);
-            var unencrypted = conversion.Encryption == FolderEncryption.None;
-            if (conversion.Kind == ConversionKind.OpenLayout)
-            {
-                var moved = await OpenLayoutConverter.ReadStateAsync(root, ct) is { Moved: true } || !await Repo.ExistsAsync(root, ct);
-                var keys = (await open(moved ? OpenFolder.HistoryBackend(root) : root)).Keys;
-                await OpenLayoutConverter.FromRepositoryAsync(root, open, encrypted: !unencrypted, unencrypted ? [KeyFile.ForOpen(keys)] : [],
-                    conversion.Snapshot, progress, ct);
-            }
-            else
-            {
-                var folderNow = await OpenFolder.OpenAsync(root, open, ct);
-                var keys = folderNow.History.Keys;
-                await OpenLayoutConverter.ChangeEncryptionAsync(folderNow, encrypt: !unencrypted,
-                    unencrypted ? [KeyFile.ForOpen(keys)] : [KeyFile.ForServerKey(keys, BackupRepositoryService.ServerKey(folder, dataProtection))], progress, ct);
-            }
+            if (!await IsConvertedAsync(root, conversion, ct)) await ConvertAsync(folder, conversion, root, reporter, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            await stop.CancelAsync();
-            await reporter;
             logger.LogWarning(e, "Converting folder {FolderId} failed; it will be tried again.", folder.Id);
             Set(folder, latest with { Error = e.Message.Length > 500 ? e.Message[..500] : e.Message });
             await folders.SaveAsync();
             await NotifyAsync(folder, configChanged: false);
             return;
         }
-        await stop.CancelAsync();
-        await reporter;
         await CompleteAsync(folder, latest);
+    }
+
+    /// <summary>
+    /// Whether an earlier run converted the data already, and only saving that in the database failed: the job's own state
+    /// file is gone (it goes last) and <c>layout.json</c> says what was asked for.
+    /// </summary>
+    private static async Task<bool> IsConvertedAsync(IStorageBackend root, FolderConversionDto conversion, CancellationToken ct) =>
+        await OpenLayoutConverter.ReadStateAsync(root, ct) is null && await OpenFolder.ReadLayoutAsync(root, ct) is { } layout
+        && layout.Encryption == (conversion.Encryption == FolderEncryption.None ? LayoutFile.None : LayoutFile.Encrypted);
+
+    private async Task ConvertAsync(Folder folder, FolderConversionDto conversion, IStorageBackend root, IProgress<ConvertProgress> progress, CancellationToken ct)
+    {
+        var open = Opener(folder, ct);
+        var unencrypted = conversion.Encryption == FolderEncryption.None;
+        if (conversion.Kind == ConversionKind.OpenLayout)
+        {
+            var moved = await OpenLayoutConverter.ReadStateAsync(root, ct) is { Moved: true } || !await Repo.ExistsAsync(root, ct);
+            var keys = (await open(moved ? OpenFolder.HistoryBackend(root) : root)).Keys;
+            await OpenLayoutConverter.FromRepositoryAsync(root, open, encrypted: !unencrypted, unencrypted ? [KeyFile.ForOpen(keys)] : [],
+                conversion.Snapshot, progress, ct);
+        }
+        else
+        {
+            var folderNow = await OpenFolder.OpenAsync(root, open, ct);
+            var keys = folderNow.History.Keys;
+            await OpenLayoutConverter.ChangeEncryptionAsync(folderNow, encrypt: !unencrypted,
+                unencrypted ? [KeyFile.ForOpen(keys)] : [KeyFile.ForServerKey(keys, BackupRepositoryService.ServerKey(folder, dataProtection))], progress, ct);
+        }
     }
 
     /// <summary>
@@ -227,14 +225,5 @@ public class ConversionService(IFolderRepository folders, FolderBackendCache bac
     {
         if (configChanged) await notifier.ToDevicesAsync(folder.Devices.Select(d => d.DeviceId), SyncEvents.ConfigChanged);
         await notifier.ToUserAsync(folder.UserId, SyncEvents.FolderStatus, folder.Id);
-    }
-
-    /// <summary>Keeps the last report (synchronously: <see cref="Progress{T}"/> would post to the thread pool).</summary>
-    private sealed class LatestProgress : IProgress<ConvertProgress>
-    {
-        private ConvertProgress? _latest;
-        private readonly Lock _lock = new();
-        public void Report(ConvertProgress value) { lock (_lock) _latest = value; }
-        public ConvertProgress? Read() { lock (_lock) { var v = _latest; _latest = null; return v; } }
     }
 }

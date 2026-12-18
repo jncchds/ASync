@@ -543,6 +543,7 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 
 | Variable | Purpose |
 |---|---|
+| `ConnectionStrings__DefaultConnection` | The PostgreSQL connection string. Unless it says otherwise, ASync adds `Timeout=60;Command Timeout=60;Minimum Pool Size=5`, for a database on a slow or busy disk. If the log still says "The operation has timed out", put PostgreSQL's volume on another disk than the folders' data. |
 | `PublicUrl` | Address devices use to reach the server (QR codes, approval links). Set it behind a reverse proxy. |
 | `TrustForwardedHeaders` | `true` behind a reverse proxy, so client IPs and `https` are seen correctly. |
 | `Jwt__SigningKey` | Key that signs sign-in tokens (32+ random characters). Unset = generated and stored in the database, with a warning. |
