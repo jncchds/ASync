@@ -417,21 +417,41 @@ public sealed class IosDeviceConditions : IDeviceConditionsProbe
     private IosBatteryState _battery = IosBatteryState.Unknown;
     private float _level = -1;
     private bool _started;
+    private event Action? Changed;
+
+    /// <summary>The path monitor, UIDevice's battery notifications and Low Power Mode, followed since <see cref="Start"/>.</summary>
+    public IDisposable? Watch(Action changed)
+    {
+        Changed += changed;
+        return new Unwatch(() => Changed -= changed);
+    }
 
     public void Start()
     {
         if (_started) return;
         _started = true;
-        _monitor.SnapshotHandler = path => _path = path;
+        _monitor.SnapshotHandler = path =>
+        {
+            _path = path;
+            Changed?.Invoke();
+        };
         _monitor.SetQueue(CoreFoundation.DispatchQueue.DefaultGlobalQueue);
         _monitor.Start();
         new NSObject().BeginInvokeOnMainThread(() =>
         {
             UIDevice.CurrentDevice.BatteryMonitoringEnabled = true;
             ReadBattery();
-            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryStateDidChangeNotification, _ => ReadBattery());
-            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryLevelDidChangeNotification, _ => ReadBattery());
+            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryStateDidChangeNotification, _ => BatteryChanged());
+            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryLevelDidChangeNotification, _ => BatteryChanged());
+            NSNotificationCenter.DefaultCenter.AddObserver(NSProcessInfo.PowerStateDidChangeNotification, _ => Changed?.Invoke());
+            Changed?.Invoke(); // the first reading
         });
+    }
+
+    private void BatteryChanged()
+    {
+        ReadBattery();
+        Changed?.Invoke();
     }
 
     private static NetworkKind Network(NWPath? path) =>

@@ -56,6 +56,61 @@ public sealed class AndroidConditions(Context context) : IDeviceConditionsProbe
         }
         return new DeviceConditions(metered, charging, low) { BatteryPercent = percent, Network = network };
     }
+
+    /// <summary>The default network's callback, and the power and battery broadcasts.</summary>
+    public IDisposable? Watch(Action changed)
+    {
+        // Android may answer for a moment as before its own event, so look once more shortly after.
+        void Changed()
+        {
+            changed();
+            _ = Task.Delay(TimeSpan.FromSeconds(2)).ContinueWith(_ => changed(), TaskScheduler.Default);
+        }
+        var power = new PowerReceiver(Changed);
+        var filter = new IntentFilter(Intent.ActionPowerConnected);
+        filter.AddAction(Intent.ActionPowerDisconnected);
+        filter.AddAction(Intent.ActionBatteryLow);
+        filter.AddAction(Intent.ActionBatteryOkay);
+        context.RegisterReceiver(power, filter); // the system's own broadcasts only: no exported flag needed
+        var connectivity = context.GetSystemService(Context.ConnectivityService) as ConnectivityManager;
+        var network = new NetworkCallback(Changed);
+        try { connectivity?.RegisterDefaultNetworkCallback(network); }
+        catch (Java.Lang.RuntimeException e) // too many callbacks, or a maker's refusal: the agent still looks by itself during a run
+        {
+            Log.Warn("ASync", $"Network changes cannot be followed: {e.Message}");
+            connectivity = null;
+        }
+        return new Unwatch(() =>
+        {
+            context.UnregisterReceiver(power);
+            connectivity?.UnregisterNetworkCallback(network);
+        });
+    }
+
+    private sealed class PowerReceiver(Action changed) : BroadcastReceiver
+    {
+        public override void OnReceive(Context? context, Intent? intent) => changed();
+    }
+
+    /// <summary>Another default network, or the same one metered differently (capabilities also change with every signal strength).</summary>
+    private sealed class NetworkCallback(Action changed) : ConnectivityManager.NetworkCallback
+    {
+        private (long Network, bool Unmetered)? _last;
+
+        public override void OnCapabilitiesChanged(Network network, NetworkCapabilities networkCapabilities)
+        {
+            var now = (network.NetworkHandle, networkCapabilities.HasCapability(NetCapability.NotMetered));
+            if (_last == now) return;
+            _last = now;
+            changed();
+        }
+
+        public override void OnLost(Network network)
+        {
+            _last = null;
+            changed();
+        }
+    }
 }
 
 /// <summary>What the background side keeps between process starts (files/async/android-background.json).</summary>
@@ -452,9 +507,9 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
     {
         _stop.Cancel();
         var folderId = InputData!.GetInt(FolderKey, -1);
-        // The keeper's foreground service holds the network for runs still going; otherwise stop them cleanly now.
-        if (!TransferKeeperWorker.InForeground || StopReason is WorkInfo.StopReasonConstraintConnectivity or WorkInfo.StopReasonConstraintCharging
-                or WorkInfo.StopReasonConstraintBatteryNotLow)
+        // The keeper's foreground service holds the network for runs still going; otherwise stop them cleanly now. With it, a lost
+        // charger or a low battery is left to the run's own guard, which waits a minute (a loose cable).
+        if (!TransferKeeperWorker.InForeground || StopReason == WorkInfo.StopReasonConstraintConnectivity)
             AndroidAgent.Runtime.CancelRuns(folderId >= 0 ? folderId : null);
         Log.Info("ASync", $"Background run stopped by the system (reason {StopReason}).");
         base.OnStopped();

@@ -242,8 +242,28 @@ public sealed class SyncAgent : IAsyncDisposable
     /// </summary>
     public bool RunOnInterval { get; init; } = true;
 
-    /// <summary>While a folder's run conditions do not hold, how often the agent looks again (with <see cref="RunOnInterval"/>).</summary>
-    public TimeSpan ConditionsRecheck { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// While a folder's run conditions do not hold, how often the agent looks again by itself (with <see cref="RunOnInterval"/>);
+    /// it also looks whenever the system reports a change (<see cref="IDeviceConditionsProbe.Watch"/>), phones only then.
+    /// </summary>
+    public TimeSpan ConditionsRecheck { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The network or the power changed: runs whose conditions are lost stop, waiting folders whose conditions hold start.</summary>
+    private void ConditionsChanged() => _ = Task.Run(() => // off the system's thread (a phone's main thread)
+    {
+        foreach (var worker in _workers.Values) worker.ConditionsChanged();
+    });
+
+    /// <summary>The system's reports of changes, or null (none, or following them failed: then the agent only looks from time to time).</summary>
+    private IDisposable? WatchConditions()
+    {
+        try { return Conditions?.Watch(ConditionsChanged); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Network and power changes cannot be followed: {Message}", e.Message);
+            return null;
+        }
+    }
 
     /// <summary>Called after each stored part of a large upload: path (on the storage), bytes stored, size.</summary>
     public Action<string, long, long>? UploadProgress { get; init; }
@@ -432,9 +452,11 @@ public sealed class SyncAgent : IAsyncDisposable
     /// <summary>Syncs (or backs up) one folder now and reports the outcome to the server.</summary>
     /// <param name="progress">Filled in while the run goes (see <see cref="RunProgress"/>).</param>
     /// <param name="allowMassDeletion">For this run, instead of <see cref="AllowMassDeletion"/>.</param>
+    /// <param name="guard">Watches the run conditions this run keeps and cancels <paramref name="ct"/>; null: none to keep.</param>
     /// <param name="settle">How files still changing are held back (the worker's quiet period and cap); null: <see cref="SettleTime"/>, no cap.</param>
     public async Task<FolderRunResult> RunFolderAsync(DeviceFolderDto folder, CancellationToken ct = default, RunProgress? progress = null,
-        bool? allowMassDeletion = null, SettleRules? settle = null, LocalChanges? changes = null, string? fullRescan = null, string? trigger = null)
+        bool? allowMassDeletion = null, SettleRules? settle = null, LocalChanges? changes = null, string? fullRescan = null, string? trigger = null,
+        RunGuard? guard = null)
     {
         if (folder.Paused) return new FolderRunResult(folder.FolderId, folder.Name, true, "Paused", Skipped: true);
         var identity = _api.Identity ?? throw new InvalidOperationException("Not enrolled.");
@@ -445,7 +467,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 progress.FileBytes(stored);
                 UploadProgress?.Invoke(path, stored, size);
             };
-        var backend = new RemoteStorageBackend(_api, folder.FolderId) { PartUploaded = partUploaded };
+        var backend = new RemoteStorageBackend(_api, folder.FolderId) { PartUploaded = partUploaded, BeforeRequest = guard is null ? null : guard.CheckNetwork };
         FolderRunResult outcome;
         SyncReportRequest report;
         try
@@ -565,6 +587,11 @@ public sealed class SyncAgent : IAsyncDisposable
                     result.Conflicts, result.Bytes);
             }
         }
+        catch (Exception e) when (guard?.Lost is not null && e is not OperationCanceledException)
+        {
+            // The network switched: the broken transfer that came with it is no failure, the run was stopped.
+            throw new OperationCanceledException(guard.Lost, e, ct);
+        }
         catch (ASync.Engine.Repository.RepositoryLockedException e)
         {
             // A prune (by the server or another device) has the repository to itself for a while: not a failed
@@ -616,14 +643,15 @@ public sealed class SyncAgent : IAsyncDisposable
     /// recorded: <see cref="MaintenanceOutcome.Busy"/>.
     /// </summary>
     public async Task<MaintenanceOutcome> RunMaintenanceAsync(DeviceFolderDto folder, MaintenanceKind kind, double readDataPercent = 0,
-        CancellationToken ct = default)
+        CancellationToken ct = default, RunGuard? guard = null)
     {
         MaintenanceOutcome? outcome = null;
         try
         {
             try
             {
-                var repo = await RepositoryAccess.OpenAsync(_api, _store, folder, new RemoteStorageBackend(_api, folder.FolderId), ct);
+                var repo = await RepositoryAccess.OpenAsync(_api, _store, folder, new RemoteStorageBackend(_api, folder.FolderId)
+                    { BeforeRequest = guard is null ? null : guard.CheckNetwork }, ct);
                 outcome = kind == MaintenanceKind.Prune
                     ? await MaintenanceRunner.PruneAsync(repo, ct)
                     : await MaintenanceRunner.CheckAsync(repo, readDataPercent, ct);
@@ -637,6 +665,11 @@ public sealed class SyncAgent : IAsyncDisposable
             {
                 Observe(e);
                 outcome = new MaintenanceOutcome(false, false, $"Could not open the repository: {e.Message}");
+            }
+            if (guard?.Lost is { } lost && !outcome.Ok)
+            {
+                outcome = null; // stopped, not failed: the broken transfer came with the switch of the network
+                throw new OperationCanceledException(lost, ct);
             }
             return outcome;
         }
@@ -655,7 +688,8 @@ public sealed class SyncAgent : IAsyncDisposable
     /// End-to-end Backup folders unlocked on this device: asks the server whether a prune or a check is due and not
     /// taken by another device, and runs what it is given. (The server maintains Transport folders itself.)
     /// </summary>
-    public async Task<List<(MaintenanceKind Kind, MaintenanceOutcome Outcome)>> RunDueMaintenanceAsync(DeviceFolderDto folder, CancellationToken ct = default)
+    public async Task<List<(MaintenanceKind Kind, MaintenanceOutcome Outcome)>> RunDueMaintenanceAsync(DeviceFolderDto folder, CancellationToken ct = default,
+        RunGuard? guard = null)
     {
         var done = new List<(MaintenanceKind, MaintenanceOutcome)>();
         if (folder.Mode != SyncMode.Backup || folder.Encryption != FolderEncryption.EndToEnd || folder.Paused || !folder.RepositoryReady
@@ -670,7 +704,7 @@ public sealed class SyncAgent : IAsyncDisposable
             _logger.LogDebug("\"{Name}\": could not ask about maintenance: {Message}", folder.Name, e.Message);
             return done;
         }
-        if (claim.Prune) done.Add((MaintenanceKind.Prune, await RunMaintenanceAsync(folder, MaintenanceKind.Prune, ct: ct)));
+        if (claim.Prune) done.Add((MaintenanceKind.Prune, await RunMaintenanceAsync(folder, MaintenanceKind.Prune, ct: ct, guard: guard)));
         if (claim.Check)
         {
             // Not claimed as run when cancelled before it started: say so, or the job stays taken for hours.
@@ -680,7 +714,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 catch (Exception e) when (e is ApiException or HttpRequestException) { /* the claim expires by itself */ }
                 ct.ThrowIfCancellationRequested();
             }
-            done.Add((MaintenanceKind.Check, await RunMaintenanceAsync(folder, MaintenanceKind.Check, claim.CheckReadDataPercent, ct)));
+            done.Add((MaintenanceKind.Check, await RunMaintenanceAsync(folder, MaintenanceKind.Check, claim.CheckReadDataPercent, ct, guard)));
         }
         return done;
     }
@@ -710,6 +744,7 @@ public sealed class SyncAgent : IAsyncDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, _stop.Token);
         var ct = linked.Token;
         SetConnection(AgentConnection.Connecting);
+        using var watching = WatchConditions();
         try
         {
             // Side by side: a phone that iOS woke for seconds needs its folders, also when the live connection is slow to open.
@@ -1078,6 +1113,10 @@ public sealed class SyncAgent : IAsyncDisposable
         private DateTimeOffset? _runningSince;
         private volatile CancellationTokenSource? _run;
         private volatile string? _waiting;
+        /// <summary>Watches the conditions of the run in progress (null: no run, or it keeps none).</summary>
+        private volatile RunGuard? _guard;
+        private readonly SteadyWait _steady;
+        private readonly ITimer _steadyOver;
         /// <summary>What asked for the next run (the first since the last run), for the server's log.</summary>
         private string? _trigger;
         /// <summary>The last run that did not go through, as sent to the server's log.</summary>
@@ -1174,6 +1213,48 @@ public sealed class SyncAgent : IAsyncDisposable
             return true;
         }
 
+        /// <summary>
+        /// The network or the power changed: the run in progress looks at its conditions, and a folder that waits runs if they hold now
+        /// (or says what else it waits for).
+        /// </summary>
+        public void ConditionsChanged()
+        {
+            _guard?.Look();
+            if (_waiting is not { } waiting || _agent.Conditions is not { } probe) return;
+            var why = RunConditions.Blocked(Folder.Conditions, RunGuard.ReadOrUnknown(probe));
+            if (why is not null) _steady.Broken();
+            if (why != waiting) Trigger("conditions hold again");
+        }
+
+        /// <summary>
+        /// Why a run must wait now, or null. The conditions come first; then, after repeated stops, a run the folder starts by
+        /// itself also waits until they have held for a while. One that was asked for (a person, the phone's scheduler) does not.
+        /// </summary>
+        private string? MustWait(RunConditionsDto? rules, bool requested)
+        {
+            if (Folder.Paused || _agent.Conditions is not { } probe) return null;
+            if (RunConditions.Blocked(rules, RunGuard.ReadOrUnknown(probe)) is { } why)
+            {
+                _steady.Broken();
+                return why;
+            }
+            if (requested || _steady.Left() is not { Ticks: > 0 } left) return null;
+            try { _steadyOver.Change(left, Timeout.InfiniteTimeSpan); }
+            catch (ObjectDisposedException) { }
+            return "Waiting for a steady network and power (they changed several times during the last syncs)";
+        }
+
+        /// <summary>A run was stopped by its conditions (<paramref name="why"/>): the folder waits, and starts again once they hold.</summary>
+        private void StoppedByConditions(string why)
+        {
+            _steady.Stopped();
+            // Said before the run's end is reported, so the two reports cannot cross. They may hold again already: the trigger looks.
+            _waiting = RunConditions.Blocked(Folder.Conditions, RunGuard.ReadOrUnknown(_agent.Conditions!))
+                       ?? "Waiting for this folder's conditions to hold again";
+            _logger.LogInformation("\"{Name}\": {Why}.", Folder.Name, why);
+            Trigger("conditions hold again");
+        }
+
         /// <summary>A run that starts after now; its result.</summary>
         public Task<FolderRunResult> Request(bool allowMassDeletion, bool automatic = false, string? reason = null, RunConditionsDto? ignore = null)
         {
@@ -1219,6 +1300,8 @@ public sealed class SyncAgent : IAsyncDisposable
                 (_requests, _allowMassDeletionNext, _manualNext, _ignoreNext) = previous.TakeRequests();
             }
             _changes = new ChangeWait(Quiet, TimeSpan.FromSeconds(Math.Max(folder.ChangeMaxDelaySeconds, 1)));
+            _steady = new SteadyWait(agent.Clock);
+            _steadyOver = agent.Clock.CreateTimer(_ => Trigger("conditions hold again"), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             _settle = agent.Clock.CreateTimer(_ => Trigger("settled"), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _debounce = agent.Clock.CreateTimer(_ => Trigger("files changed"), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -1269,8 +1352,8 @@ public sealed class SyncAgent : IAsyncDisposable
                     var trigger = Interlocked.Exchange(ref _trigger, null) ?? (signalled ? "requested" : "interval");
 
                     // Automatic runs wait for the folder's run conditions; a person's request only for those it does not ignore.
-                    if (!Folder.Paused && _agent.Conditions is { } probe
-                        && RunConditions.Blocked(Folder.Conditions?.Without(ignore), probe.Read()) is { } why)
+                    var rules = Folder.Conditions?.Without(ignore);
+                    if (MustWait(rules, requests.Count > 0) is { } why)
                     {
                         var deferred = new FolderRunResult(Folder.FolderId, Folder.Name, true, why, Skipped: true, Deferred: true);
                         // To the server's log when the reason is new or something asked for this run (a wake-up, a background
@@ -1315,7 +1398,11 @@ public sealed class SyncAgent : IAsyncDisposable
                     _activity = Folder.Paused ? WorkerActivity.Idle : Folder.Mode == SyncMode.Backup ? WorkerActivity.BackingUp : WorkerActivity.Syncing;
                     _agent.RaiseFolder(Folder.FolderId);
                     using var run = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    using var guard = !Folder.Paused && rules is { Any: true } && _agent.Conditions is { } watched
+                        ? new RunGuard(rules, watched, _agent.Clock, run)
+                        : null;
                     _run = run;
+                    _guard = guard;
                     if (!Folder.Paused)
                     {
                         _runningSince = _agent.Clock.GetUtcNow();
@@ -1323,13 +1410,17 @@ public sealed class SyncAgent : IAsyncDisposable
                     }
                     try
                     {
-                        result = await _agent.RunFolderAsync(Folder, run.Token, progress, allowMassDeletion ? true : null, settle, localChanges, fullDue, trigger);
+                        result = await _agent.RunFolderAsync(Folder, run.Token, progress, allowMassDeletion ? true : null, settle, localChanges, fullDue, trigger, guard);
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested && run.IsCancellationRequested)
                     {
                         // Stopped by CancelRun (the person, or the system ending background work): not a failure, not
-                        // reported; interrupted transfers continue on the next run.
-                        result = new FolderRunResult(Folder.FolderId, Folder.Name, true, "Stopped; it continues on the next run", Skipped: true, Deferred: true);
+                        // reported; interrupted transfers continue on the next run. Or by its guard: a condition was lost, and the
+                        // folder waits for it. Android's scheduler may have noticed a lost network first: the same then.
+                        guard?.Look();
+                        var lost = guard?.Lost;
+                        result = new FolderRunResult(Folder.FolderId, Folder.Name, true, lost ?? "Stopped; it continues on the next run", Skipped: true, Deferred: true);
+                        if (lost is not null) StoppedByConditions(lost);
                     }
                     catch (Exception e)
                     {
@@ -1343,6 +1434,7 @@ public sealed class SyncAgent : IAsyncDisposable
                     {
                         progress.Finish();
                         _run = null;
+                        _guard = null;
                         _activity = WorkerActivity.Idle;
                         _progress = null;
                         if (_runningSince is not null)
@@ -1386,8 +1478,25 @@ public sealed class SyncAgent : IAsyncDisposable
                     {
                         List<(MaintenanceKind Kind, MaintenanceOutcome Outcome)> maintained;
                         _activity = WorkerActivity.Maintenance;
-                        try { maintained = await _agent.RunDueMaintenanceAsync(Folder, ct); }
-                        finally { _activity = WorkerActivity.Idle; }
+                        // A prune or a check reads a lot: it keeps the run's conditions too.
+                        var stopped = false;
+                        _guard = guard;
+                        try { maintained = await _agent.RunDueMaintenanceAsync(Folder, guard is null ? ct : run.Token, guard); }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested && run.IsCancellationRequested)
+                        {
+                            // The server offers the job again at the next run.
+                            stopped = true;
+                            if (guard?.Lost is { } lost) StoppedByConditions(lost);
+                            _agent.ReportLiveState(Folder.FolderId, LiveState());
+                            maintained = [];
+                            _agent.RaiseFolder(Folder.FolderId);
+                        }
+                        finally
+                        {
+                            _guard = null;
+                            _activity = WorkerActivity.Idle;
+                        }
+                        if (result.Ok && !stopped) _steady.WentThrough();
                         if (maintained.Count > 0) _agent.RaiseFolder(Folder.FolderId);
                         foreach (var (kind, outcome) in maintained)
                         {
@@ -1433,6 +1542,7 @@ public sealed class SyncAgent : IAsyncDisposable
             _watcher?.Dispose();
             await _debounce.DisposeAsync();
             await _settle.DisposeAsync();
+            await _steadyOver.DisposeAsync();
             try { await _loop; } catch (OperationCanceledException) { }
             // Requests nobody took over (see the constructor's previous) end here.
             foreach (var r in TakeRequests().Requests) r.TrySetCanceled();

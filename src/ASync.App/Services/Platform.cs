@@ -61,6 +61,7 @@ public interface IPlatformServices
     /// <summary>Which run conditions this platform cannot check (shown under a folder's conditions); null = it checks all.</summary>
     string? ConditionsNote =>
         OperatingSystem.IsLinux() ? "On this computer the Wi-Fi rule needs NetworkManager; without it the rule is ignored."
+        : OperatingSystem.IsWindows() ? null
         : "This computer cannot tell metered networks apart: the Wi-Fi rule is ignored here (it applies on phones).";
 
     /// <summary>Background work, battery and push (phones); null on desktops, where the agent is a service.</summary>

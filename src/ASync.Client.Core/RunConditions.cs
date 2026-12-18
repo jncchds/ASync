@@ -22,10 +22,27 @@ public sealed record DeviceConditions(bool? Metered, bool? Charging, bool? Batte
     public static readonly DeviceConditions Unknown = new(null, null, null);
 }
 
-/// <summary>Reads <see cref="DeviceConditions"/> (Android: ConnectivityManager and BatteryManager; desktops: <see cref="DesktopConditions"/>).</summary>
+/// <summary>
+/// Reads <see cref="DeviceConditions"/> (Android: ConnectivityManager and BatteryManager; iOS: NWPathMonitor and UIDevice;
+/// desktops: <see cref="DesktopConditions"/>). Read often (before each request of a run that has conditions): it must be quick.
+/// </summary>
 public interface IDeviceConditionsProbe
 {
     DeviceConditions Read();
+
+    /// <summary>
+    /// Calls <paramref name="changed"/> (on any thread, perhaps more often than something changed) when the system reports that
+    /// the network or the power changed, until the result is disposed. Null: this system's events are not followed; the agent
+    /// then only looks from time to time.
+    /// </summary>
+    IDisposable? Watch(Action changed) => null;
+}
+
+/// <summary>Ends something once.</summary>
+public sealed class Unwatch(Action end) : IDisposable
+{
+    private Action? _end = end;
+    public void Dispose() => Interlocked.Exchange(ref _end, null)?.Invoke();
 }
 
 public static class RunConditions
@@ -44,6 +61,21 @@ public static class RunConditions
         return null;
     }
 
+    /// <summary>
+    /// Why a run that kept <paramref name="rules"/> stops now, or null while they hold. Begins with "Stopped" as every stopped
+    /// run's message does: the phones' schedulers then try again.
+    /// </summary>
+    public static string? Stopped(RunConditionsDto? rules, DeviceConditions now)
+    {
+        if (Blocked(rules, now) is null) return null;
+        if (rules!.UnmeteredOnly && now.Metered == true)
+            return "Stopped: no longer on Wi-Fi (this folder syncs only on unmetered networks); it continues on Wi-Fi";
+        if (rules.ChargingOnly && now.Charging == false)
+            return "Stopped: no longer charging (this folder syncs only while charging); it continues on the charger";
+        return now.LowPowerMode ? "Stopped: Low Power Mode is on; it continues when that is off"
+            : "Stopped: the battery is low; it continues once it is charged";
+    }
+
     /// <summary>Which rules this platform can check (the apps say the others are ignored here).</summary>
     public static (bool Metered, bool Charging, bool Battery) Supported(DeviceConditions sample) =>
         (sample.Metered is not null, sample.Charging is not null, sample.BatteryLow is not null);
@@ -51,27 +83,35 @@ public static class RunConditions
 
 /// <summary>
 /// The desktop's and CLI's view: Linux reads <c>/sys/class/power_supply</c> and asks NetworkManager whether the primary
-/// connection is metered (<c>busctl</c>; no NetworkManager = unknown); Windows reads GetSystemPowerStatus (metered networks
-/// are not visible without WinRT: unknown); macOS reads <c>pmset -g batt</c> (metered: unknown). A machine without a
-/// battery counts as charging, never low. Values are cached for a minute.
+/// connection is metered (<c>busctl</c>; no NetworkManager = unknown), and follows both over D-Bus (<see cref="LinuxConditionsEvents"/>);
+/// Windows reads GetSystemPowerStatus and the connection's cost (<see cref="WindowsNetworkCost"/>); macOS reads
+/// <c>pmset -g batt</c> (metered: unknown). A machine without a battery counts as charging, never low. Values are kept for a few
+/// seconds, the network's for a minute while D-Bus says when it changes.
 /// </summary>
 public sealed class DesktopConditions : IDeviceConditionsProbe
 {
     public static readonly DesktopConditions Instance = new();
 
+    private const long KeepMs = 5_000;
+    private const long KeepFollowedMs = 60_000;
+
     private readonly Lock _gate = new();
     private DeviceConditions? _cached;
     private long _readAt;
+    private bool? _metered;
+    private long? _meteredAt;
+    private volatile bool _followed;
 
     public DeviceConditions Read()
     {
         lock (_gate)
         {
-            if (_cached is not null && Environment.TickCount64 - _readAt < 60_000) return _cached;
+            var now = Environment.TickCount64;
+            if (_cached is not null && now - _readAt < KeepMs) return _cached;
             DeviceConditions read;
             try
             {
-                read = OperatingSystem.IsLinux() ? ReadLinux("/sys/class/power_supply", LinuxMetered())
+                read = OperatingSystem.IsLinux() ? ReadLinux("/sys/class/power_supply", Metered(now))
                     : OperatingSystem.IsWindows() ? ReadWindows()
                     : OperatingSystem.IsMacOS() ? ParsePmset(Run("pmset", "-g batt"))
                     : DeviceConditions.Unknown;
@@ -81,9 +121,29 @@ public sealed class DesktopConditions : IDeviceConditionsProbe
                 read = DeviceConditions.Unknown;
             }
             _cached = read;
-            _readAt = Environment.TickCount64;
+            _readAt = now;
             return read;
         }
+    }
+
+    /// <summary>Linux's metered value: asking starts a process, so it is kept longer while the events tell when it changes.</summary>
+    private bool? Metered(long now)
+    {
+        if (_meteredAt is { } at && now - at < (_followed ? KeepFollowedMs : KeepMs)) return _metered;
+        _metered = LinuxMetered();
+        _meteredAt = now;
+        return _metered;
+    }
+
+    /// <summary>Linux: NetworkManager's and UPower's signals (nothing where there is no system bus). Elsewhere the agent looks by itself.</summary>
+    public IDisposable? Watch(Action changed)
+    {
+        if (!OperatingSystem.IsLinux()) return null;
+        return LinuxConditionsEvents.Follow(() =>
+        {
+            lock (_gate) (_cached, _meteredAt) = (null, null);
+            changed();
+        }, followed => _followed = followed);
     }
 
     /// <summary>The power part from a sysfs power_supply directory (public for the tests).</summary>
@@ -132,14 +192,16 @@ public sealed class DesktopConditions : IDeviceConditionsProbe
         return new DeviceConditions(null, charging, low) { BatteryPercent = known ? Math.Clamp(level, 0, 100) : null };
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static DeviceConditions ReadWindows()
     {
         if (!GetSystemPowerStatus(out var s)) return DeviceConditions.Unknown;
         // BatteryFlag 128 = no battery; ACLineStatus 1 = online, 255 = unknown; BatteryLifePercent 255 = unknown.
-        if ((s.BatteryFlag & 128) != 0) return new DeviceConditions(null, true, false);
+        var metered = WindowsNetworkCost.Metered();
+        if ((s.BatteryFlag & 128) != 0) return new DeviceConditions(metered, true, false);
         bool? charging = s.ACLineStatus switch { 1 => true, 0 => false, _ => null };
         bool? low = s.BatteryLifePercent == 255 ? null : charging != true && s.BatteryLifePercent <= RunConditions.LowBatteryPercent;
-        return new DeviceConditions(null, charging, low) { BatteryPercent = s.BatteryLifePercent == 255 ? null : Math.Min((int)s.BatteryLifePercent, 100) };
+        return new DeviceConditions(metered, charging, low) { BatteryPercent = s.BatteryLifePercent == 255 ? null : Math.Min((int)s.BatteryLifePercent, 100) };
     }
 
     [StructLayout(LayoutKind.Sequential)]
