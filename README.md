@@ -100,7 +100,7 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     itself only* conditions for it, *Sync now…* first asks which of them to ignore this time, each with whether it held
     when the device last reported its network and battery; all are ignored unless you untick them. One you keep that does
     not hold makes the device wait, and the row says so ("Did not start: Waiting for Wi-Fi…"); it syncs by itself once it
-    holds. An offline phone with wake-ups is woken; otherwise it syncs when it next connects.
+    holds. An offline phone with wake-ups is woken and ignores the same ones (the app needs 1.8 for that); otherwise it syncs when it next connects.
   - **Syncing / Backing up** shows next to a device while it runs the folder, with **Stop** in place of *Sync now*: what
     was transferred stays, and the folder continues when it is next due. *Waiting* says the device's conditions hold its
     runs back (hover for why).

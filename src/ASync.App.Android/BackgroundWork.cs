@@ -325,8 +325,9 @@ internal static class BackgroundWork
         });
     }
 
-    /// <summary>A wake-up from the server: an expedited job runs the folders it concerns (<see cref="BackgroundPlanner.FoldersToWake"/>).</summary>
-    public static void Wake(Context context, string reason)
+    /// <summary>A wake-up from the server: an expedited job runs the folders it concerns (<see cref="BackgroundPlanner.FoldersToWake"/>);
+    /// a Sync now from the web UI (<paramref name="sync"/>) only its folder, without the conditions the person ignored.</summary>
+    public static void Wake(Context context, string reason, SyncNowWake? sync = null)
     {
         if (reason == PushWake.Browse)
         {
@@ -337,8 +338,10 @@ internal static class BackgroundWork
             Log.Info("ASync", "Background: woken by the server for browsing.");
             return;
         }
+        var data = new Data.Builder().PutInt(FolderRunWorker.FolderKey, sync?.FolderId ?? -1).PutString(FolderRunWorker.ReasonKey, reason);
+        if (sync is not null) data.PutString(FolderRunWorker.IgnoreKey, sync.IgnoreText);
         var request = new OneTimeWorkRequest.Builder(typeof(FolderRunWorker))
-            .SetInputData(new Data.Builder().PutInt(FolderRunWorker.FolderKey, -1).PutString(FolderRunWorker.ReasonKey, reason).Build())
+            .SetInputData(data.Build())
             .SetConstraints(new Constraints.Builder().SetRequiredNetworkType(NetworkType.Connected!).Build())
             .AddTag(Tag)
             .AddTag(WakeName);
@@ -456,6 +459,8 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
 {
     public const string FolderKey = "folder";
     public const string ReasonKey = "reason";
+    /// <summary>A person's Sync now: the conditions it ignores (<see cref="SyncNowWake.IgnoreText"/>); absent for automatic runs.</summary>
+    public const string IgnoreKey = "ignore";
     private readonly CancellationTokenSource _stop = new();
 
     public override Result DoWork()
@@ -492,12 +497,13 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
 
     private async Task<FolderRunResult> RunAsync(AgentRuntime runtime, int folderId, string reason)
     {
-        var result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(90), _stop.Token, $"background ({reason})");
+        var ignore = InputData!.GetString(IgnoreKey) is { } names ? SyncNowWake.Parse("0", names)!.Ignore : null;
+        var result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(90), _stop.Token, $"background ({reason})", ignore);
         if (result.Unsettled > 0 && !_stop.IsCancellationRequested)
         {
             // Files written moments ago: wait for them to settle and run once more, while the job still holds the network.
             await Task.Delay(AndroidAgent.SettleTime + TimeSpan.FromSeconds(1), _stop.Token);
-            result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(10), _stop.Token, $"background ({reason}), settled");
+            result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(10), _stop.Token, $"background ({reason}), settled", ignore);
         }
         Log.Info("ASync", $"Background run of \"{result.Name}\" ({reason}): {result.Message}");
         return result;

@@ -275,6 +275,7 @@ public static class IosBackground
             completion(UIBackgroundFetchResult.NoData);
             return;
         }
+        var sync = IosWake.Sync(values);
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
         Log($"Push: woken ({reason}).");
@@ -304,9 +305,9 @@ public static class IosBackground
                     var online = reason == PushWake.Test
                         ? runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(15), CancellationToken.None)
                         : Task.FromResult(false);
-                    result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger),
+                    result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger, sync?.Ignore),
                         () => runtime.CancelRuns(), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
-                        report: line => _reporting = runtime.ReportWake(line, trigger));
+                        report: line => _reporting = runtime.ReportWake(line, trigger), sync: sync);
                     if (reason == PushWake.Test)
                     {
                         try { await online.WaitAsync(TimeSpan.FromSeconds(5)); }

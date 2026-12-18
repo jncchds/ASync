@@ -192,7 +192,7 @@ internal static class UnifiedPush
                 var body = intent.GetByteArrayExtra("bytesMessage") is { } bytes ? System.Text.Encoding.UTF8.GetString(bytes) : intent.GetStringExtra("message") ?? "";
                 if (intent.GetStringExtra("id") is { } id && state.PushDistributor is { } distributor)
                     context.SendBroadcast(new Intent(ActionAck).SetPackage(distributor).PutExtra("token", token).PutExtra("id", id));
-                BackgroundWork.Wake(context, Reason(body));
+                BackgroundWork.Wake(context, Reason(body), Sync(body));
                 break;
             }
         }
@@ -210,6 +210,19 @@ internal static class UnifiedPush
         }
         catch (JsonException) { }
         return PushWake.Test;
+    }
+
+    /// <summary>What a Sync now wake-up asks for; null for other wakes and from servers before 1.8.</summary>
+    public static SyncNowWake? Sync(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            string? Field(string name) => root.TryGetProperty(name, out var v) ? v.ToString() : null;
+            return Reason(body) == PushWake.SyncNow ? SyncNowWake.Parse(Field(SyncNowWake.FolderField), Field(SyncNowWake.IgnoreField)) : null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
     }
 }
 

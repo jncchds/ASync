@@ -155,6 +155,11 @@ public static class IosWake
             ? reason : PushWake.Changed;
     }
 
+    /// <summary>What a Sync now wake-up asks for; null for other wakes and from servers before 1.8.</summary>
+    public static SyncNowWake? Sync(IReadOnlyDictionary<string, string?> userInfo) => Reason(userInfo) == PushWake.SyncNow
+        ? SyncNowWake.Parse(userInfo.GetValueOrDefault(SyncNowWake.FolderField), userInfo.GetValueOrDefault(SyncNowWake.IgnoreField))
+        : null;
+
     public enum FetchResult { NewData, NoData, Failed }
 
     /// <summary>The fetch completion's value: NewData when a folder ran, Failed when one failed, else NoData.</summary>
@@ -505,12 +510,13 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
     }
 
     /// <summary>
-    /// A silent push: runs <see cref="BackgroundPlanner.FoldersToWake"/> within <see cref="IosWake.Budget"/>, then stops what still
+    /// A silent push: runs <see cref="BackgroundPlanner.FoldersToWake"/> (a Sync now only its folder, <paramref name="sync"/>) within <see cref="IosWake.Budget"/>, then stops what still
     /// runs (it continues at the next run) and answers the fetch completion.
     /// </summary>
     /// <param name="report">Gets what the wake-up did in a line, for the server's log.</param>
     public async Task<IosWake.FetchResult> WakeAsync(string reason, Func<int, CancellationToken, Task<FolderRunResult>> run, Func<int> cancelRuns,
-        Func<CancellationToken, Task<bool>> waitForFolders, TimeSpan? budget = null, Action<string>? report = null)
+        Func<CancellationToken, Task<bool>> waitForFolders, TimeSpan? budget = null, Action<string>? report = null,
+        SyncNowWake? sync = null)
     {
         using var limit = new CancellationTokenSource(budget ?? IosWake.Budget);
         using var stop = limit.Token.Register(() => cancelRuns());
@@ -521,7 +527,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
                 report?.Invoke($"Woken by the server ({reason}): the folder list did not arrive in time, so nothing ran");
                 return IosWake.FetchResult.NoData;
             }
-            var ids = BackgroundPlanner.FoldersToWake(_folders, reason);
+            var ids = BackgroundPlanner.FoldersToWake(sync is null ? _folders : _folders.Where(f => f.FolderId == sync.FolderId), reason);
             log($"Woken by the server ({reason}): {ids.Count} folder(s).");
             var results = await Task.WhenAll(ids.Select(id => run(id, limit.Token)));
             report?.Invoke($"Woken by the server ({reason}): " +

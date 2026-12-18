@@ -745,6 +745,13 @@ adb shell dumpsys battery unplug
 wait_bg '.conditions.charging == false' 20 || fail "unplug" "$(bgstate | jq -c .conditions)"
 ctl "bg-wake changed" >/dev/null
 wait_for 60 doc_is '(.waiting // "") | test("charger")' && pass "unplugged: the folder waits for the charger" || fail "waiting for the charger" "$(bgstate | jq -c .folders)"
+# Sync now from the web UI that had to wake the phone: the conditions the person ignored come along.
+adb logcat -c
+ctl "bg-wake sync $docs charging" >/dev/null
+wait_for 60 bash -c "adb logcat -d -s ASync | grep 'Background run of \"Phone docs\" (sync): [0-9]* up'" \
+  && pass "a Sync now push that ignores the charger runs the folder anyway" || fail "sync now push" "$(adb logcat -d -s ASync | tail -10)"
+ctl "bg-wake changed" >/dev/null
+wait_for 60 doc_is '(.waiting // "") | test("charger")' || fail "waiting for the charger again" "$(bgstate | jq -c .folders)"
 adb shell dumpsys battery reset
 wait_for 25 doc_is '.waiting == null' && pass "plugged in: the folder starts by itself" || fail "start on the charger" "$(bgstate | jq -c '{conditions, folders}')"
 api PUT "/api/folders/$docs/devices" "{\"deviceId\":\"$device\",\"localPath\":\"$tree\",\"conditions\":{\"unmeteredOnly\":false,\"chargingOnly\":false,\"batteryNotLow\":false}}" >/dev/null

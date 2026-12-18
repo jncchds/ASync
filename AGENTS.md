@@ -745,7 +745,7 @@ the folder's root on its back-end, inside the owner's area when the back-end is 
   conditions; to one device: its owner pressed *Sync now* for it on the Folders page,
   `POST /api/folders/{id}/devices/{deviceId}/sync` with `SyncNowRequest.Ignore`, no body = all ignored; the agent runs the
   folder as a person's request keeping the conditions not ignored, and without the second argument (older servers) none;
-  an offline device is woken by push when it can be, else 409; a paused or removed one is 409; rate-limited with
+  an offline device is woken by push when it can be (the push carries the folder and the ignored conditions, `SyncNowWake`), else 409; a paused or removed one is 409; rate-limited with
   browsing), `folder.cancel` (folderId, to one device: *Stop* on the Folders page, `POST .../devices/{deviceId}/cancel`,
   409 when it is offline; the agent's `CancelRuns`), `device.revoked` (to the
   device being removed), `alerts.changed` (to people, when incidents open, change or close) and `device.status`
@@ -3437,7 +3437,9 @@ device's distributor endpoint (for example ntfy). Implemented in `ASync.Api/Serv
   device per `Push__ChangedSeconds` (60), one overdue wake per `Push__OverdueHours` (6), one browse wake per 20 seconds,
   the test always.
 - **How:** requests only queue (`PushQueue`, bounded, drops the oldest); `PushDispatcher` (hosted) sends one at a time
-  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse|sync"}` (no user data; `TTL` and
+  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse|sync"}`, for `sync` also `"folder":7,"ignore":"wifi,charging"`
+  (`SyncNowWake`, since 1.8: the app runs that folder as a person's request; without it, from older servers, or in older apps, every
+  folder runs as its conditions allow) (no user data; `TTL` and
   `Urgency: high` headers that Web Push servers understand), Content-Length, through the `push` HTTP client: no
   redirects, `Push__TimeoutSeconds` (10). The outcome is stored on the device; 404/410 (the distributor dropped the
   registration) removes the target. **SSRF:** the same stance as alert webhooks: the address comes from the person's own

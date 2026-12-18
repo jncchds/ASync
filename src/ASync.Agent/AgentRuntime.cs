@@ -525,7 +525,9 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     /// start and load the folder (up to <paramref name="startTimeout"/>). Throws <see cref="ControlException"/> when there is
     /// no such folder or no agent.
     /// </summary>
-    public async Task<FolderRunResult> RunAutomaticAsync(int folderId, TimeSpan startTimeout, CancellationToken ct, string? reason = null)
+    /// <param name="ignore">Not null: a person asked for this run (a Sync now that had to wake the phone), and it ignores these conditions.</param>
+    public async Task<FolderRunResult> RunAutomaticAsync(int folderId, TimeSpan startTimeout, CancellationToken ct, string? reason = null,
+        RunConditionsDto? ignore = null)
     {
         var deadline = DateTimeOffset.UtcNow + startTimeout;
         while (_agent is not { } agent || agent.Folders.All(f => f.Folder.FolderId != folderId))
@@ -536,7 +538,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         }
         for (var attempt = 0; ; attempt++)
         {
-            try { return await _agent!.RequestRunAsync(folderId, ct: ct, automatic: true, reason: reason); }
+            try { return await _agent!.RequestRunAsync(folderId, ct: ct, automatic: ignore is null, reason: reason, ignore: ignore); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested && attempt < 3) { await Task.Delay(200, ct); } // worker replaced
             catch (KeyNotFoundException e) { throw new ControlException(e.Message); }
         }

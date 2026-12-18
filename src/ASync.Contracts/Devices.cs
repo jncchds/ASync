@@ -39,7 +39,35 @@ public record PushTargetRequest(PushTargetType Type, string Endpoint, string? En
 public record DevicePushDto(PushTargetType Type, string Host, DateTime RegisteredAt, DateTime? LastWakeAt, bool? LastWakeOk, string? LastWakeError,
     bool Enabled);
 
-/// <summary>The body of a wake-up (no user data): <c>{"async":"wake","reason":"changed"|"overdue"|"test"}</c>.</summary>
+/// <summary>
+/// What a Sync now wake-up asks for (<see cref="PushWake.SyncNow"/>, since 1.8): the folder, and the run conditions the person
+/// chose to ignore. In the push's body as <c>"folder":7,"ignore":"wifi,charging"</c> (no user data). Without it (an older server)
+/// the app runs every folder as its conditions allow.
+/// </summary>
+public sealed record SyncNowWake(int FolderId, RunConditionsDto Ignore)
+{
+    public const string FolderField = "folder";
+    public const string IgnoreField = "ignore";
+
+    /// <summary>The ignored conditions as text: "wifi,charging,battery", or "" for none.</summary>
+    public string IgnoreText => string.Join(',', new[]
+    {
+        Ignore.UnmeteredOnly ? "wifi" : null, Ignore.ChargingOnly ? "charging" : null, Ignore.BatteryNotLow ? "battery" : null,
+    }.OfType<string>());
+
+    /// <summary>From the two fields; null without a folder. Unknown or missing conditions are kept, not ignored.</summary>
+    public static SyncNowWake? Parse(string? folder, string? ignore)
+    {
+        if (!int.TryParse(folder, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)) return null;
+        var names = (ignore ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return new SyncNowWake(id, new RunConditionsDto(names.Contains("wifi"), names.Contains("charging"), names.Contains("battery")));
+    }
+}
+
+/// <summary>
+/// The body of a wake-up (no user data): <c>{"async":"wake","reason":"changed"|"overdue"|"test"|"browse"|"sync"}</c>; "sync" with
+/// the fields of <see cref="SyncNowWake"/>.
+/// </summary>
 public static class PushWake
 {
     public const string Changed = "changed";
@@ -48,13 +76,17 @@ public static class PushWake
     /// <summary>Someone is browsing the device's folders in the web UI: connect to the hub now and stay a few minutes.</summary>
     public const string Browse = "browse";
     /// <summary>
-    /// Sync now from the web UI for a device that is offline: run every folder (Backup and upload-only ones too, which a change
+    /// Sync now from the web UI for a device that is offline: run the folder in <see cref="SyncNowWake"/>, ignoring what it names.
+    /// Apps before 1.8 know no folder and run every one as its conditions allow (Backup and upload-only ones too, which a change
     /// wake skips). Apps before 1.4 do not know it; the server sends them <see cref="Test"/> instead, which runs every folder there.
     /// </summary>
     public const string SyncNow = "sync";
 
     /// <summary>The first app version that understands <see cref="SyncNow"/>.</summary>
     public static readonly Version SyncNowSince = new(1, 4);
+
+    /// <summary>The first app version that reads the folder and the ignored conditions (<see cref="SyncNowWake"/>).</summary>
+    public static readonly Version SyncNowFolderSince = new(1, 8);
 }
 
 /// <summary>

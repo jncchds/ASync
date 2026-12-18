@@ -7,6 +7,9 @@
   leaves Wi-Fi (no retry goes out over mobile data either), and after about a minute when it is unplugged or the battery gets low.
   The folder says why it waits and goes on as soon as the condition holds again, with large files continuing where they stopped;
   on a network that keeps changing it waits a little longer each time. Conditions you ignored in *Sync now* stay ignored.
+- **Sync now for an offline phone keeps your choice:** when the web UI had to wake the phone with a push, the conditions you chose to
+  ignore got lost, so the phone answered for example "Waiting for the charger", and it ran every folder. The push now says which folder
+  and which conditions to ignore. Needs 1.8 on both the server and the phone.
 - **Wi-Fi only works on Windows:** ASync now sees connections that Windows treats as metered. (On a Mac the rule is still ignored.)
 - **Releases no longer build everything again:** CI builds and tests each part once for the same sources, on a `ci/` branch,
   on `main` or for a pull request, and a version tag publishes those packages. Macs and Windows runners are only used when

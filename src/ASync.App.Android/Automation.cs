@@ -451,7 +451,9 @@ public sealed class Automation : BroadcastReceiver
                     TimeSpan.FromSeconds(parts.Length > 2 ? int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture) : 20));
             }
             case "bg-wake":
-                BackgroundWork.Wake(context, parts.Length > 1 ? parts[1] : ASync.Contracts.PushWake.Test);
+                // bg-wake [reason [folder ignored-conditions]]: as a push with that body.
+                BackgroundWork.Wake(context, parts.Length > 1 ? parts[1] : ASync.Contracts.PushWake.Test,
+                    parts.Length > 2 ? ASync.Contracts.SyncNowWake.Parse(parts[2], parts.ElementAtOrDefault(3)) : null);
                 return "woken";
             case "bg-conditions":
                 return await runtime.SetConditionsAsync(int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture),
