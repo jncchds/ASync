@@ -117,6 +117,10 @@ internal static class Automation
                 if (NSUrl.FromString(arg) is not { } url) return "not a URL";
                 UIApplication.SharedApplication.OpenUrl(url, new UIApplicationOpenUrlOptions(), opened => Console.WriteLine($"ASync: openURL {opened}"));
                 return "ok";
+            case "blank": // Settings → Blank screen: "blank", "blank state", "blank close"
+                if (arg == "close") BlankScreen.Close();
+                else if (arg != "state") new SettingsViewModel(shell).BlankScreenCommand.Execute(null);
+                return $"{(BlankScreen.IsOpen ? "shown" : "closed")}, {(UIApplication.SharedApplication.IdleTimerDisabled ? "awake" : "may lock")}";
             case "devicecode":
                 shell.Enroll.UseDeviceCode = true;
                 if (arg.Length > 0) shell.Enroll.Server = arg;

@@ -167,7 +167,7 @@ public class FoldersController(IFolderRepository folders, FolderService service,
     /// <summary>
     /// Sync now for one device of the folder: a connected device gets <see cref="SyncEvents.SyncNow"/> with the run conditions
     /// it ignores (<see cref="SyncNowRequest.Ignore"/>; no body ignores them all); one that is not is woken by push when it can
-    /// be (it then syncs its folders, as its conditions allow); otherwise 409, it syncs when it next connects.
+    /// be (with the same conditions; an app before 1.8 then syncs all its folders, as their conditions allow); otherwise 409, it syncs when it next connects.
     /// </summary>
     [HttpPost("{id:int}/devices/{deviceId:guid}/sync")]
     [EnableRateLimiting(RateLimits.Browse)] // the per-person budget for requests that reach devices
@@ -180,11 +180,11 @@ public class FoldersController(IFolderRepository folders, FolderService service,
         if (device.RevokedAt is not null) return Conflict(new { message = $"\"{device.Name}\" was removed from your account." });
         if (membership.Paused) return Conflict(new { message = $"\"{folder.Name}\" is paused on {device.Name}. Resume it first." });
 
+        var ignore = req?.Ignore ?? RunConditionsDto.All;
+        var honoured = FolderMapper.Conditions(membership).Without(ignore);
         if (connections.IsConnected(deviceId))
         {
-            var ignore = req?.Ignore ?? RunConditionsDto.All;
             await notifier.ToDevicesAsync([deviceId], SyncEvents.SyncNow, folder.Id, ignore);
-            var honoured = FolderMapper.Conditions(membership).Without(ignore);
             return Ok(new { message = honoured.Any
                 ? $"{device.Name} was asked to sync \"{folder.Name}\" as soon as its remaining conditions allow."
                 : $"{device.Name} is syncing \"{folder.Name}\" now." });
@@ -192,8 +192,13 @@ public class FoldersController(IFolderRepository folders, FolderService service,
         if (push.CanWake(device))
         {
             // Not a change wake: that one runs only folders that download, and this folder may be a backup.
-            var woken = await push.WakeAsync(deviceId, Services.Push.PushService.SyncNowReason(device.AppVersion), force: true, HttpContext.RequestAborted);
-            if (woken.Sent && woken.Ok) return Ok(new { message = $"{device.Name} was woken up; it syncs its folders in a moment." });
+            var woken = await push.WakeAsync(deviceId, Services.Push.PushService.SyncNowReason(device.AppVersion), force: true, HttpContext.RequestAborted,
+                new SyncNowWake(folder.Id, ignore));
+            if (woken.Sent && woken.Ok)
+                return Ok(new { message = !(Services.Push.PushService.AppVersion(device.AppVersion) >= PushWake.SyncNowFolderSince)
+                    ? $"{device.Name} was woken up; it syncs its folders in a moment, as their conditions allow."
+                    : honoured.Any ? $"{device.Name} was woken up; it syncs \"{folder.Name}\" as soon as its remaining conditions allow."
+                    : $"{device.Name} was woken up; it syncs \"{folder.Name}\" in a moment." });
             return Conflict(new { message = $"{device.Name} is offline and could not be woken: {woken.Message}" });
         }
         return Conflict(new { message = $"{device.Name} is offline. It syncs \"{folder.Name}\" when it next connects." });

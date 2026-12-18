@@ -46,6 +46,15 @@ public interface IPlatformServices
     /// <summary>Scans a QR code with the camera; its text, or null when cancelled.</summary>
     Task<string?> ScanQrCodeAsync() => Task.FromResult<string?>(null);
 
+    /// <summary>Whether <see cref="ShowBlankScreen"/> works here (phones).</summary>
+    bool SupportsBlankScreen => false;
+
+    /// <summary>
+    /// A black screen over everything that keeps the phone awake with the app in front, until the person leaves it.
+    /// <paramref name="hint"/> shows for a few seconds and after a tap; a tap while it shows leaves.
+    /// </summary>
+    void ShowBlankScreen(string hint) { }
+
     /// <summary>A folder's local path as people read it (Android shows "Internal storage › Sync" for a content URI).</summary>
     string DisplayPath(string location) => location;
 
@@ -61,6 +70,7 @@ public interface IPlatformServices
     /// <summary>Which run conditions this platform cannot check (shown under a folder's conditions); null = it checks all.</summary>
     string? ConditionsNote =>
         OperatingSystem.IsLinux() ? "On this computer the Wi-Fi rule needs NetworkManager; without it the rule is ignored."
+        : OperatingSystem.IsWindows() ? null
         : "This computer cannot tell metered networks apart: the Wi-Fi rule is ignored here (it applies on phones).";
 
     /// <summary>Background work, battery and push (phones); null on desktops, where the agent is a service.</summary>

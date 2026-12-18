@@ -126,6 +126,9 @@ public class PhoneOnlyTests
         f.Shell.OpenSettingsCommand.Execute(null);
         await Pump(() => window.GetVisualDescendants().OfType<SettingsView>().Any(v => v.IsEffectivelyVisible));
         Assert.False(ShowsButton(window, "Open the web UI"));
+        Assert.True(ShowsButton(window, "Blank screen"));
+        f.Shell.Open<SettingsViewModel>()!.BlankScreenCommand.Execute(null);
+        Assert.Contains("Tap to come back", Assert.Single(f.Platform.BlankScreens));
         f.Shell.Close(f.Shell.Open<SettingsViewModel>()!);
 
         f.Shell.Dashboard.Folders.Single().SetUpEncryptionCommand.Execute(null);

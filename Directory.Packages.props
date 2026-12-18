@@ -26,6 +26,8 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.14" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.14" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.14" />
+    <!-- Linux: run conditions over D-Bus; the version Avalonia.FreeDesktop uses -->
+    <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <!-- The Avalonia app (src/ASync.App, src/ASync.App.Desktop) -->
     <PackageVersion Include="Avalonia" Version="12.1.6" />
     <PackageVersion Include="Avalonia.Desktop" Version="12.1.6" />

@@ -412,6 +412,10 @@ elif removal_asked; then
 else
   fail "domain after sign-out" "$(ctl fp-state)"
 fi
+ctl blank >/dev/null; sleep 2
+[[ "$(ctl "blank state")" == "shown, awake" ]] && pass "Settings → Blank screen covers the app and keeps the phone awake" || fail "blank screen" "$(ctl "blank state")"
+ctl "blank close" >/dev/null; sleep 2
+[[ "$(ctl "blank state")" == "closed, may lock" ]] && pass "and gives both back" || fail "blank screen closed" "$(ctl "blank state")"
 code3=$(api POST /api/devices/enrollments '{"reusable":false,"label":"ios link"}' | jq -r .code)
 link="async://pair?s=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$server")&c=$code3"
 ctl "openurl $link" >/dev/null

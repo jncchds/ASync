@@ -121,6 +121,10 @@ public sealed class IosPlatform(IosTreeFactory trees) : IPlatformServices
 
     public string DisplayPath(string location) => IosLocations.Display(location, trees.Home, DeviceNoun);
 
+    public bool SupportsBlankScreen => true;
+
+    public void ShowBlankScreen(string hint) => BlankScreen.Show(hint);
+
     public bool CanScanQrCode => QrScanner.HasCamera;
 
     public Task<string?> ScanQrCodeAsync() => QrScanner.ScanAsync();

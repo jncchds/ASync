@@ -36,7 +36,8 @@
 #   system's exemption question; the folders' periodic WorkManager jobs; with the app in the background and its process
 #   killed (am kill), a file changed by async-cli arrives through the folder's periodic job, which the system runs in a
 #   process it starts (made due in 25 s: enqueued afresh with an initial delay); a Wi-Fi-only folder on mobile data (svc wifi disable:
-#   the emulator's cellular network is metered) does not run, its job waits for UNMETERED, and runs once Wi-Fi is back;
+#   the emulator's cellular network is metered) does not run, its job waits for UNMETERED, and runs once Wi-Fi is back; Wi-Fi lost during an upload stops the
+#   run instead of going on over mobile data, and Wi-Fi back lets it go on by itself; a folder waiting for the charger starts when it is plugged in;
 #   UnifiedPush with the ntfy app as the distributor and an ntfy server container: the endpoint registered with the
 #   server, and a change on another device wakes the killed app, which syncs it down; the local reminder.
 #   Documents provider (M4-3), driven through the automation's `docs` commands (ContentResolver/DocumentsContract calls
@@ -596,6 +597,20 @@ if [[ -n "$shots" ]]; then
   sleep 2
 fi
 
+section "blank screen"
+ctl blank >/dev/null
+sleep 2
+[[ "$(ctl "blank state")" == shown ]] && pass "Settings → Blank screen covers the app" || fail "blank screen" "$(ctl "blank state")"
+[[ "$(adb shell dumpsys window windows)" == *KEEP_SCREEN_ON* ]] && pass "and keeps the phone awake" || fail "blank screen keeps the phone awake"
+# Android's own "Viewing full screen", shown once per phone, takes the taps until "Got it".
+tap_text '^got it$' 5 && note "Android explained the full screen once (Got it)" || true
+shot blank-screen
+sleep 6 # the hint is gone
+adb shell input tap 300 600; sleep 1
+[[ "$(ctl "blank state")" == shown ]] && pass "one tap only shows the hint again" || fail "blank screen after one tap"
+adb shell input tap 300 600; sleep 2
+[[ "$(ctl "blank state")" == closed ]] && pass "the second tap leaves it" || fail "blank screen after two taps"
+
 if [[ -z "${SKIP_BACKGROUND:-}" ]]; then
 section "background work: WorkManager, battery, conditions"
 stamp=$(date +%s) # file names of this run: a rerun on a kept phone must not find the last run's files
@@ -707,6 +722,52 @@ wait_for 120 bash -c "adb shell cat /sdcard/ASyncSmoke/docs/on-mobile-data-$stam
   && pass "on Wi-Fi the file comes down" || fail "sync on wifi" "$(adb logcat -d -s ASync | tail -10)"
 wait_for 60 logged 'Background run of "Phone docs" (scheduled)' && pass "through the folder's job, now that its constraint holds" \
   || fail "job on wifi" "$(adb logcat -d -s ASync | tail -10)"
+
+# Wi-Fi lost while a run uploads, with mobile data there to take over: the run stops, and goes on by itself on Wi-Fi.
+doc_is() { bgstate | jq -e --argjson id "$docs" ".folders[] | select(.id == \$id) | $1" >/dev/null; }
+if [[ $cellular == 1 ]]; then
+  adb shell "dd if=/dev/urandom of=/sdcard/ASyncSmoke/docs/switch.bin bs=1048576 count=300 2>/dev/null"
+  settle /sdcard/ASyncSmoke/docs/switch.bin
+  # Not "still changing" (an automatic run would leave it for later).
+  adb shell 'touch -d "@$(( $(date +%s) - 600 ))" /sdcard/ASyncSmoke/docs/switch.bin'
+  wait_for 60 doc_is '.activity == "Idle"' || true
+  adb logcat -c
+  ctl "bg-wake changed" >/dev/null
+  wait_for 60 logged '"Phone docs": Applying' || fail "the upload starts" "$(adb logcat -d -s ASync | tail -15)"
+  adb shell svc wifi disable
+  wait_for 60 logged '"Phone docs": Stopped: no longer on Wi-Fi' && pass "from Wi-Fi to mobile data during an upload: the run stopped" \
+    || fail "stop on mobile data" "$(adb logcat -d -s ASync | tail -15)"
+  wait_for 20 doc_is '.activity == "Idle" and ((.waiting // "") | test("Wi-Fi"))' && pass "and the folder waits for Wi-Fi" \
+    || fail "waiting after the stop" "$(bgstate | jq -c .folders)"
+  sleep 10 # longer than the waits between a transfer's retries
+  if server_has "$docs" switch.bin >/dev/null; then fail "the upload went on over mobile data"; else pass "the upload did not go on over mobile data"; fi
+  adb shell svc wifi enable
+  sleep 5; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
+  wait_bg '.conditions.metered == false' 90 || fail "wifi back after the stop" "$(bgstate | jq -c .conditions)"
+  wait_for 300 server_has "$docs" switch.bin >/dev/null && pass "back on Wi-Fi the folder went on by itself and the upload is complete" \
+    || fail "upload after the stop" "$(adb logcat -d -s ASync | tail -15)"
+  wait_for 120 doc_is '.waiting == null and .activity == "Idle"' || true
+  note "its result: $(bgstate | jq -r --argjson id "$docs" '.folders[] | select(.id == $id) | .lastMessage')"
+  adb shell rm /sdcard/ASyncSmoke/docs/switch.bin
+else
+  note "no mobile network on this emulator: the stop during an upload is left out"
+fi
+# A folder that waits for the charger starts when it is plugged in, without a schedule or a wake-up.
+api PUT "/api/folders/$docs/devices" "{\"deviceId\":\"$device\",\"localPath\":\"$tree\",\"conditions\":{\"unmeteredOnly\":false,\"chargingOnly\":true,\"batteryNotLow\":false}}" >/dev/null
+wait_for 60 doc_is '.activity == "Idle"' || true
+adb shell dumpsys battery unplug
+wait_bg '.conditions.charging == false' 20 || fail "unplug" "$(bgstate | jq -c .conditions)"
+ctl "bg-wake changed" >/dev/null
+wait_for 60 doc_is '(.waiting // "") | test("charger")' && pass "unplugged: the folder waits for the charger" || fail "waiting for the charger" "$(bgstate | jq -c .folders)"
+# Sync now from the web UI that had to wake the phone: the conditions the person ignored come along.
+adb logcat -c
+ctl "bg-wake sync $docs charging" >/dev/null
+wait_for 60 bash -c "adb logcat -d -s ASync | grep 'Background run of \"Phone docs\" (sync): [0-9]* up'" \
+  && pass "a Sync now push that ignores the charger runs the folder anyway" || fail "sync now push" "$(adb logcat -d -s ASync | tail -10)"
+ctl "bg-wake changed" >/dev/null
+wait_for 60 doc_is '(.waiting // "") | test("charger")' || fail "waiting for the charger again" "$(bgstate | jq -c .folders)"
+adb shell dumpsys battery reset
+wait_for 25 doc_is '.waiting == null' && pass "plugged in: the folder starts by itself" || fail "start on the charger" "$(bgstate | jq -c '{conditions, folders}')"
 api PUT "/api/folders/$docs/devices" "{\"deviceId\":\"$device\",\"localPath\":\"$tree\",\"conditions\":{\"unmeteredOnly\":false,\"chargingOnly\":false,\"batteryNotLow\":false}}" >/dev/null
 
 section "background work: UnifiedPush wake-ups (ntfy)"

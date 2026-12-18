@@ -745,7 +745,7 @@ the folder's root on its back-end, inside the owner's area when the back-end is 
   conditions; to one device: its owner pressed *Sync now* for it on the Folders page,
   `POST /api/folders/{id}/devices/{deviceId}/sync` with `SyncNowRequest.Ignore`, no body = all ignored; the agent runs the
   folder as a person's request keeping the conditions not ignored, and without the second argument (older servers) none;
-  an offline device is woken by push when it can be, else 409; a paused or removed one is 409; rate-limited with
+  an offline device is woken by push when it can be (the push carries the folder and the ignored conditions, `SyncNowWake`), else 409; a paused or removed one is 409; rate-limited with
   browsing), `folder.cancel` (folderId, to one device: *Stop* on the Folders page, `POST .../devices/{deviceId}/cancel`,
   409 when it is offline; the agent's `CancelRuns`), `device.revoked` (to the
   device being removed), `alerts.changed` (to people, when incidents open, change or close) and `device.status`
@@ -2498,7 +2498,8 @@ download folders, since events were missed while the process was frozen), and th
 - **`FolderRunWorker`** (a `Worker`, stable Java name `ua.pp.chds.async.FolderRunWorker`): starts the agent if the
   process was started for it, then `AgentRuntime.RunAutomaticAsync(folder)` (waits up to 90 s for the device to sign in and
   load the folder). Files still settling (below) are run once more after the settle time, inside the same job. Stopped by
-  the system (constraint lost, the job's time used up): the run is cancelled cleanly (`SyncAgent.CancelRuns`: the run ends
+  the system (constraint lost, the job's time used up; with the keeper's foreground service a lost charger or low battery is left to
+  the run's own guard, see "Run conditions"): the run is cancelled cleanly (`SyncAgent.CancelRuns`: the run ends
   *Deferred*, "Stopped; it continues on the next run", not reported as a failure) and the work answers Retry; busy
   (another device holds the lease) answers Retry too; a deferred run (conditions) or a failure answers Success (the
   failure is reported to the server, which alerts; the next period tries again).
@@ -2546,9 +2547,27 @@ revision, so the devices reload.
   `SyncAgent.Conditions` (an `IDeviceConditionsProbe`) and `RunConditions.Blocked(conditions.Without(ignored))` before each
   run; a blocked run is a *Deferred* result ("Waiting for Wi-Fi (this folder syncs only on unmetered networks)"), shown as
   the folder's `Waiting` (the apps show it instead of the next run, with a *Waiting* pill; the server gets it through
-  `ReportFolderState`, and the web UI shows a *Waiting* pill and the reason); with `RunOnInterval` the agent looks again
-  after `ConditionsRecheck` (5 min), so a Sync now that waits runs once they hold. Overdue detection still counts: a
+  `ReportFolderState`, and the web UI shows a *Waiting* pill and the reason). Overdue detection still counts: a
   Wi-Fi-only phone that never sees Wi-Fi becomes overdue.
+- **During a run** (`RunGuard.cs`): each run that keeps conditions has a `RunGuard`, which cancels it when one is lost. It looks
+  when the system reports a change (`IDeviceConditionsProbe.Watch`), every 30 s by itself, and for the network also **before every
+  request to the folder's storage** (`RemoteStorageBackend.BeforeRequest`: each file, upload part, listing and retry), because the
+  event can come just after the switch and a retry must not go out over mobile data. The network stops a run at once; the charger and
+  the battery only after they were lost for a minute (`PowerGrace`: a loose cable). The run ends *Deferred* ("Stopped: no longer on
+  Wi-Fi …"), is no failure (also when the broken transfer is noticed first), its transfers resume, and the folder shows
+  *Waiting*. Conditions ignored by *Sync now* are not in the guard, so losing them changes nothing. A Sync now that
+  does not get through (iOS's background time is over: `CancelRuns` with `StopCause.System`; a kept condition is lost or not there yet; failed;
+  busy) keeps its ignored conditions for the runs that finish it, whatever starts them ("app opened"), until one goes through, a person
+  stops it or asks anew, or 12 hours after it was asked (`SyncAgent.IgnoreKept`); in memory only, so not after the app was ended. A device's prune or check after the run keeps the same guard. The small requests around a run
+  (releasing the lease, reports) still go out. The documents provider and the iOS File Provider have no guard: a person opened that file.
+- **Holding again:** a waiting folder starts at once on the system's event; with `RunOnInterval` the agent also looks every
+  `ConditionsRecheck` (30 s). **No flipping** (`SteadyWait`): the first stop is followed by a start as soon as the conditions hold;
+  after each further one without a run that went through they must first hold without a break for 30 s, 1, 2, 4, then 5 min
+  ("Waiting for a steady network and power"). That holds back every start by the folder itself, also `folder.changed` and the
+  "reconnected" trigger that comes with each change of network; a request (a person, WorkManager, a background slot) runs at once.
+- **Blank screen** (phones, `IPlatformServices.ShowBlankScreen`, Settings): the last resort for long runs, the app kept in front behind a
+  native all-black full-screen view (Android a `Dialog` with `KeepScreenOn` and the bars hidden, iOS a `UIViewController` with the idle
+  timer off), not an Avalonia page, because that leaves the system bars and insets lit. It starts and stops no runs.
 - **Sync now asks which to ignore** when the device has conditions for the folder (otherwise it runs at once): the apps'
   `SyncChoiceViewModel` (card's *Sync now*, the top bar's *Sync all* and the tray's *Sync now* with the union of the
   folders' conditions; the tray then shows the window) and the web UI's `SyncNowDialog`. Each condition shows whether it
@@ -2565,8 +2584,13 @@ revision, so the devices reload.
   intent: plugged, level ≤ 15 % and not charging = low); WorkManager's constraints express the same three. Desktops and
   the CLI (`DesktopConditions`): Linux power from `/sys/class/power_supply` (mains/USB online, battery capacity; devices'
   own batteries such as a mouse's ignored; no battery = on mains), metered from NetworkManager's `Metered` property
-  (`busctl`; yes/guess-yes = metered; no NetworkManager = unknown); Windows power from `GetSystemPowerStatus`, metered
-  unknown (it needs WinRT); macOS power from `pmset -g batt`, metered unknown. **Unknown never blocks:** a rule the
+  (`busctl`; yes/guess-yes = metered; no NetworkManager = unknown); Windows power from `GetSystemPowerStatus`, metered from the
+  Network List Manager's `INetworkCostManager` (plain COM, no WinRT: fixed, variable, roaming or over the limit = metered);
+  macOS power from `pmset -g batt`, metered unknown (`NWPathMonitor` takes Objective-C blocks; not done). **Events:** Android the
+  default network's callback and the power and battery broadcasts (and one more look 2 s later: its answers can lag behind its own
+  event); iOS `NWPathMonitor`, UIDevice's battery notifications and Low Power Mode; Linux `PropertiesChanged` of NetworkManager and
+  UPower on the system bus (`LinuxConditionsEvents`, Tmds.DBus.Protocol; nothing without a bus or the services); Windows and macOS
+  none, so the 30-second looks. **Unknown never blocks:** a rule the
   platform cannot check is ignored there, and the apps say so under the editor (`IPlatformServices.ConditionsNote`).
 
 ### UnifiedPush on the phone
@@ -2597,7 +2621,8 @@ ids, states and stop reasons, the keeper, push, battery, the conditions now, fol
 `bg-wake <reason>`, `bg-conditions`, `bg-reminder <days>`, `bg-remind-now <folder>`, `bg-battery`; and `editconditions
 <folder>`, `refresh` on the UI.
 
-**Tests:** `ASync.Tests`: `BackgroundPlannerTests` (the plan, its diff, which folders a wake runs, the reminder's
+**Tests:** `ASync.Tests`: `RunGuardTests` (conditions lost and holding again during runs, with a fake probe and clock; no retry over
+mobile data; the D-Bus signals on a private `dbus-daemon`), `BackgroundPlannerTests` (the plan, its diff, which folders a wake runs, the reminder's
 delay and text), `RunConditionsTests` (the rules, sysfs/NetworkManager/pmset readings, the agent's gate against a fake
 server: automatic runs wait and *Sync now* does not, `RunAtStart`, `CancelRuns` ending a run as deferred; the settle
 time with a fake clock, also against a file of the same name on the other side), `PushTests`, `ApiPushTests`, `AlertTests`
@@ -3417,7 +3442,9 @@ device's distributor endpoint (for example ntfy). Implemented in `ASync.Api/Serv
   device per `Push__ChangedSeconds` (60), one overdue wake per `Push__OverdueHours` (6), one browse wake per 20 seconds,
   the test always.
 - **How:** requests only queue (`PushQueue`, bounded, drops the oldest); `PushDispatcher` (hosted) sends one at a time
-  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse|sync"}` (no user data; `TTL` and
+  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse|sync"}`, for `sync` also `"folder":7,"ignore":"wifi,charging"`
+  (`SyncNowWake`, since 1.8: the app runs that folder as a person's request; without it, from older servers, or in older apps, every
+  folder runs as its conditions allow) (no user data; `TTL` and
   `Urgency: high` headers that Web Push servers understand), Content-Length, through the `push` HTTP client: no
   redirects, `Push__TimeoutSeconds` (10). The outcome is stored on the device; 404/410 (the distributor dropped the
   registration) removes the target. **SSRF:** the same stance as alert webhooks: the address comes from the person's own

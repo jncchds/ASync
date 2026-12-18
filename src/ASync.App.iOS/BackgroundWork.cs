@@ -63,7 +63,7 @@ public static class IosBackground
             _runtime = runtime;
             Coordinator = new IosBackgroundCoordinator(Tasks, new NotificationReminders(), new IosBackgroundStore(Path.Combine(configDirectory, "ios-background.json")),
                 TimeProvider.System, Log);
-            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => runtime.CancelRuns(), Log);
+            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => runtime.CancelRuns(cause: StopCause.System), Log);
             Push = ApnsEntitlement.Decide(Runtime.Arch == Arch.SIMULATOR, ReadProfile());
             Log($"Push: {(Push.Register ? $"registering ({Push.Environment})" : "not registering")}: {Push.Why}");
         }
@@ -137,7 +137,7 @@ public static class IosBackground
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
         var trigger = $"background {kind.ToString().ToLowerInvariant()}";
-        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => runtime.CancelRuns(),
+        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => runtime.CancelRuns(cause: StopCause.System),
             ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(60), ct), IosDeviceConditions.Instance.Read().Charging, expired,
             line => _reporting = runtime.ReportWake(line, trigger));
     }
@@ -275,6 +275,7 @@ public static class IosBackground
             completion(UIBackgroundFetchResult.NoData);
             return;
         }
+        var sync = IosWake.Sync(values);
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
         Log($"Push: woken ({reason}).");
@@ -304,9 +305,9 @@ public static class IosBackground
                     var online = reason == PushWake.Test
                         ? runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(15), CancellationToken.None)
                         : Task.FromResult(false);
-                    result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger),
-                        () => runtime.CancelRuns(), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
-                        report: line => _reporting = runtime.ReportWake(line, trigger));
+                    result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger, sync?.Ignore),
+                        () => runtime.CancelRuns(cause: StopCause.System), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
+                        report: line => _reporting = runtime.ReportWake(line, trigger), sync: sync);
                     if (reason == PushWake.Test)
                     {
                         try { await online.WaitAsync(TimeSpan.FromSeconds(5)); }
@@ -417,21 +418,41 @@ public sealed class IosDeviceConditions : IDeviceConditionsProbe
     private IosBatteryState _battery = IosBatteryState.Unknown;
     private float _level = -1;
     private bool _started;
+    private event Action? Changed;
+
+    /// <summary>The path monitor, UIDevice's battery notifications and Low Power Mode, followed since <see cref="Start"/>.</summary>
+    public IDisposable? Watch(Action changed)
+    {
+        Changed += changed;
+        return new Unwatch(() => Changed -= changed);
+    }
 
     public void Start()
     {
         if (_started) return;
         _started = true;
-        _monitor.SnapshotHandler = path => _path = path;
+        _monitor.SnapshotHandler = path =>
+        {
+            _path = path;
+            Changed?.Invoke();
+        };
         _monitor.SetQueue(CoreFoundation.DispatchQueue.DefaultGlobalQueue);
         _monitor.Start();
         new NSObject().BeginInvokeOnMainThread(() =>
         {
             UIDevice.CurrentDevice.BatteryMonitoringEnabled = true;
             ReadBattery();
-            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryStateDidChangeNotification, _ => ReadBattery());
-            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryLevelDidChangeNotification, _ => ReadBattery());
+            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryStateDidChangeNotification, _ => BatteryChanged());
+            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryLevelDidChangeNotification, _ => BatteryChanged());
+            NSNotificationCenter.DefaultCenter.AddObserver(NSProcessInfo.PowerStateDidChangeNotification, _ => Changed?.Invoke());
+            Changed?.Invoke(); // the first reading
         });
+    }
+
+    private void BatteryChanged()
+    {
+        ReadBattery();
+        Changed?.Invoke();
     }
 
     private static NetworkKind Network(NWPath? path) =>

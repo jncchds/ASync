@@ -285,6 +285,15 @@ public sealed class IosBackgroundTests : IDisposable
         await h.Coordinator.WakeAsync(PushWake.Overdue, Run, () => 0, _ => Task.FromResult(true));
         Assert.Equal([1, 2, 3], ran.Order());
 
+        // Sync now from the web UI: its folder only (a Backup one too), with the conditions the person ignored.
+        ran.Clear();
+        var sync = IosWake.Sync(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "sync", ["folder"] = "2", ["ignore"] = "charging" });
+        Assert.Equal(new SyncNowWake(2, new RunConditionsDto(ChargingOnly: true)), sync);
+        await h.Coordinator.WakeAsync(PushWake.SyncNow, Run, () => 0, _ => Task.FromResult(true), sync: sync);
+        Assert.Equal([2], ran);
+        Assert.Null(IosWake.Sync(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "sync" })); // a server before 1.8: every folder
+        Assert.Null(IosWake.Sync(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "changed", ["folder"] = "2" }));
+
         // A run longer than the budget is stopped (it continues later) and the fetch still answers in time.
         var cancelled = 0;
         var slow = new TaskCompletionSource<FolderRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);

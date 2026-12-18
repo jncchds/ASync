@@ -119,6 +119,12 @@ public sealed class MainActivity : AvaloniaMainActivity
         AndroidPermissionSwitch.NotifyAll();
     }
 
+    protected override void OnDestroy()
+    {
+        BlankScreen.Close();
+        base.OnDestroy();
+    }
+
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);

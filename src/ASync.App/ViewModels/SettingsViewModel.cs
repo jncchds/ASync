@@ -52,6 +52,17 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
         "; to use it again, enroll it again.";
     public bool HasBackground => Background is not null;
 
+    /// <summary>Phones: the app stays in front, and so keeps syncing, behind a black screen.</summary>
+    public bool SupportsBlankScreen => _shell.Platform.SupportsBlankScreen;
+
+    public string BlankScreenInfo =>
+        $"The last resort when the {_shell.Platform.DeviceNoun} keeps stopping long syncs in the background. The app stays open, so nothing " +
+        "stops them, and the screen turns all black, which does not wear out an OLED. " +
+        $"The {_shell.Platform.DeviceNoun} does not lock meanwhile: keep it somewhere safe, best on the charger. Tap twice to come back.";
+
+    [RelayCommand]
+    private void BlankScreen() => _shell.Platform.ShowBlankScreen("ASync stays open and keeps syncing.\nTap to come back.");
+
     /// <summary>Phones: All files access.</summary>
     public StorageViewModel? Storage => _shell.Storage;
     public bool HasStorage => Storage is not null;

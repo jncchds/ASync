@@ -184,12 +184,21 @@ Define("sync", "Sync (or back up) folders once, now (through the running agent, 
     foreach (var folder in folders)
     {
         Console.WriteLine($"{folder.Name}…");
-        if (ignore is not null && RunConditions.Blocked(folder.Conditions?.Without(ignore), DesktopConditions.Instance.Read()) is { } why)
+        var rules = ignore is null ? null : folder.Conditions?.Without(ignore);
+        if (RunConditions.Blocked(rules, DesktopConditions.Instance.Read()) is { } why)
         {
             Console.WriteLine($"  Not synced: {why}.");
             continue;
         }
-        var result = await agent.RunFolderAsync(folder, ct);
+        FolderRunResult result;
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var guard = rules is { Any: true } ? new RunGuard(rules, DesktopConditions.Instance, TimeProvider.System, run) : null;
+        try { result = await agent.RunFolderAsync(folder, run.Token, guard: guard); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && guard?.Lost is not null)
+        {
+            Console.WriteLine($"  {guard.Lost}.");
+            continue;
+        }
         Console.WriteLine($"  {(result.Ok ? "" : "FAILED: ")}{result.Message}");
         if (!result.Ok) failed++;
     }
