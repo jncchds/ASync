@@ -4,9 +4,11 @@
 
 - **Releases no longer build everything again:** CI builds and tests each part once for the same sources, on a `ci/` branch,
   on `main` or for a pull request, and a version tag publishes those packages. Macs and Windows runners are only used when
-  something they build has changed. The Docker images and the GitHub Release now come out together.
+  something they build has changed. The Docker images and the GitHub Release now come out together, with the .ipa in the
+  release (and in `SHA256SUMS`) from the start, and the iPhone app goes to TestFlight without waiting for a Mac.
 - **Older clients are tested against a new server:** CI runs the last released `async-cli` against each server change, so a
   change that would break installed clients shows before a release.
+- **`async-cli` and the app wait longer for a busy agent:** up to 10 seconds instead of 2 before they say that it does not answer.
 
 ## v1.7.0 — 2026-12-18
 

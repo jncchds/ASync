@@ -4024,7 +4024,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
 - **Build once, reuse, publish** (`.github/workflows/docker-publish.yml`, "Build, test and release"). Macs and Windows
   runners are few and slow, so nothing is built or tested twice for the same sources, and a release builds nothing.
   - **Parts and hashes.** `.github/scripts/ci-parts.mjs` lists the parts (`test`, `e2e`, `compat`, `desktop-win`, `desktop-osx`,
-    the five desktop targets, `android`, `images`) and the files each is made from. A part's hash covers git's blob ids of
+    the five desktop targets, `android`, `emulator`, `ios-sim`, `ios`, `images`) and the files each is made from. A part's hash covers git's blob ids of
     those files, its definition, the text of its job in the workflow, and `VERSION` where it is baked in (packages, APK,
     images). A delta update also depends on the release it starts from. It is a hash of contents, not the commit: a merge, a
     rebase or a docs change keeps it. **A file no part names counts for every part** (unless it is in `IGNORED`): when it
@@ -4036,18 +4036,17 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     summary. `node .github/scripts/ci-parts.mjs show` prints the hashes of a local commit. Skipped jobs would skip everything
     after them, so each later job's `if` says itself that nothing before it may have failed or been cancelled.
   - **Branches `ci/<task>`** (`scripts/ci.sh <task>`: pushes the commit, waits, prints the failures) run what a change affects
-    and keep its packages. `ci/<task>-only-<parts>` (`test`, `e2e`, `desktop`, `packages`, `apk`, `android`, joined with "-") runs
+    and keep its packages. `ci/<task>-only-<parts>` (`test`, `e2e`, `desktop`, `packages`, `apk`, `android`, `ios`, joined with "-") runs
     just those and leaves no proof, for a quick try. `--done` deletes the branches after the merge.
   - **`main`** normally finds everything done by the branch and only builds the Docker layers for the cache.
   - **A version tag** downloads the packages of its sources from the runs that built them, builds what is missing or expired,
-    pushes the Docker images and then publishes the GitHub Release. The release notes in the Velopack feed are written then:
+    pushes the Docker images, then publishes the GitHub Release and sends the iPhone app to TestFlight. The release notes in the Velopack feed are written then:
     the packages may be older than the last words in `RELEASE_NOTES.md`.
   - **`compat`**: `scripts/e2e-sync.sh` with the last release's own `async-cli` (`ASYNC_E2E_RELEASED_CLI`) against this server. `e2e`
     builds both sides from one commit and cannot see a server change that breaks installed clients.
-  - **`cleanup`** lists the artifacts whose sources neither `main`, a `ci/` branch nor the newest tag has any more (an earlier
-    build of the same version above all), and logs older than a week. It deletes nothing until it is run with `--delete` and
-    `actions: write`.
-  - The iOS workflow and the Android emulator test still work by themselves (below).
+  - **`cleanup`** (after a successful push to a branch) deletes the artifacts whose sources neither `main`, a `ci/` branch nor the newest tag has any more (an earlier
+    build of the same version above all), and logs older than a week. On a branch that defines the parts
+    differently than `main` it only lists them: it could not tell what `main` is made of.
 - **Docker** `async-server` and `async-cli` (`Dockerfile.cli`): built for linux/amd64 and arm64
   (`.github/workflows/docker-publish.yml`).
   - **Publishing is triggered by pushing a version tag:** `git tag v<VERSION> && git push origin v<VERSION>`.
@@ -4072,8 +4071,8 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     - Both Dockerfiles compile on `$BUILDPLATFORM` (a portable publish without apphost for the server, `-a $TARGETARCH`
       for the CLI), so arm64 never compiles under QEMU; only the server's runtime `apt-get` is emulated. `VERSION` is
       copied after the restore, so a version bump keeps the restore layer.
-  - **Job order:** `plan`; `test`, `e2e`, `compat` and `agent-desktop` (Windows, macOS); `package` and `android`; `images`;
-    `release`. A failing commit builds no packages, APK or images, and a tag publishes images only when every package is there.
+  - **Job order:** `plan`; `test`, `e2e`, `compat` and `agent-desktop` (Windows, macOS); `package`, `android` and `ios`;
+    `emulator`; `images`; `release` and `testflight`. A failing commit builds no packages, APK or images, and a tag publishes images only when every package is there.
     Every job has a time limit (GitHub's own is 6 hours).
     Tests of Android-only logic that use real Unix paths (`/storage/emulated/0`) return early on Windows.
   - The `test` job builds Release with `-warnaserror`, starts `docker-compose.test.yml` with `up -d --wait` (every
@@ -4128,31 +4127,25 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   PKCS12 keystore) when they exist (`HAS_ANDROID_KEYSTORE`); without
   them the APK is signed with the runner's debug keystore, so each build has another signature and cannot update an
   installed one. `release` waits for it and attaches the APK and AAB (no Velopack feed: the loop skips them).
-- **Android smoke test** (`.github/workflows/android.yml`, task P1): `scripts/smoke-android.sh` on an emulator
+- **Android smoke test** (job `emulator` in `docker-publish.yml`, task P1): `scripts/smoke-android.sh` on an emulator
   (`reactivecircus/android-emulator-runner`, API 35 `default` x86_64, Pixel 6, KVM on `ubuntu-24.04`) with the server stack
-  in Docker, async-cli and the ntfy app from F-Droid; the x86_64 APK (debug keystore) and async-cli are built before the
-  emulator starts. Uploads `android-screenshots` and `android-logs` (logcat, the server, the script's logs). Runs only when
-  asked for, like iOS: a push to `android-ci/**` (`git push origin HEAD:android-ci/<task>`, deleted afterwards) or `ci/<task>-only-android`, version
-  tags, and `workflow_dispatch`.
+  in Docker, async-cli and the ntfy app from F-Droid. It installs the very APK the release publishes (the `android` part, from
+  whichever run built it). Uploads `android-screenshots` and `android-logs` (logcat, the server, the script's logs). Runs when
+  the Android app, the shared client code or the server's phone parts (below) changed; `ci/<task>-only-android` for a quick try.
+- **The server's phone parts** (`PHONE_SERVER` in `ci-parts.mjs`): pairing and signing in, the live connection, push, browsing a
+  device, the photo, contact and calendar lists. Only these server files start the emulator and the simulator; `test`, `e2e`
+  and `compat` cover the rest with the same client library. A new endpoint only the phones use has to be added there.
 - **iOS** (`.github/workflows/ios.yml`, task 21): GitHub's macOS runners are the only Mac; they cost nothing for a public
-  repository (a private one pays per minute), but they are slow and few, so the Mac jobs run **only when asked for**, never on a schedule, and a newer push to the same ref cancels the run before it
-  (`concurrency: ios-<ref>`):
-  - **`ios-ci/**` branches: the explicit request.** Agents may not use `workflow_dispatch`, so a worker whose iOS part is
-    ready pushes its commit to such a branch (`git push origin HEAD:ios-ci/<task>`), watches the run (`gh run watch`, `gh run
-    view --log-failed`, `gh run download`), batches its fixes, pushes again to the same branch, and deletes the branch
-    afterwards (`git push origin --delete ios-ci/<task>`). Chosen over a label or a commit-message marker: it needs nothing but
-    git, cannot start by accident (no other branch matches), states which commit is tested, and pushing `task/**` branches
-    stays free.
-  - **`main`:** a push runs the Mac job only when it changes the iOS head or how it is built (`src/ASync.App.iOS/`,
-    `scripts/*ios*.sh`, `ios.yml`, `Directory.Packages.props`, `Directory.Build.props`) and its sources have not passed the smoke test before, decided by the `decide` job from the
-    push's compare (a path filter on the trigger would also filter `ios-ci/**` and tags). Shared code (ASync.App, the client
-    library, the engine) changes in nearly every task and is covered on every push by the Linux `check` job instead:
-    `scripts/check-ios.sh` and `IosTests` on `ubuntu-24.04`, a few minutes.
-  - **Version tags:** the device job (and the smoke test, unless the same sources passed it), then the unsigned .ipa is **attached to that tag's GitHub Release** once
-    `docker-publish.yml` has published it (polling up to 90 minutes, `gh release upload --clobber`): the desktop and Android
-    release never waits for a macOS runner, and a slow or failed iOS build leaves the rest of the release alone (the .ipa is
-    then in the run's `packages-ios` artifact).
-  - Pull requests touching the iOS head or its scripts (path-filtered), and `workflow_dispatch` for a person.
+  repository (a private one pays per minute), but they are slow and few, so each state of the sources is built and tested once:
+  - **Called by `docker-publish.yml`** (job `ios`; `ci/<task>` branches, `main`, pull requests, tags) after the Linux tests, when
+    the part `ios-sim` (the smoke test) or `ios` (the .ipa files) has new sources. Its Linux `check` job comes first:
+    `scripts/check-ios.sh` and `IosTests`. `ci/<task>-only-ios` runs the smoke test alone, without a proof.
+  - **`ios-ci/**` branches** run the same by themselves, for what only the smoke test has: `ios-ci/<task>-screenshots` and
+    `ios-ci/<task>-only-background` (below). Delete the branch afterwards. `workflow_dispatch` is for a person.
+  - **Version tags** start no Mac when the branch or `main` did the work: the release takes the unsigned .ipa like every other
+    package, and the job `testflight` (Linux) decrypts the signed one and uploads it (`scripts/testflight.cs upload`, App Store
+    Connect's build uploads API). If that fails, `testflight-mac` sends the same file with `altool`. Both first ask whether
+    TestFlight has the build, so a tag's run can be run again. `testers` follows (below). The release waits for none of the three.
   - **Two Mac jobs side by side** (`xcode-27`, pinned with its Xcode, `/Applications/Xcode_27.2.app`, and the ios workload through
     the workload set `10.0.116.1` (the CLI's spelling of the NuGet package version 10.116.1) = Microsoft.NET.Sdk.iOS 27.2.10029,
     which needs Xcode 27.2; `check-ios.sh` uses the same reference pack: move the four together; the image also has a .NET 11 SDK
@@ -4165,19 +4158,17 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
       `ios-screenshots` only for a branch with "screenshots" in its name or a manual run that asks for them.
       The simulator's app is compiled ahead of time like the device's, which is most of the build's time. Interpreted
       (`MtouchInterpreter=all`) it builds faster, but froze in the background, where iOS gives it little CPU time, and iOS ended it.
-    - **`device`:** the **unsigned .ipa** (tags: `scripts/package-ios.sh`, Release for `ios-arm64` with `EnableCodeSigning=false`,
-      zipped as `Payload/ASync.app`, artifact `packages-ios`) and the signed one, then App Store Connect. A run that is no release
-      builds without LLVM (`ASYNC_IOS_FAST=1`). A release waits for the `simulator` job before it uploads anything.
+    - **`device`:** one compile for both files: the **unsigned .ipa** (`scripts/package-ios.sh`, Release for `ios-arm64` with
+      `EnableCodeSigning=false`, zipped as `Payload/ASync.app`), then the signed one, which only signs what was compiled (seconds), then
+      `altool --validate-app`. Both are kept as `pkg-ios-<version>-<hash>`, the signed one only encrypted
+      (`scripts/ios-ipa-crypt.sh`, the secret `IOS_ARTIFACT_KEY`): artifacts of a public repository are public, and its profile
+      names the account's holder. Replacing the key only means building the .ipa files again.
   - **One part of the smoke test:** a branch `ios-ci/<task>-only-background` (also `photos`, `contacts`, `files`, several joined with
     "-") runs the base (server, enrolling, the first folders) and just those parts (`ONLY` of `scripts/smoke-ios.sh`), without the unit
     tests and the device job. For trying a fix; it leaves no proof, so a release still needs the whole test.
-  - **Built once:** the simulator's app is kept as the artifact `ios-app-<hash>` (7 days; the hash of only what the app is built
+  - **Built once:** the simulator's app is kept as the artifact `ios-app-<hash>` (30 days; the hash of only what the app is built
     from), before the test runs. A run with the same hash takes it and skips the workload and the build: changes to the test, the
     workflow or the server do not wait for one.
-  - **Tested once:** a passed smoke test leaves the artifact `ios-smoke-<hash>`, the hash of the sources it ran (`git ls-tree` of
-    `src` without tests and other heads, the iOS scripts, the props files and the pinned Xcode and workload; not `VERSION`). The `decide` job skips the
-    smoke test when that artifact exists, so a release tested on `ios-ci/**` is only built for its tag. Artifacts can be found
-    from every ref (caches cannot); only those of the repository's own runs count.
   - **Versions:** `VERSION` is X.Y.Z. CFBundleShortVersionString is X.Y and CFBundleVersion X.Y.Z (Apple takes at most three
     numbers), so builds that differ in Z are one version in TestFlight. `scripts/testflight.cs next` gives the first Z that
     TestFlight does not have; it is written into VERSION only in the job.
@@ -4187,7 +4178,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     approved. Runs that are no release do it with `--dry-run`, which only reads.
   - **TestFlight refresh** (`.github/workflows/testflight-refresh.yml`): builds expire after 90 days. On the 1st, 11th, 21st and 31st
     it asks App Store Connect for the newest build's age (`scripts/testflight.cs due --days 79`, on Linux) and when due calls
-    `ios.yml` with the last tag: device job only, upload with Z raised, no tag, commit or GitHub Release. Pushes to `ios-ci/**` only
+    `ios.yml` with the last tag: device job only, upload (`altool`, it is on a Mac anyway) with Z raised, no tag, commit or GitHub Release. Pushes to `ios-ci/**` only
     run the look. Each scheduled run enables its own workflow again, because GitHub switches schedules of a public repository off
     after 60 days without activity (whether this counts is not documented by GitHub: if it ever is switched off, GitHub writes an
     e-mail and *Actions → TestFlight refresh → Enable* brings it back).
@@ -4201,10 +4192,10 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     variables, since `if:` cannot read secrets). `scripts/apple-signing.cs` makes them with the App Store Connect API (Admin key):
     it checks the App IDs, capabilities and app record, creates the certificate and both profiles (checking that they hold the app
     group and push; the API cannot create groups or the app record) and runs `gh secret set`; files in `.secrets/`, ignored.
-    Runs that are not tags end with `altool --validate-app`. `PrivacyInfo.xcprivacy` (app and extension) is the privacy manifest.
+    `PrivacyInfo.xcprivacy` (app and extension) is the privacy manifest.
     The secrets: `IOS_DISTRIBUTION_P12` (base64) and `IOS_DISTRIBUTION_P12_PASSWORD` go into a
     temporary keychain, `IOS_PROVISIONING_PROFILE` (base64) is installed by its UUID, `scripts/package-ios.sh --signed` publishes a
-    signed .ipa, and on tags `xcrun altool --upload-app` sends it to TestFlight with an App Store Connect API key
+    signed .ipa, and the tag's upload uses an App Store Connect API key
     (`APPSTORE_API_KEY_ID`, `APPSTORE_API_ISSUER_ID`, `APPSTORE_API_KEY_P8`). Until then APNs and the File Provider extension
     must work signed and degrade cleanly unsigned. The File Provider extension (task 25) needs its own profile
     (`IOS_FILEPROVIDER_PROVISIONING_PROFILE`, for `ua.pp.chds.async.fileprovider`; `HAS_IOS_SIGNING` needs it too), and both App
@@ -4358,7 +4349,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
      key in the Secure Enclave, the Keychain-sealed store, folders in the app's Documents and picked folders as
      security-scoped bookmarks, enrollment by code, link, QR scan and device code, adding folders from the app, the web UI
      browsing the app's Documents; `scripts/check-ios.sh` (Linux), `scripts/package-ios.sh`, `scripts/smoke-ios.sh` and
-     `.github/workflows/ios.yml` (only on request: `ios-ci/**`, iOS changes on `main`, tags). Verified on an iOS 26.5
+     `.github/workflows/ios.yml`. Verified on an iOS 26.5
      simulator (iPhone 17) in CI against a native server: every check of `smoke-ios.sh` (runs 44160695773 and 44167814039, about 40 each): a pairing link
      filling the form (also one opened through iOS's own URL routing), the device-code flow, sign-out deleting the Keychain
      key, enrolling by code with a **Secure Enclave** key (the simulator on Apple silicon has one) whose converted
