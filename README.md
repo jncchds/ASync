@@ -920,7 +920,8 @@ would not allow it):
   network for it. A transfer that is cut off (Cancel, the phone going to sleep, Android 15's limit of six hours of such
   transfers a day) continues where it stopped at the next run.
 - **Blank screen:** where the phone still stops long syncs, *Settings → Blank screen* keeps the app open and the phone awake behind an
-  all-black screen (an OLED shows nothing that could wear it). Tap twice to come back.
+  all-black screen (an OLED shows nothing that could wear it). The first time, Android explains the full screen itself: tap
+  *Got it*. Tap twice to come back.
 - **Battery:** the first time, the app explains and offers *Allow*: Android then asks whether ASync may run in the
   background without battery optimisation. Without it, Android may hold background runs back for hours when the phone
   is idle. The *Battery* row of *Settings → Permissions* shows the state, opens Android's battery list, and says what else

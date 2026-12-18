@@ -602,6 +602,8 @@ ctl blank >/dev/null
 sleep 2
 [[ "$(ctl "blank state")" == shown ]] && pass "Settings → Blank screen covers the app" || fail "blank screen" "$(ctl "blank state")"
 [[ "$(adb shell dumpsys window windows)" == *KEEP_SCREEN_ON* ]] && pass "and keeps the phone awake" || fail "blank screen keeps the phone awake"
+# Android's own "Viewing full screen", shown once per phone, takes the taps until "Got it".
+tap_text '^got it$' 5 && note "Android explained the full screen once (Got it)" || true
 shot blank-screen
 sleep 6 # the hint is gone
 adb shell input tap 300 600; sleep 1
