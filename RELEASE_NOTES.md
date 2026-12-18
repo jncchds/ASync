@@ -2,6 +2,11 @@
 
 ## v1.6.0 — 2026-12-18
 
+- **Purges and conversions survive a slow database:** when PostgreSQL did not answer in time ("The operation has timed
+  out"), a purge could end as failed, and a backup repository whose conversion had just finished could stay at
+  "This folder already has the open layout" with its devices paused. Both are now tried again and completed; a conversion
+  stuck that way completes by itself after the update. The server also waits longer for the database (60 seconds) and keeps
+  a few connections open, unless the connection string sets `Timeout`, `Command Timeout` or `Minimum Pool Size`.
 - **Android emulator test:** when the emulator has no mobile network with Wi-Fi off, the test still makes the file its Wi-Fi
   checks wait for (it failed v1.5.0's run though the app was fine).
 - **TestFlight:** when App Store Connect refuses to add a build to the public group, the log says what it reports about

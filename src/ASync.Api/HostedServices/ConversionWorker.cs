@@ -26,7 +26,7 @@ public class ConversionWorker(IServiceScopeFactory scopes, ConversionSignal sign
                 try { await RunPendingAsync(stoppingToken); }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    logger.LogWarning(e, "Running folder conversions failed; they will be tried again.");
+                    logger.LogWarning(e, "Looking for folder conversions to run failed (is the database busy?); tried again in a minute.");
                 }
                 await signal.WaitAsync(RetryEvery, stoppingToken);
             }

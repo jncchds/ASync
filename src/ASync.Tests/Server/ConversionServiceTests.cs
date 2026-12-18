@@ -140,6 +140,38 @@ public sealed class ConversionServiceTests : IAsyncDisposable
         Assert.Equal(snapshot.Id, Assert.Single(await history.ListSnapshotsAsync()).Id);
     }
 
+    [Theory]
+    [InlineData(FolderLayout.Repository)]
+    [InlineData(FolderLayout.Open)]
+    public async Task AConversionWhoseEndCouldNotBeSaved_IsCompletedByTheNextRun(FolderLayout from)
+    {
+        Folder folder;
+        if (from == FolderLayout.Repository)
+        {
+            var recovery = RecoveryKey.Generate();
+            var keys = RepositoryKeys.Generate();
+            var repo = await Repo.InitAsync(new LocalBackend(_store.Sub("old")), keys, [KeyFile.ForRecoveryKey(keys, recovery)]);
+            _source.File("a.txt", [1, 2, 3]);
+            await new BackupRunner(repo).RunAsync(_source.Path, new BackupOptions { Source = "laptop" });
+            folder = await CreateAsync("old", FolderEncryption.Transport, recovery);
+        }
+        else folder = await CreateAsync("old", FolderEncryption.Transport);
+        Assert.Equal(from, folder.Layout);
+        Assert.True((await _conversions.StartAsync(folder, new ConvertFolderRequest(FolderEncryption.None), default)).Success);
+        var (encryption, key, conversion) = (folder.Encryption, folder.ProtectedRepositoryKey, folder.ConversionJson);
+
+        _folders.FailSaves = 1;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _conversions.RunAsync(folder, _ => Task.CompletedTask, default));
+        // The worker's next pass reads the row as it was last saved.
+        (folder.Layout, folder.Encryption, folder.ProtectedRepositoryKey, folder.ConversionJson) = (from, encryption, key, conversion);
+        await _conversions.RunAsync(folder, _ => Task.CompletedTask, default);
+
+        var done = ConversionService.Get(folder)!;
+        Assert.Null(done.Error);
+        Assert.False(done.Running);
+        Assert.Equal((FolderEncryption.None, FolderLayout.Open), (folder.Encryption, folder.Layout));
+    }
+
     [Fact]
     public async Task EndToEndJobs_WaitForADevice_WhichReportsTheirEnd()
     {

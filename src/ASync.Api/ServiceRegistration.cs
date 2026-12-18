@@ -24,7 +24,7 @@ public static class ServiceRegistration
     public static IServiceCollection AddDatabase(this IServiceCollection services, string connectionString)
     {
         // Registers IDbContextFactory<AppDbContext> (singleton) and AppDbContext (scoped).
-        services.AddDbContextFactory<AppDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddDbContextFactory<AppDbContext>(o => o.UseNpgsql(DatabaseConnection.WithDefaults(connectionString)));
         services.AddDataProtection().SetApplicationName("ASync").PersistKeysToDbContext<AppDbContext>();
         return services;
     }

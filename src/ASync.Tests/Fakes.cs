@@ -139,8 +139,18 @@ internal sealed class FakeFolderRepository : IFolderRepository
         .Where(f => f.Mode == SyncMode.Backup && f.Encryption == FolderEncryption.Transport && f.ProtectedRepositoryKey != null).ToList());
     public Task<List<Folder>> GetAllWithDevicesAsync() => Task.FromResult(Folders.ToList());
     public Task<Folder> AddAsync(Folder folder) { folder.Id = Folders.Count + 1; Folders.Add(folder); return Task.FromResult(folder); }
-    public Task SaveAsync() { Saves++; return Task.CompletedTask; }
-    public Task<List<Folder>> GetAllWithBackendAsync() => Task.FromResult(Folders.ToList());
+    /// <summary>The next this many saves fail, as when the database does not answer in time.</summary>
+    public int FailSaves;
+    public Task SaveAsync()
+    {
+        if (FailSaves > 0) { FailSaves--; throw new InvalidOperationException("The operation has timed out"); }
+        Saves++;
+        return Task.CompletedTask;
+    }
+    /// <summary>The next this many listings of every folder fail the same way.</summary>
+    public int FailQueries;
+    public Task<List<Folder>> GetAllWithBackendAsync() =>
+        FailQueries-- > 0 ? throw new InvalidOperationException("The operation has timed out") : Task.FromResult(Folders.ToList());
     public readonly List<PurgeJob> Purges = [];
     public Task DeleteAsync(Folder folder, PurgeJob? purge = null)
     {

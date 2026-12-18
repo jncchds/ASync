@@ -364,6 +364,29 @@ public class PurgeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_database_that_does_not_answer_leaves_the_purge_to_be_tried_again()
+    {
+        var docs = await CreateAsync("docs", "docs");
+        _store.File("docs/a.txt", [1]);
+        var job = _purges.NewJob(docs, Alice, "alice");
+        await _folderService.DeleteAsync(docs, job);
+        _jobs.Items.Add(job);
+
+        _folders.FailQueries = 1;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _purges.RunAsync(job, (_, _) => Task.CompletedTask, default));
+        Assert.Equal(PurgeStatus.Pending, job.Status);
+
+        _jobs.FailSaveOf = PurgeStatus.Done;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _purges.RunAsync(job, (_, _) => Task.CompletedTask, default));
+        Assert.NotEqual(PurgeStatus.Failed, job.Status);
+
+        (job.Status, job.FinishedAt) = (PurgeStatus.Running, null); // as it was last saved
+        await _purges.RunAsync(job, (_, _) => Task.CompletedTask, default);
+        Assert.Equal(PurgeStatus.Done, job.Status);
+        Assert.False(Directory.Exists(At("docs")));
+    }
+
+    [Fact]
     public async Task No_new_folder_lands_in_a_root_still_being_purged()
     {
         var docs = await CreateAsync("docs", "docs");
@@ -447,7 +470,14 @@ internal sealed class FakePurgeJobs : IPurgeJobRepository
     public Task<List<PurgeJob>> GetForRequesterAsync(int userId, DateTime finishedSince) =>
         Task.FromResult(Items.Where(j => j.RequestedByUserId == userId && (j.FinishedAt == null || j.FinishedAt >= finishedSince)).ToList());
     public Task<List<PurgeJob>> GetUnfinishedAsync() => Task.FromResult(Items.Where(j => !j.Finished).ToList());
-    public Task SaveAsync() => Task.CompletedTask;
+    /// <summary>The next save to this status fails, as when the database does not answer in time.</summary>
+    public PurgeStatus? FailSaveOf;
+    public Task SaveAsync()
+    {
+        if (FailSaveOf is not { } status || Items.All(j => j.Status != status)) return Task.CompletedTask;
+        FailSaveOf = null;
+        throw new InvalidOperationException("The operation has timed out");
+    }
     public Task UpdateProgressAsync(Guid id, long filesDeleted, long bytesDeleted) => Task.CompletedTask;
     public Task<int> DeleteFinishedAsync(DateTime olderThan) => Task.FromResult(Items.RemoveAll(j => j.FinishedAt < olderThan));
 }
