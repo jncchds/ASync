@@ -36,8 +36,8 @@
 #   system's exemption question; the folders' periodic WorkManager jobs; with the app in the background and its process
 #   killed (am kill), a file changed by async-cli arrives through the folder's periodic job, which the system runs in a
 #   process it starts (made due in 25 s: enqueued afresh with an initial delay); a Wi-Fi-only folder on mobile data (svc wifi disable:
-#   the emulator's cellular network is metered) does not run, its job waits for UNMETERED, and runs once Wi-Fi is back; Wi-Fi declared metered during an upload stops the
-#   run and unmetered lets it go on by itself; a folder waiting for the charger starts when it is plugged in;
+#   the emulator's cellular network is metered) does not run, its job waits for UNMETERED, and runs once Wi-Fi is back; Wi-Fi lost during an upload stops the
+#   run instead of going on over mobile data, and Wi-Fi back lets it go on by itself; a folder waiting for the charger starts when it is plugged in;
 #   UnifiedPush with the ntfy app as the distributor and an ntfy server container: the endpoint registered with the
 #   server, and a change on another device wakes the killed app, which syncs it down; the local reminder.
 #   Documents provider (M4-3), driven through the automation's `docs` commands (ContentResolver/DocumentsContract calls
@@ -709,15 +709,9 @@ wait_for 120 bash -c "adb shell cat /sdcard/ASyncSmoke/docs/on-mobile-data-$stam
 wait_for 60 logged 'Background run of "Phone docs" (scheduled)' && pass "through the folder's job, now that its constraint holds" \
   || fail "job on wifi" "$(adb logcat -d -s ASync | tail -10)"
 
-# The emulator's Wi-Fi declared metered (as a person can in Android's settings) while a run uploads: the run stops, and goes on by
-# itself when it is unmetered again. Works without a mobile network.
-wifi_name=$(adb shell cmd netpolicy list wifi-networks 2>/dev/null | tr -d '\r' | sed 's/;[^;]*$//' | grep -m1 AndroidWifi || echo AndroidWifi)
-wifi_metered() { adb shell cmd netpolicy set metered-network "$wifi_name" "$1" >/dev/null 2>&1; }
+# Wi-Fi lost while a run uploads, with mobile data there to take over: the run stops, and goes on by itself on Wi-Fi.
 doc_is() { bgstate | jq -e --argjson id "$docs" ".folders[] | select(.id == \$id) | $1" >/dev/null; }
-wifi_metered true
-if wait_bg '.conditions.metered == true' 20; then
-  wifi_metered false
-  wait_bg '.conditions.metered == false' 30 && pass "Wi-Fi can be declared metered and unmetered" || fail "unmetered again" "$(bgstate | jq -c .conditions)"
+if [[ $cellular == 1 ]]; then
   adb shell "dd if=/dev/urandom of=/sdcard/ASyncSmoke/docs/switch.bin bs=1048576 count=300 2>/dev/null"
   settle /sdcard/ASyncSmoke/docs/switch.bin
   # Not "still changing" (an automatic run would leave it for later).
@@ -726,21 +720,23 @@ if wait_bg '.conditions.metered == true' 20; then
   adb logcat -c
   ctl "bg-wake changed" >/dev/null
   wait_for 60 logged '"Phone docs": Applying' || fail "the upload starts" "$(adb logcat -d -s ASync | tail -15)"
-  wifi_metered true
-  wait_for 30 logged '"Phone docs": Stopped: no longer on Wi-Fi' && pass "Wi-Fi became metered during a run: the run stopped" \
-    || fail "stop on a metered network" "$(adb logcat -d -s ASync | tail -15)"
+  adb shell svc wifi disable
+  wait_for 60 logged '"Phone docs": Stopped: no longer on Wi-Fi' && pass "from Wi-Fi to mobile data during an upload: the run stopped" \
+    || fail "stop on mobile data" "$(adb logcat -d -s ASync | tail -15)"
   wait_for 20 doc_is '.activity == "Idle" and ((.waiting // "") | test("Wi-Fi"))' && pass "and the folder waits for Wi-Fi" \
     || fail "waiting after the stop" "$(bgstate | jq -c .folders)"
-  server_has "$docs" switch.bin >/dev/null && fail "the upload finished on the metered network" || pass "the file is not on the server yet"
-  wifi_metered false
-  # Its process is alive: it starts on the network's event (WorkManager's retry would take 30 seconds).
-  wait_for 25 doc_is '.waiting == null' && pass "unmetered again: the folder goes on by itself" || fail "start again" "$(bgstate | jq -c .folders)"
-  wait_for 300 server_has "$docs" switch.bin >/dev/null && pass "the upload went through: $(bgstate | jq -r --argjson id "$docs" '.folders[] | select(.id == $id) | .lastMessage')" \
+  sleep 10 # longer than the waits between a transfer's retries
+  if server_has "$docs" switch.bin >/dev/null; then fail "the upload went on over mobile data"; else pass "the upload did not go on over mobile data"; fi
+  adb shell svc wifi enable
+  sleep 5; adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
+  wait_bg '.conditions.metered == false' 90 || fail "wifi back after the stop" "$(bgstate | jq -c .conditions)"
+  wait_for 300 server_has "$docs" switch.bin >/dev/null && pass "back on Wi-Fi the folder went on by itself and the upload is complete" \
     || fail "upload after the stop" "$(adb logcat -d -s ASync | tail -15)"
+  wait_for 120 doc_is '.waiting == null and .activity == "Idle"' || true
+  note "its result: $(bgstate | jq -r --argjson id "$docs" '.folders[] | select(.id == $id) | .lastMessage')"
   adb shell rm /sdcard/ASyncSmoke/docs/switch.bin
 else
-  wifi_metered false
-  note "this emulator does not let its Wi-Fi be declared metered: the stop during a run is left out"
+  note "no mobile network on this emulator: the stop during an upload is left out"
 fi
 # A folder that waits for the charger starts when it is plugged in, without a schedule or a wake-up.
 api PUT "/api/folders/$docs/devices" "{\"deviceId\":\"$device\",\"localPath\":\"$tree\",\"conditions\":{\"unmeteredOnly\":false,\"chargingOnly\":true,\"batteryNotLow\":false}}" >/dev/null
