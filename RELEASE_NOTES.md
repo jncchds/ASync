@@ -2,6 +2,12 @@
 
 ## v1.8.0 — 2026-12-18
 
+- **A sync stops when the folder's conditions are lost:** *Wi-Fi only*, *while charging* and *battery not low* were only checked
+  before a sync started, so a Wi-Fi-only folder could carry on over mobile data. Now the sync stops at once when the device
+  leaves Wi-Fi (no retry goes out over mobile data either), and after about a minute when it is unplugged or the battery gets low.
+  The folder says why it waits and goes on as soon as the condition holds again, with large files continuing where they stopped;
+  on a network that keeps changing it waits a little longer each time. Conditions you ignored in *Sync now* stay ignored.
+- **Wi-Fi only works on Windows:** ASync now sees connections that Windows treats as metered. (On a Mac the rule is still ignored.)
 - **Releases no longer build everything again:** CI builds and tests each part once for the same sources, on a `ci/` branch,
   on `main` or for a pull request, and a version tag publishes those packages. Macs and Windows runners are only used when
   something they build has changed. The Docker images and the GitHub Release now come out together, with the .ipa in the

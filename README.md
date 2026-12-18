@@ -731,7 +731,8 @@ same one as `async-cli service install`), so it carries on with the window close
 - **Sync now with conditions:** when a folder has conditions on this device (*Conditions…*), *Sync now* (and *Sync all*, and
   the tray's *Sync now*) asks which to ignore this time, each with whether it holds right now ("Not now: on mobile data").
   All are ignored unless you untick them. If a condition you kept does not hold, the folder does not start: the app says why
-  at the top and in a notification, and it syncs by itself once the condition holds.
+  at the top and in a notification, and it syncs by itself once the condition holds. The same happens when a condition you kept is
+  lost during the sync.
 - **Stop:** while a folder syncs or backs up, its card shows *Stop* instead of *Sync now*. What was transferred stays; the
   rest follows on its next run. `async-cli stop [--folder N]` does the same from a terminal.
 - **End-to-end folders** set up on another device show *Unlock…*: enter the passphrase or the recovery key. It goes to
@@ -908,8 +909,12 @@ would not allow it):
   once, ignoring the conditions you leave ticked (all, unless you untick some).
 - **Conditions:** *Conditions…* on a folder (or the folder's device form in the web UI) chooses *On Wi-Fi* (not on
   mobile data or a metered hotspot), *While charging* and *When the battery is not low*. Scheduled runs and wake-ups wait
-  for them; the folder shows why it waits ("Waiting for Wi-Fi"). Computers honour the charging and battery rules, and the
-  Wi-Fi rule where the system says a network is metered (Linux with NetworkManager); elsewhere it is ignored.
+  for them; the folder shows why it waits ("Waiting for Wi-Fi"). If a condition is lost during a sync, the sync stops: at once
+  when the phone leaves Wi-Fi, after about a minute when it is unplugged or the battery gets low. Nothing is lost: the folder
+  goes on by itself once the condition holds again, and large files continue where they stopped. On a network that keeps changing
+  it waits a little longer each time. Conditions you ignored in *Sync now* do not stop that sync. Computers honour the charging and
+  battery rules, and the Wi-Fi rule where the system says a network is metered (Windows, and Linux with NetworkManager); on a Mac
+  it is ignored.
 - **Long transfers:** while a folder runs, a notification shows its progress with a *Cancel* button, and Android keeps the
   network for it. A transfer that is cut off (Cancel, the phone going to sleep, Android 15's limit of six hours of such
   transfers a day) continues where it stopped at the next run.
@@ -1076,7 +1081,8 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   then stops cleanly and continues at the next run.
 - **Conditions** (*Conditions…* on a folder, or the web UI): *Wi-Fi only* waits on cellular, on a phone's hotspot and in Low
   Data Mode; *while charging* waits off the charger (such a folder then asks iOS for a slot on external power); *battery not
-  low* waits at 15 % or less and in Low Power Mode. They hold back only the automatic runs; *Sync now* always runs.
+  low* waits at 15 % or less and in Low Power Mode. They hold back the automatic runs; *Sync now* asks which to ignore. A sync
+  during which one is lost stops (leaving Wi-Fi: at once; power: after about a minute) and goes on when it holds again.
 - **Reminder:** *Settings → Background sync → Remind me when nothing synced for* (3 days by default, *Never* to turn it off):
   the iPhone itself tells you when a folder has had no successful run for that long, even when nothing else works. The
   reminders arrive quietly in Notification Center until you tap *Allow* on the dashboard (once) for alerts on the Lock Screen;
