@@ -442,7 +442,76 @@ public class RunGuardTests : IDisposable
             await Task.Delay(200);
             rig.Clock.Advance(RunGuard.PowerGrace);
             Assert.StartsWith("Stopped: no longer charging", (await run.WaitAsync(TimeSpan.FromSeconds(10))).Message);
-            await rig.WaitsAsync("Wi-Fi"); // going on is an automatic run: it keeps them all
+            await rig.WaitsAsync("charger");
+            rig.Probe.Set(metered: true, charging: true); // going on, it still ignores Wi-Fi
+            await rig.RunningAsync(2);
+        }
+        finally { await rig.Stop(); }
+    }
+
+    [Fact]
+    public async Task ASyncNowTheSystemStopped_GoesOnWithoutTheIgnoredConditions()
+    {
+        var rig = await StartAsync(ChargingOnly);
+        try
+        {
+            rig.Probe.Set(charging: false);
+            var run = rig.Agent.RequestRunAsync(7, ignore: ChargingOnly);
+            await rig.RunningAsync(1);
+            Assert.Equal(1, rig.Agent.CancelRuns(cause: StopCause.System)); // iOS: the app left the screen and its time is over
+            Assert.True((await run.WaitAsync(TimeSpan.FromSeconds(10))).Deferred);
+            rig.Agent.TriggerAll("app opened");
+            await rig.RunningAsync(2);
+
+            Assert.Equal(1, rig.Agent.CancelRuns()); // the person stops it: from here on it is the folder's own runs again
+            await Until(() => !rig.Agent.AnyActive, "the stop");
+            rig.Agent.TriggerAll("app opened");
+            await rig.WaitsAsync("charger");
+            await rig.NoNewRunAsync(2);
+        }
+        finally { await rig.Stop(); }
+    }
+
+    [Fact]
+    public async Task AStopBetweenWifiAndMobileData_WaitsForWifi()
+    {
+        var rig = await StartAsync(WifiOnly);
+        try
+        {
+            var run = rig.Agent.RequestRunAsync(7, automatic: true);
+            await rig.RunningAsync(1);
+            rig.Probe.Set(metered: null); // no network for a moment
+            Assert.Equal(1, rig.Agent.CancelRuns(cause: StopCause.Network)); // Android's scheduler notices first
+            await Task.Delay(300);
+            rig.Probe.Set(metered: true);
+            Assert.StartsWith("Stopped: no longer on Wi-Fi", (await run.WaitAsync(TimeSpan.FromSeconds(10))).Message);
+            await rig.WaitsAsync("Waiting for Wi-Fi");
+        }
+        finally { await rig.Stop(); }
+    }
+
+    [Fact]
+    public async Task AnUnfinishedSyncNow_IgnoresConditionsForHalfADayOnly_AndANewOneDecidesAgain()
+    {
+        var rig = await StartAsync(ChargingOnly);
+        try
+        {
+            rig.Probe.Set(charging: false);
+            _ = rig.Agent.RequestRunAsync(7, ignore: ChargingOnly);
+            await rig.RunningAsync(1);
+            rig.Agent.CancelRuns(cause: StopCause.System);
+            await Until(() => !rig.Agent.AnyActive, "the stop");
+            rig.Clock.Advance(SyncAgent.IgnoreKept);
+            rig.Agent.TriggerAll("app opened");
+            await rig.WaitsAsync("charger");
+
+            _ = rig.Agent.RequestRunAsync(7, ignore: ChargingOnly);
+            await rig.RunningAsync(2);
+            rig.Agent.CancelRuns(cause: StopCause.System);
+            await Until(() => !rig.Agent.AnyActive, "the second stop");
+            Assert.True((await rig.Agent.RequestRunAsync(7, ignore: RunConditionsDto.None).WaitAsync(TimeSpan.FromSeconds(10))).Deferred);
+            rig.Agent.TriggerAll("app opened");
+            await rig.NoNewRunAsync(2);
         }
         finally { await rig.Stop(); }
     }

@@ -912,12 +912,15 @@ would not allow it):
   for them; the folder shows why it waits ("Waiting for Wi-Fi"). If a condition is lost during a sync, the sync stops: at once
   when the phone leaves Wi-Fi, after about a minute when it is unplugged or the battery gets low. Nothing is lost: the folder
   goes on by itself once the condition holds again, and large files continue where they stopped. On a network that keeps changing
-  it waits a little longer each time. Conditions you ignored in *Sync now* do not stop that sync. Computers honour the charging and
+  it waits a little longer each time. Conditions you ignored in *Sync now* do not stop that sync, and
+  what is left of it when it is interrupted ignores them too (for 12 hours at most, until you stop it or the app is closed). Computers honour the charging and
   battery rules, and the Wi-Fi rule where the system says a network is metered (Windows, and Linux with NetworkManager); on a Mac
   it is ignored.
 - **Long transfers:** while a folder runs, a notification shows its progress with a *Cancel* button, and Android keeps the
   network for it. A transfer that is cut off (Cancel, the phone going to sleep, Android 15's limit of six hours of such
   transfers a day) continues where it stopped at the next run.
+- **Blank screen:** where the phone still stops long syncs, *Settings → Blank screen* keeps the app open and the phone awake behind an
+  all-black screen (an OLED shows nothing that could wear it). Tap twice to come back.
 - **Battery:** the first time, the app explains and offers *Allow*: Android then asks whether ASync may run in the
   background without battery optimisation. Without it, Android may hold background runs back for hours when the phone
   is idle. The *Battery* row of *Settings → Permissions* shows the state, opens Android's battery list, and says what else
@@ -1079,6 +1082,8 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   (until you open it again). A run that does not finish in its slot stops cleanly; large files continue where they stopped.
 - **Leaving the app during a sync:** the run carries on for the time iOS grants (usually half a minute, sometimes more),
   then stops cleanly and continues at the next run.
+- **Blank screen:** for a long first backup, *Settings → Blank screen* keeps the app open behind an all-black screen: iOS then sets no
+  time limit, the iPhone does not lock, and an OLED screen shows nothing that could wear it. Keep it on the charger; tap twice to come back.
 - **Conditions** (*Conditions…* on a folder, or the web UI): *Wi-Fi only* waits on cellular, on a phone's hotspot and in Low
   Data Mode; *while charging* waits off the charger (such a folder then asks iOS for a slot on external power); *battery not
   low* waits at 15 % or less and in Low Power Mode. They hold back the automatic runs; *Sync now* asks which to ignore. A sync

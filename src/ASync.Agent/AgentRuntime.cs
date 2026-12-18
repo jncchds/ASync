@@ -588,8 +588,8 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     /// <summary>Starts an automatic run of every folder (the app was opened).</summary>
     public void TriggerAll(string reason) => _agent?.TriggerAll(reason);
 
-    /// <summary>Stops running runs (all, or one folder's); returns how many.</summary>
-    public int CancelRuns(int? folderId = null) => _agent?.CancelRuns(folderId) ?? 0;
+    /// <summary>Stops running runs (all, or one folder's); returns how many. <paramref name="cause"/>: see <see cref="SyncAgent.CancelRuns"/>.</summary>
+    public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person) => _agent?.CancelRuns(folderId, cause) ?? 0;
 
     private ControlEvent StatusEvent() => new() { Kind = ControlEventKinds.Status, Status = BuildStatus() };
 

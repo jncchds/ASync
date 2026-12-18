@@ -516,7 +516,8 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
         // The keeper's foreground service holds the network for runs still going; otherwise stop them cleanly now. With it, a lost
         // charger or a low battery is left to the run's own guard, which waits a minute (a loose cable).
         if (!TransferKeeperWorker.InForeground || StopReason == WorkInfo.StopReasonConstraintConnectivity)
-            AndroidAgent.Runtime.CancelRuns(folderId >= 0 ? folderId : null);
+            AndroidAgent.Runtime.CancelRuns(folderId >= 0 ? folderId : null,
+                StopReason == WorkInfo.StopReasonConstraintConnectivity ? StopCause.Network : StopCause.System);
         Log.Info("ASync", $"Background run stopped by the system (reason {StopReason}).");
         base.OnStopped();
     }
@@ -578,7 +579,8 @@ public sealed class TransferKeeperWorker(Context context, WorkerParameters param
     public override void OnStopped()
     {
         // Cancel in the notification, or the system ending the service (Android 15's daily limit): stop the runs cleanly.
-        var stopped = AndroidAgent.Runtime.CancelRuns() + AndroidDocuments.CancelTransfers();
+        var byPerson = StopReason == WorkInfo.StopReasonCancelledByApp;
+        var stopped = AndroidAgent.Runtime.CancelRuns(cause: byPerson ? StopCause.Person : StopCause.System) + AndroidDocuments.CancelTransfers();
         Log.Info("ASync", $"Transfers stopped (reason {StopReason}); {stopped} run(s) stopped, they continue when next due.");
         _inForeground = false;
         base.OnStopped();

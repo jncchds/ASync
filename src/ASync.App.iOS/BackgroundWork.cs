@@ -63,7 +63,7 @@ public static class IosBackground
             _runtime = runtime;
             Coordinator = new IosBackgroundCoordinator(Tasks, new NotificationReminders(), new IosBackgroundStore(Path.Combine(configDirectory, "ios-background.json")),
                 TimeProvider.System, Log);
-            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => runtime.CancelRuns(), Log);
+            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => runtime.CancelRuns(cause: StopCause.System), Log);
             Push = ApnsEntitlement.Decide(Runtime.Arch == Arch.SIMULATOR, ReadProfile());
             Log($"Push: {(Push.Register ? $"registering ({Push.Environment})" : "not registering")}: {Push.Why}");
         }
@@ -137,7 +137,7 @@ public static class IosBackground
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
         var trigger = $"background {kind.ToString().ToLowerInvariant()}";
-        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => runtime.CancelRuns(),
+        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => runtime.CancelRuns(cause: StopCause.System),
             ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(60), ct), IosDeviceConditions.Instance.Read().Charging, expired,
             line => _reporting = runtime.ReportWake(line, trigger));
     }
@@ -306,7 +306,7 @@ public static class IosBackground
                         ? runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(15), CancellationToken.None)
                         : Task.FromResult(false);
                     result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger, sync?.Ignore),
-                        () => runtime.CancelRuns(), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
+                        () => runtime.CancelRuns(cause: StopCause.System), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
                         report: line => _reporting = runtime.ReportWake(line, trigger), sync: sync);
                     if (reason == PushWake.Test)
                     {

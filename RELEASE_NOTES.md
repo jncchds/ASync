@@ -10,6 +10,12 @@
 - **Sync now for an offline phone keeps your choice:** when the web UI had to wake the phone with a push, the conditions you chose to
   ignore got lost, so the phone answered for example "Waiting for the charger", and it ran every folder. The push now says which folder
   and which conditions to ignore. Needs 1.8 on both the server and the phone.
+- **An interrupted Sync now keeps your choice too:** on an iPhone a sync stops about 30 seconds after you leave the app. The rest then
+  waited for the conditions you had chosen to ignore ("Waiting for the charger" on opening the app again). What is left of a *Sync now*
+  now ignores the same conditions until it is through, you stop it, or 12 hours have passed (or the app was closed).
+- **Blank screen on phones:** *Settings → Blank screen* keeps the app open behind an all-black screen, for long syncs that the phone
+  keeps stopping in the background (an iPhone gives them about 30 seconds). The phone stays awake and an OLED screen does not wear. Tap
+  twice to come back.
 - **Wi-Fi only works on Windows:** ASync now sees connections that Windows treats as metered. (On a Mac the rule is still ignored.)
 - **Releases no longer build everything again:** CI builds and tests each part once for the same sources, on a `ci/` branch,
   on `main` or for a pull request, and a version tag publishes those packages. Macs and Windows runners are only used when

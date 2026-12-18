@@ -61,6 +61,16 @@ public enum WorkerActivity { Idle, Syncing, BackingUp, Maintenance }
 public sealed record FolderState(DeviceFolderDto Folder, WorkerActivity Activity, ProgressSnapshot? Progress, FolderRunResult? LastResult,
     DateTimeOffset? LastRunAt, DateTimeOffset? NextRunAt, string? Waiting = null, DateTimeOffset? ChangesWaitingUntil = null);
 
+/// <summary>Who or what stops a run (<see cref="SyncAgent.CancelRuns"/>).</summary>
+public enum StopCause
+{
+    Person,
+    /// <summary>The phone's system: background time is over.</summary>
+    System,
+    /// <summary>The phone's system, because the network went away (mobile data may follow).</summary>
+    Network,
+}
+
 /// <summary>
 /// Syncs every folder of this device, and keeps doing so. Each folder runs when its interval is due, when files in
 /// it change (TwoWay and Mirror Upload, debounced), and when the server says another device changed it (TwoWay and
@@ -167,8 +177,16 @@ public sealed class SyncAgent : IAsyncDisposable
     /// was transferred stays (interrupted transfers continue next time), and the folder runs again when it is next due.
     /// Returns how many runs were stopped.
     /// </summary>
-    public int CancelRuns(int? folderId = null) =>
-        _workers.Values.Where(w => folderId is null || w.Folder.FolderId == folderId).Count(w => w.CancelRun());
+    /// <param name="cause">When not a person stops it, what is left of a person's Sync now still ignores the conditions they chose
+    /// (<see cref="IgnoreKept"/>).</param>
+    public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person) =>
+        _workers.Values.Where(w => folderId is null || w.Folder.FolderId == folderId).Count(w => w.CancelRun(cause));
+
+    /// <summary>
+    /// A person's Sync now that does not get through (stopped by the system or a lost condition, waiting for one it keeps, failed,
+    /// or the folder was busy) goes on with the same ignored conditions, for this long after they asked.
+    /// </summary>
+    public static readonly TimeSpan IgnoreKept = TimeSpan.FromHours(12);
 
     /// <summary>The folder list was fetched at least once (an empty <see cref="Folders"/> then means "no folders").</summary>
     public bool FoldersLoaded => _loaded;
@@ -1109,6 +1127,15 @@ public sealed class SyncAgent : IAsyncDisposable
         private bool _manualNext;
         /// <summary>The run conditions the next run ignores (people's requests; null: none, as for automatic runs).</summary>
         private RunConditionsDto? _ignoreNext;
+        /// <summary>The last Sync now that has not gone through yet: what its next run ignores too, and until when (<see cref="IgnoreKept"/>).</summary>
+        private volatile KeptIgnore? _kept;
+
+        private volatile StopCause _stopCause;
+
+        private sealed record KeptIgnore(RunConditionsDto Ignore, DateTimeOffset Until);
+
+        /// <summary>The conditions the folder's next run by itself keeps: all of them, but those an unfinished Sync now ignores.</summary>
+        private RunConditionsDto? RulesNow => Folder.Conditions?.Without(_kept is { } kept && _agent.Clock.GetUtcNow() < kept.Until ? kept.Ignore : null);
         private readonly ITimer _settle;
         private DateTimeOffset? _runningSince;
         private volatile CancellationTokenSource? _run;
@@ -1205,9 +1232,11 @@ public sealed class SyncAgent : IAsyncDisposable
         public bool Busy => _activity != WorkerActivity.Idle;
 
         /// <summary>Stops the run in progress (true when there was one).</summary>
-        public bool CancelRun()
+        public bool CancelRun(StopCause cause)
         {
             if (_run is not { } run || run.IsCancellationRequested) return false;
+            if (cause == StopCause.Person) _kept = null;
+            _stopCause = cause;
             try { run.Cancel(); }
             catch (ObjectDisposedException) { return false; }
             return true;
@@ -1221,7 +1250,7 @@ public sealed class SyncAgent : IAsyncDisposable
         {
             _guard?.Look();
             if (_waiting is not { } waiting || _agent.Conditions is not { } probe) return;
-            var why = RunConditions.Blocked(Folder.Conditions, RunGuard.ReadOrUnknown(probe));
+            var why = RunConditions.Blocked(RulesNow, RunGuard.ReadOrUnknown(probe));
             if (why is not null) _steady.Broken();
             if (why != waiting) Trigger("conditions hold again");
         }
@@ -1249,7 +1278,7 @@ public sealed class SyncAgent : IAsyncDisposable
         {
             _steady.Stopped();
             // Said before the run's end is reported, so the two reports cannot cross. They may hold again already: the trigger looks.
-            _waiting = RunConditions.Blocked(Folder.Conditions, RunGuard.ReadOrUnknown(_agent.Conditions!))
+            _waiting = RunConditions.Blocked(RulesNow, RunGuard.ReadOrUnknown(_agent.Conditions!))
                        ?? "Waiting for this folder's conditions to hold again";
             _logger.LogInformation("\"{Name}\": {Why}.", Folder.Name, why);
             Trigger("conditions hold again");
@@ -1298,6 +1327,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 _lastResult = previous._lastResult;
                 _lastRunAt = previous._lastRunAt;
                 (_requests, _allowMassDeletionNext, _manualNext, _ignoreNext) = previous.TakeRequests();
+                _kept = previous._kept;
             }
             _changes = new ChangeWait(Quiet, TimeSpan.FromSeconds(Math.Max(folder.ChangeMaxDelaySeconds, 1)));
             _steady = new SteadyWait(agent.Clock);
@@ -1351,8 +1381,10 @@ public sealed class SyncAgent : IAsyncDisposable
                     var (requests, allowMassDeletion, manual, ignore) = TakeRequests();
                     var trigger = Interlocked.Exchange(ref _trigger, null) ?? (signalled ? "requested" : "interval");
 
-                    // Automatic runs wait for the folder's run conditions; a person's request only for those it does not ignore.
-                    var rules = Folder.Conditions?.Without(ignore);
+                    // Automatic runs wait for the folder's run conditions; a person's request only for those it does not ignore,
+                    // and so do the runs that finish it.
+                    if (manual) _kept = ignore is { Any: true } ? new KeptIgnore(ignore, _agent.Clock.GetUtcNow() + IgnoreKept) : null;
+                    var rules = RulesNow;
                     if (MustWait(rules, requests.Count > 0) is { } why)
                     {
                         var deferred = new FolderRunResult(Folder.FolderId, Folder.Name, true, why, Skipped: true, Deferred: true);
@@ -1401,6 +1433,7 @@ public sealed class SyncAgent : IAsyncDisposable
                     using var guard = !Folder.Paused && rules is { Any: true } && _agent.Conditions is { } watched
                         ? new RunGuard(rules, watched, _agent.Clock, run)
                         : null;
+                    _stopCause = StopCause.Person;
                     _run = run;
                     _guard = guard;
                     if (!Folder.Paused)
@@ -1418,6 +1451,12 @@ public sealed class SyncAgent : IAsyncDisposable
                         // reported; interrupted transfers continue on the next run. Or by its guard: a condition was lost, and the
                         // folder waits for it. Android's scheduler may have noticed a lost network first: the same then.
                         guard?.Look();
+                        // Between two networks there is none for a moment: see which one comes (mobile data: the run waits for Wi-Fi).
+                        for (var i = 0; _stopCause == StopCause.Network && i < 20 && guard is { Lost: null }; i++)
+                        {
+                            await Task.Delay(250, ct);
+                            guard.Look();
+                        }
                         var lost = guard?.Lost;
                         result = new FolderRunResult(Folder.FolderId, Folder.Name, true, lost ?? "Stopped; it continues on the next run", Skipped: true, Deferred: true);
                         if (lost is not null) StoppedByConditions(lost);
@@ -1450,6 +1489,7 @@ public sealed class SyncAgent : IAsyncDisposable
                         else _watcher!.Changes.Restore(localChanges);
                         if (result.NextFull is { } nextFull) _watcher.Changes.Lost(nextFull);
                     }
+                    if (result is { Ok: true, Skipped: false }) _kept = null; // the Sync now went through
                     if (result.Snapshot is { } snapshotId) _lastSnapshot = snapshotId;
                     // The schedule counts from the first run that went through, then from each due full rescan that did.
                     if (result.Retry is not null && (_fullRescans is null || fullDue is not null)) ScheduleFullRescan();

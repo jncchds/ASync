@@ -2555,14 +2555,19 @@ revision, so the devices reload.
   event can come just after the switch and a retry must not go out over mobile data. The network stops a run at once; the charger and
   the battery only after they were lost for a minute (`PowerGrace`: a loose cable). The run ends *Deferred* ("Stopped: no longer on
   Wi-Fi …"), is no failure (also when the broken transfer is noticed first), its transfers resume, and the folder shows
-  *Waiting*. Conditions ignored by *Sync now* are not in the guard, so losing them changes nothing; what starts again afterwards is an
-  automatic run and keeps them all. A device's prune or check after the run keeps the same guard. The small requests around a run
+  *Waiting*. Conditions ignored by *Sync now* are not in the guard, so losing them changes nothing. A Sync now that
+  does not get through (iOS's background time is over: `CancelRuns` with `StopCause.System`; a kept condition is lost or not there yet; failed;
+  busy) keeps its ignored conditions for the runs that finish it, whatever starts them ("app opened"), until one goes through, a person
+  stops it or asks anew, or 12 hours after it was asked (`SyncAgent.IgnoreKept`); in memory only, so not after the app was ended. A device's prune or check after the run keeps the same guard. The small requests around a run
   (releasing the lease, reports) still go out. The documents provider and the iOS File Provider have no guard: a person opened that file.
 - **Holding again:** a waiting folder starts at once on the system's event; with `RunOnInterval` the agent also looks every
   `ConditionsRecheck` (30 s). **No flipping** (`SteadyWait`): the first stop is followed by a start as soon as the conditions hold;
   after each further one without a run that went through they must first hold without a break for 30 s, 1, 2, 4, then 5 min
   ("Waiting for a steady network and power"). That holds back every start by the folder itself, also `folder.changed` and the
   "reconnected" trigger that comes with each change of network; a request (a person, WorkManager, a background slot) runs at once.
+- **Blank screen** (phones, `IPlatformServices.ShowBlankScreen`, Settings): the last resort for long runs, the app kept in front behind a
+  native all-black full-screen view (Android a `Dialog` with `KeepScreenOn` and the bars hidden, iOS a `UIViewController` with the idle
+  timer off), not an Avalonia page, because that leaves the system bars and insets lit. It starts and stops no runs.
 - **Sync now asks which to ignore** when the device has conditions for the folder (otherwise it runs at once): the apps'
   `SyncChoiceViewModel` (card's *Sync now*, the top bar's *Sync all* and the tray's *Sync now* with the union of the
   folders' conditions; the tray then shows the window) and the web UI's `SyncNowDialog`. Each condition shows whether it
