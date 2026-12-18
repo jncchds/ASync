@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // What CI builds and tests ("parts"), what each part depends on, and which of them were done before for the same sources.
-// .github/workflows/docker-publish.yml asks it what to run; AGENTS.md "Packaging and CI" describes the flow.
+// .github/workflows/docker-publish.yml and ios.yml ask it what to run; AGENTS.md "Packaging and CI" describes the flow.
 //
-//   node .github/scripts/ci-parts.mjs plan                 what this run has to do, as step outputs (in GitHub Actions)
+//   node .github/scripts/ci-parts.mjs plan [--quiet]       what this run has to do, as step outputs (in GitHub Actions)
 //   node .github/scripts/ci-parts.mjs show [ref]           every part's hash, and whether it differs from origin/main's
-//   node .github/scripts/ci-parts.mjs download <dir>       the packages of this commit, from whichever run built them → <dir>/packages-<part>
+//   node .github/scripts/ci-parts.mjs download <dir> [part…]   the packages of this commit (all, or those parts), from whichever
+//                                                          run built them → <dir>/packages-<part>
 //   node .github/scripts/ci-parts.mjs cleanup [--delete]   artifacts no branch needs any more; only lists them without --delete
 //
 // A part's hash covers the files it is made from (git's blob ids at that commit), its definition below and the text of its
@@ -21,6 +22,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const WORKFLOW = '.github/workflows/docker-publish.yml';
+const IOS_WORKFLOW = '.github/workflows/ios.yml';
 const SELF = '.github/scripts/ci-parts.mjs';
 const src = (...names) => names.map(n => `src/ASync.${n}/`);
 
@@ -34,8 +36,22 @@ const PHONE_SHARED = ['src/ASync.App.Android/Shared/', 'src/ASync.App.iOS/Shared
 const IMAGES = ['Dockerfile', 'Dockerfile.cli', '.dockerignore'];
 const E2E = [...BUILD, ...SERVER, ...CLI, ...IMAGES, 'docker-compose.yml', 'scripts/e2e-sync.sh', 'scripts/e2e-sync.cs'];
 
+// What the phones' smoke tests run of the server in a way no other client does: pairing and signing in, the live connection,
+// push, browsing a device, the photo, contact and calendar lists. The rest of the server is tested by `test`, `e2e` and
+// `compat` (with the same client library), so a change there starts no emulator and no Mac.
+const PHONE_SERVER = [
+  'src/ASync.Api/Auth/', 'src/ASync.Api/Hubs/', 'src/ASync.Api/Services/Push/',
+  ...['DeviceAuth', 'DeviceLists', 'Devices', 'Push', 'Sync'].map(c => `src/ASync.Api/Controllers/${c}Controller.cs`),
+  ...['BrowseRefusal', 'DeviceBrowseService', 'DeviceListService', 'DeviceProvisioningService'].map(s => `src/ASync.Api/Services/${s}.cs`),
+  'src/ASync.Core/Security/', 'src/ASync.Core/Models/Device.cs',
+];
+const TREE_CONTRACT = 'src/ASync.Tests/Local/LocalTreeContract.cs'; // compiled into the phone heads (their self-test)
+const ANDROID = [...CLIENT, ...src('App', 'App.Android')];
+const IOS = [...BUILD, ...CLIENT, ...src('App', 'App.iOS', 'App.iOS.FileProvider'), TREE_CONTRACT, 'packaging/', 'scripts/package-ios.sh', 'scripts/ios-ipa-crypt.sh'];
+
 // kind: proof (a job that passes) or package (files to release). version: VERSION is baked into the result.
-// base: depends on the last published release (the delta update is made against it).
+// base: depends on the last published release (the delta update is made against it). workflow: where the job is, if not in
+// docker-publish.yml.
 const PARTS = {
   test: {
     kind: 'proof', job: 'test',
@@ -61,21 +77,32 @@ const PARTS = {
     kind: 'package', job: 'android', version: true,
     files: [...BUILD, ...CLIENT, ...src('App', 'App.Android'), 'packaging/', 'scripts/package-android.sh'],
   },
+  // The APK above on an emulator.
+  emulator: {
+    kind: 'proof', job: 'emulator',
+    files: [...BUILD, ...ANDROID, TREE_CONTRACT, ...PHONE_SERVER, 'packaging/', 'scripts/package-android.sh', 'scripts/lib/',
+      ...['', '-photos', '-collections'].map(s => `scripts/smoke-android${s}.sh`)],
+  },
+  // Both on a Mac: the app on a simulator, and the .ipa files (unsigned for the release, signed and encrypted for TestFlight).
+  'ios-sim': {
+    kind: 'proof', job: 'simulator', workflow: IOS_WORKFLOW,
+    files: [...IOS, ...PHONE_SERVER, 'scripts/lib/', ...['', '-background', '-photos', '-collections', '-files'].map(s => `scripts/smoke-ios${s}.sh`)],
+  },
+  ios: { kind: 'package', job: 'device', workflow: IOS_WORKFLOW, version: true, files: IOS },
   // Built on main to leave the Docker layers in the cache; a tag or manual run always builds (from that cache) and pushes.
   images: { kind: 'proof', job: 'images', version: true, files: [...BUILD, ...SERVER, ...CLI, ...IMAGES] },
 };
 
 // Changes nothing that this workflow builds or tests.
 const IGNORED = [
-  /\.md$/, /^docs\//, /^\.gitignore$/, /^\.github\//, /^VERSION$/, /^src\/ASync\.App\.(Android|iOS|iOS\.FileProvider)\//,
-  /^scripts\/(ci|check-(ios|android)|package-ios|smoke-(ios|android|desktop|agent-service|update).*)\.sh$/, /^scripts\/lib\//,
+  /\.md$/, /^docs\//, /^\.gitignore$/, /^\.github\//, /^VERSION$/, /^scripts\/(ci|check-(ios|android)|smoke-(desktop|agent-service|update))\.sh$/,
   /^scripts\/(apple-signing|render-icons|testflight)\.cs$/, /^scripts\/web-shot\.mjs$/,
 ];
 
 // What ci/<task>-only-<names> runs.
 const ONLY = {
   test: ['test'], e2e: ['e2e', 'compat'], desktop: ['desktop-win', 'desktop-osx'], packages: Object.keys(PARTS).filter(p => PARTS[p].job === 'package'),
-  apk: ['android'], android: [] /* android.yml */,
+  apk: ['android'], android: ['android', 'emulator'], ios: ['ios-sim'],
 };
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -92,7 +119,9 @@ function jobText(workflow, job) {
   if (start < 0) throw new Error(`${WORKFLOW} has no job ${job}`);
   let end = lines.findIndex((l, i) => i > start && /^ {0,2}[^\s#]/.test(l));
   if (end < 0) end = lines.length;
-  return lines.slice(start, end).filter(l => l.trim() && !l.trim().startsWith('#')).join('\n');
+  // ios.yml's pinned tools stand above its jobs.
+  const pinned = lines.filter(l => /^  (IOS_WORKLOAD_SET|XCODE):/.test(l));
+  return [...pinned, ...lines.slice(start, end)].filter(l => l.trim() && !l.trim().startsWith('#')).join('\n');
 }
 
 /** The last published release: its tag, and the one a delta update of `version` starts from (never itself). */
@@ -106,7 +135,8 @@ function releases(version) {
 /** Every part of a commit: { name, version, hash, artifact }. */
 function partsOf(ref, known) {
   const tree = git('ls-tree', '-r', '--format=%(objectname) %(path)', ref).trim().split('\n').map(l => ({ blob: l.slice(0, l.indexOf(' ')), path: l.slice(l.indexOf(' ') + 1) }));
-  const workflow = git('show', `${ref}:${WORKFLOW}`);
+  const workflows = {};
+  const workflow = path => workflows[path] ??= git('show', `${ref}:${path}`);
   const version = git('show', `${ref}:VERSION`).trim();
   const published = known?.(version) ?? releases(version);
   const named = Object.values(PARTS).flatMap(p => p.files);
@@ -115,7 +145,7 @@ function partsOf(ref, known) {
   for (const [name, part] of Object.entries(PARTS)) {
     const files = tree.filter(f => matches(f.path, part.files) && !/\.md$/.test(f.path)).concat(unknown);
     const hash = sha([
-      JSON.stringify(part), jobText(workflow, part.job), part.version ? version : '', part.base ? published.base : '', part.released ? published.latest : '',
+      JSON.stringify(part), jobText(workflow(part.workflow ?? WORKFLOW), part.job), part.version ? version : '', part.base ? published.base : '', part.released ? published.latest : '',
       ...new Set(files.map(f => `${f.blob} ${f.path}`)),
     ].join('\n'));
     result[name] = { ...part, name, hash, artifact: part.kind === 'package' ? `pkg-${name}-${version}-${hash}` : `ok-${name}-${hash}` };
@@ -128,10 +158,13 @@ const own = a => !a.expired && a.workflow_run?.head_repository_id === a.workflow
 const find = name => api(`actions/artifacts?per_page=100&name=${encodeURIComponent(name)}`).artifacts.filter(own)
   .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
 
-function plan() {
+function plan(quiet) {
   const env = process.env;
   const tag = env.GITHUB_REF_TYPE === 'tag', main = env.GITHUB_REF === 'refs/heads/main', manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
-  const { parts, version, published, unknown } = partsOf('HEAD');
+  const { parts, version, published, unknown, tree } = partsOf('HEAD');
+  // A renamed file would silently stop counting for its parts.
+  const gone = [...new Set(Object.values(PARTS).flatMap(p => p.files))].filter(f => !tree.some(t => matches(t.path, [f])));
+  if (gone.length) { console.log(`::error::${SELF} names files that are not there (renamed?): ${gone.join(', ')}.`); process.exit(1); }
   if (tag && env.GITHUB_REF_NAME !== `v${version}`) {
     console.log(`::error::Tag ${env.GITHUB_REF_NAME} does not match VERSION (${version}). Tag v${version} instead.`);
     process.exit(1);
@@ -146,7 +179,11 @@ function plan() {
   const run = {};
   for (const part of Object.values(parts)) {
     let why;
-    if (only.length) { run[part.name] = asked.has(part.name); why = run[part.name] ? 'asked for' : 'not asked for'; }
+    if (only.length) {
+      const built = asked.has(part.name) && part.kind === 'package' && find(part.artifact);
+      run[part.name] = asked.has(part.name) && !built;
+      why = built ? `built in run ${built.workflow_run.id}` : run[part.name] ? 'asked for' : 'not asked for';
+    }
     else if (part.name === 'images' && (tag || manual)) { run.images = true; why = 'published by this run'; }
     else if (part.name === 'images' && !main) { run.images = false; why = 'only on main and for releases'; }
     else if (part.name === 'compat' && !published.latest) { run.compat = false; why = 'nothing released yet'; }
@@ -165,6 +202,7 @@ function plan() {
     // A delta needs an older release; once this version is published, vpk would find that one instead.
     delta: published.latest && published.latest !== `v${version}` ? 'true' : '',
     test: run.test, e2e: run.e2e, compat: run.compat, android: run.android, images: run.images,
+    emulator: run.emulator, ios_sim: run['ios-sim'], ios_ipa: run.ios,
     desktop: JSON.stringify(matrix('agent-desktop')), packages: JSON.stringify(matrix('package')),
     artifacts: JSON.stringify(Object.fromEntries(Object.values(parts).map(p => [p.name, p.artifact]))),
   };
@@ -173,7 +211,7 @@ function plan() {
     ...rows.map(r => `| ${r.name} | \`${r.hash}\` | ${r.run ? '**runs**' : 'skipped'} | ${r.why} |`),
     ...(unknown.length ? ['', `Files no part names, so they count for every part: ${unknown.map(f => `\`${f}\``).join(', ')}`] : []), ''].join('\n');
   console.log(summary);
-  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
+  if (env.GITHUB_STEP_SUMMARY && !quiet) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
 }
 
 function show(ref = 'HEAD') {
@@ -186,9 +224,9 @@ function show(ref = 'HEAD') {
   if (now.unknown.length) console.log(`Files no part names (they count for every part): ${now.unknown.join(', ')}`);
 }
 
-function download(dir) {
+function download(dir, names) {
   const { parts } = partsOf('HEAD');
-  const found = Object.values(parts).filter(p => p.kind === 'package').map(p => ({ ...p, from: find(p.artifact) }));
+  const found = Object.values(parts).filter(p => p.kind === 'package' && (!names.length || names.includes(p.name))).map(p => ({ ...p, from: find(p.artifact) }));
   const missing = found.filter(p => !p.from);
   if (missing.length) { console.log(`::error::No artifact ${missing.map(p => p.artifact).join(', ')}.`); process.exit(1); }
   for (const p of found) {
@@ -211,6 +249,8 @@ function cleanup(really) {
   const known = v => cached[v] ??= releases(v);
   const read = ref => { try { return git('show', `${ref}:${SELF}`); } catch { return ''; } };
   const mine = read('HEAD');
+  // What main is made of may have been built on a branch that is gone: only a run that can tell main's hashes may delete.
+  if (really && read('refs/remotes/origin/main') !== mine) { console.log("main defines the parts differently: only listing; a run after the merge deletes."); really = false; }
   // All of the newest release's: its iOS run may still be attaching its files.
   const keep = new Set(), keepBranches = new Set(['main', newest]);
   for (const ref of refs) {
@@ -237,15 +277,15 @@ function cleanup(really) {
     '| Artifact | How many | MB |', '|---|---|---|', ...Object.entries(groups).sort((a, b) => mb(b[1]) - mb(a[1])).map(([n, l]) => `| ${n} | ${l.length} | ${mb(l)} |`), ''].join('\n');
   console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
-  if (really) for (const a of old) gh('api', '-X', 'DELETE', `repos/${repo()}/actions/artifacts/${a.id}`);
+  if (really) for (const a of old) try { gh('api', '-X', 'DELETE', `repos/${repo()}/actions/artifacts/${a.id}`); } catch (e) { if (!/404/.test(e.stderr)) throw e; /* another run was faster */ }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!existsSync(WORKFLOW)) { console.error('Run it from the repository root.'); process.exit(2); }
   const [command, ...rest] = process.argv.slice(2);
-  if (command === 'plan') plan();
+  if (command === 'plan') plan(rest.includes('--quiet'));
   else if (command === 'show') show(rest[0]);
-  else if (command === 'download' && rest[0]) download(rest[0]);
+  else if (command === 'download' && rest[0]) download(rest[0], rest.slice(1));
   else if (command === 'cleanup') cleanup(rest.includes('--delete'));
-  else { console.error('usage: ci-parts.mjs plan | show [ref] | download <dir> | cleanup [--delete]'); process.exit(2); }
+  else { console.error('usage: ci-parts.mjs plan | show [ref] | download <dir> [part…] | cleanup [--delete]'); process.exit(2); }
 }

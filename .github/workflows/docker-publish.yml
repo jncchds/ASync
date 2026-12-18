@@ -4,10 +4,11 @@ name: Build, test and release
 #   - a push to a ci/<task> branch (scripts/ci.sh <task>) does what the change affects and keeps the packages;
 #   - a push to main finds the same sources done and normally builds nothing but the Docker layers for the cache;
 #   - a version tag (git tag v0.1.1 && git push origin v0.1.1) takes the packages kept for its sources and publishes them:
-#     the Docker images and a published GitHub Release with the desktop installers, the async-cli archives and packages,
-#     the Android APK and the Velopack update feed, which installed apps see at once. What is missing it builds first.
+#     the Docker images, a published GitHub Release with the desktop installers, the async-cli archives and packages, the
+#     Android APK, the unsigned .ipa and the Velopack update feed, which installed apps see at once, and the signed iPhone
+#     app to TestFlight. What is missing it builds first.
 # The `plan` job decides (.github/scripts/ci-parts.mjs: what each part depends on, and the artifacts that prove it was done);
-# its table is in the run's summary. ci/<task>-only-test (or e2e, desktop, packages, apk, several joined with "-") runs just
+# its table is in the run's summary. ci/<task>-only-test (or e2e, desktop, packages, apk, android, ios, several joined with "-") runs just
 # those, for a quick try: it leaves no proof. Pull requests do what they affect and publish nothing. A manual run
 # (workflow_dispatch) also pushes the images of the chosen ref, under their commit's tag only.
 on:
@@ -53,6 +54,9 @@ jobs:
       e2e: ${{ steps.plan.outputs.e2e }}
       compat: ${{ steps.plan.outputs.compat }}
       android: ${{ steps.plan.outputs.android }}
+      emulator: ${{ steps.plan.outputs.emulator }}
+      ios_sim: ${{ steps.plan.outputs.ios_sim }}
+      ios_ipa: ${{ steps.plan.outputs.ios_ipa }}
       images: ${{ steps.plan.outputs.images }}
       desktop: ${{ steps.plan.outputs.desktop }}
       packages: ${{ steps.plan.outputs.packages }}
@@ -537,10 +541,106 @@ jobs:
           retention-days: 30
           compression-level: 0
 
+  # The APK above, the very file a release publishes, on an emulator (scripts/smoke-android.sh): a throw-away server stack in
+  # Docker, async-cli as the second device and the ntfy app (F-Droid) as the UnifiedPush distributor.
+  emulator:
+    needs: [plan, test, e2e, compat, agent-desktop, android]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.plan.outputs.emulator == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NTFY_APK_URL: 'https://f-droid.org/repo/io.heckel.ntfy_63.apk'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.x'
+
+      - name: NuGet cache (written on main only)
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      # Built before the emulator starts: compiling next to it starves it.
+      - name: The APK, from whichever run built it, async-cli and ntfy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/ci-parts.mjs download dist android
+          dotnet publish src/ASync.Cli/ASync.Cli.csproj -c Release -o artifacts/android-cli --nologo -v quiet
+          curl -fsSL -o artifacts/ntfy.apk "$NTFY_APK_URL" || echo "::warning::No ntfy app: the UnifiedPush checks are skipped."
+
+      # Pillow from PyPI: Ubuntu's python3-pil (10.2) drops the GPS block the photos section's test JPEGs carry.
+      - name: KVM for the emulator, Pillow for the photos section's test JPEGs
+        run: |
+          python3 -m pip install -q --user --break-system-packages 'pillow>=11'
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Smoke test on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          disk-size: 6G
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated
+          disable-animations: true
+          script: |
+            mkdir -p artifacts/android-screenshots
+            APK=$(ls dist/packages-android/ASync-*-android.apk) CLI=artifacts/android-cli/async-cli NTFY_APK=$( [ -f artifacts/ntfy.apk ] && echo artifacts/ntfy.apk ) SCREENSHOTS=artifacts/android-screenshots scripts/smoke-android.sh
+
+      - name: Upload the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-screenshots
+          path: artifacts/android-screenshots/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-logs
+          path: |
+            artifacts/android-smoke/*.log
+            artifacts/android-smoke/**/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Note that these sources passed
+        if: needs.plan.outputs.only == ''
+        run: echo "passed in run $GITHUB_RUN_ID" > passed.txt
+
+      - name: Keep the note
+        if: needs.plan.outputs.only == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ fromJSON(needs.plan.outputs.artifacts).emulator }}
+          path: passed.txt
+          overwrite: true
+
+  # The iPhone app, on Macs: the smoke test on a simulator and the .ipa files (ios.yml decides which of them is needed).
+  ios:
+    needs: [plan, test, e2e, compat, agent-desktop]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.plan.outputs.ios_sim == 'true' || needs.plan.outputs.ios_ipa == 'true') }}
+    uses: ./.github/workflows/ios.yml
+    secrets: inherit
+
   # The Docker images. A version tag publishes them once everything a release needs is there; a manual run pushes the chosen
   # ref under its commit's tag; a push to main only builds them, to fill the layer cache that e2e and tags start from.
   images:
-    needs: [plan, test, e2e, compat, agent-desktop, package, android]
+    needs: [plan, test, e2e, compat, agent-desktop, package, android, emulator, ios]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.plan.outputs.images == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -644,7 +744,7 @@ jobs:
   # the desktop app's update check reads published releases, so installed apps offer it at once. It runs only when every test
   # has passed for these sources, every package is there and the Docker images are out.
   release:
-    needs: [plan, test, e2e, compat, agent-desktop, package, android, images]
+    needs: [plan, test, e2e, compat, agent-desktop, package, android, emulator, ios, images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && github.ref_type == 'tag' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -723,6 +823,109 @@ jobs:
             gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "ASync $version" --notes-file notes.md
           fi
 
+  # The signed .ipa, built and checked by Apple before the tag, to TestFlight. From Linux, through App Store Connect's API; if that
+  # does not work, testflight-mac sends the same file with Apple's own tool. Both first look whether TestFlight has the build,
+  # so running the tag again uploads nothing twice.
+  testflight:
+    needs: [plan, test, e2e, compat, agent-desktop, package, android, emulator, ios, images]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && github.ref_type == 'tag' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HAS_TESTFLIGHT: ${{ secrets.IOS_ARTIFACT_KEY != '' && secrets.APPSTORE_API_KEY_P8 != '' }}
+    outputs:
+      state: ${{ steps.state.outputs.state }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.1xx'
+
+      - id: upload
+        name: Upload to TestFlight
+        if: env.HAS_TESTFLIGHT == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_ARTIFACT_KEY: ${{ secrets.IOS_ARTIFACT_KEY }}
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "$(dotnet run scripts/testflight.cs -- next --version "$version")" != "$version" ]; then
+            echo "TestFlight has $version already."; exit 0
+          fi
+          node .github/scripts/ci-parts.mjs download dist ios
+          scripts/ios-ipa-crypt.sh decrypt "dist/packages-ios/signed/ASync-$version.ipa.enc" "$RUNNER_TEMP/ASync-$version.ipa"
+          dotnet run scripts/testflight.cs -- upload --version "$version" --ipa "$RUNNER_TEMP/ASync-$version.ipa"
+
+      - id: state
+        name: What happened
+        env:
+          OUTCOME: ${{ steps.upload.outcome }}
+        run: |
+          if [ "$OUTCOME" = failure ]; then echo "::warning::The upload from Linux failed: trying on a Mac."; fi
+          echo "state=$OUTCOME" >> "$GITHUB_OUTPUT"
+
+  testflight-mac:
+    needs: testflight
+    if: ${{ !cancelled() && needs.testflight.outputs.state == 'failure' }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.1xx'
+
+      - name: Upload to TestFlight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_ARTIFACT_KEY: ${{ secrets.IOS_ARTIFACT_KEY }}
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "$(dotnet run scripts/testflight.cs -- next --version "$version")" != "$version" ]; then
+            echo "TestFlight has $version already."; exit 0
+          fi
+          node .github/scripts/ci-parts.mjs download dist ios
+          scripts/ios-ipa-crypt.sh decrypt "dist/packages-ios/signed/ASync-$version.ipa.enc" "$RUNNER_TEMP/ASync-$version.ipa"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$APPSTORE_API_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_$APPSTORE_API_KEY_ID.p8"
+          xcrun altool --upload-app -t ios -f "$RUNNER_TEMP/ASync-$version.ipa" \
+            --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_API_ISSUER_ID"
+
+  # The build to the public testers once Apple has processed it. Private (internal) testers get every build by themselves.
+  testers:
+    needs: [testflight, testflight-mac]
+    if: ${{ !cancelled() && (needs.testflight.outputs.state == 'success' || needs.testflight-mac.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.1xx'
+
+      - name: To the external groups, through TestFlight review
+        env:
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+        run: dotnet run scripts/testflight.cs -- release --version "$(tr -d '[:space:]' < VERSION)" --wait 80
+
   # main's NuGet caches, one per system: every other run only reads them (a cache written elsewhere could not be read by
   # others and would push these out of the 10 GB). macOS has none of its own: downloading is cheaper than a Mac for this.
   nuget:
@@ -780,13 +983,15 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ needs.plan.outputs.nuget }}
 
-  # Artifacts whose sources no branch has any more: an earlier build of the same version above all. Only lists them for now
-  # (--delete, with `actions: write` for this job, deletes them).
+  # Deletes the artifacts whose sources no branch has any more: an earlier build of the same version above all.
   cleanup:
-    needs: [plan, test, e2e, compat, agent-desktop, package, android, images]
+    needs: [plan, test, e2e, compat, agent-desktop, package, android, emulator, ios, images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.plan.outputs.only == '' && github.event_name == 'push' && github.ref_type != 'tag' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -796,4 +1001,4 @@ jobs:
       - name: Artifacts nothing needs any more
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/ci-parts.mjs cleanup
+        run: node .github/scripts/ci-parts.mjs cleanup --delete

@@ -1,9 +1,13 @@
-// The iOS app's TestFlight builds in App Store Connect, on any system. Only `release` changes anything there.
-// .github/workflows/ios.yml takes the version to upload from it, .github/workflows/testflight-refresh.yml the newest build's age.
+// The iOS app's TestFlight builds in App Store Connect, on any system. Only `release` and `upload` change anything there.
+// .github/workflows/ios.yml takes the version to upload from it, docker-publish.yml uploads with it for a tag, and
+// testflight-refresh.yml takes the newest build's age.
 //
 //   dotnet run scripts/testflight.cs -- status                        the newest build, its age and expiry, how testers get builds
 //   dotnet run scripts/testflight.cs -- next --version 1.0.0        prints the version to upload: that one, or the next free build of it
 //   dotnet run scripts/testflight.cs -- due --days 79                 prints true when the newest build is older than that, else false
+//   dotnet run scripts/testflight.cs -- upload --version 1.0.0 --ipa FILE [--probe]
+//        sends a signed .ipa to TestFlight (the build uploads API; no Mac). --probe: sends the file but takes the upload back
+//        instead of handing it in, so no build appears
 //   dotnet run scripts/testflight.cs -- release --version 1.0.0 --wait 60 [--dry-run]
 //        gives an uploaded build to the public testers: waits (minutes) until Apple processed it, writes "What to Test" from
 //        RELEASE_NOTES.md, adds it to every external group and submits it for TestFlight review; Apple then notifies the testers
@@ -37,9 +41,9 @@ catch (Failure e)
 
 async Task<int> RunAsync(string? command)
 {
-    if (command is not ("status" or "next" or "due" or "release"))
+    if (command is not ("status" or "next" or "due" or "release" or "upload"))
     {
-        Console.Error.WriteLine("usage: dotnet run scripts/testflight.cs -- status | next --version X.Y.Z | due --days N | release --version X.Y.Z [--wait MINUTES] [--dry-run]");
+        Console.Error.WriteLine("usage: dotnet run scripts/testflight.cs -- status | next --version X.Y.Z | due --days N | upload --version X.Y.Z --ipa FILE [--probe] | release --version X.Y.Z [--wait MINUTES] [--dry-run]");
         return 2;
     }
     using var key = ECDsa.Create();
@@ -63,6 +67,9 @@ async Task<int> RunAsync(string? command)
         Console.WriteLine(next);
         return 0;
     }
+
+    if (command == "upload") return await UploadAsync(http, SignIn, app, Opt("version") ?? throw new Failure("upload needs --version X.Y.Z."),
+        Opt("ipa") ?? throw new Failure("upload needs --ipa FILE."), args.Contains("--probe"));
 
     if (command == "release") return await ReleaseAsync(http, SignIn, app, Opt("version") ?? throw new Failure("release needs --version X.Y.Z."), args.Contains("--dry-run"));
 
@@ -92,6 +99,107 @@ async Task<int> RunAsync(string? command)
     foreach (var l in await GetAsync(http, $"/v1/apps/{app}/betaAppLocalizations"))
         Filled($"Test information ({(string?)l["attributes"]?["locale"]})", l["attributes"], "description", "feedbackEmail", "privacyPolicyUrl", "marketingUrl");
     return 0;
+}
+
+// An upload is announced, gets its file's parts and their addresses, and counts once the file is marked as uploaded.
+async Task<int> UploadAsync(HttpClient http, Action signIn, string app, string version, string ipa, bool probe)
+{
+    void Say(string text) => Console.Error.WriteLine((probe ? "(probe) " : "") + text);
+    var file = new FileInfo(ipa);
+    if (!file.Exists) throw new Failure($"{ipa} does not exist.");
+    if (!Version.TryParse(version, out var v) || v.Build < 0) throw new Failure("upload needs --version X.Y.Z.");
+
+    var upload = await CreateAsync(http, "buildUploads", new JsonObject
+    {
+        ["cfBundleShortVersionString"] = v.ToString(2), ["cfBundleVersion"] = version, ["platform"] = "IOS",
+    }, "app", "apps", app);
+    var id = (string)upload["id"]!;
+    var handedIn = false;
+    try
+    {
+        var entry = await CreateAsync(http, "buildUploadFiles", new JsonObject
+        {
+            ["assetType"] = "ASSET", ["fileName"] = file.Name, ["fileSize"] = file.Length, ["uti"] = "com.apple.ipa",
+        }, "buildUpload", "buildUploads", id);
+        var parts = entry["attributes"]?["uploadOperations"]?.AsArray() ?? throw new Failure("App Store Connect gave no addresses for the file.");
+        Say($"Sending {file.Length / 1e6:0.0} MB in {parts.Count} part(s).");
+        using var plain = new HttpClient { Timeout = TimeSpan.FromMinutes(10) }; // the parts' addresses carry their own permission
+        foreach (var part in parts) await SendPartAsync(plain, file, part!);
+        if (probe)
+        {
+            Say("Every part was taken.");
+            return 0;
+        }
+        signIn(); // a token lasts 15 minutes
+        handedIn = true; // from here on Apple may have it, whatever the answer
+        var fileId = (string)entry["id"]!;
+        await SendAsync(http, HttpMethod.Patch, $"/v1/buildUploadFiles/{fileId}", Body("buildUploadFiles", fileId, new JsonObject { ["uploaded"] = true }));
+    }
+    finally
+    {
+        // Otherwise the number would stay taken by an upload that never ends.
+        if (!handedIn)
+        {
+            using var response = await http.DeleteAsync($"/v1/buildUploads/{id}");
+            Say($"The upload was taken back ({(int)response.StatusCode}).");
+        }
+    }
+
+    // Apple looks at the file itself within a few minutes; the rest of its processing is waited for by `release`.
+    for (var i = 0; i < 30; i++)
+    {
+        var state = (await GetOneAsync(http, $"/v1/buildUploads/{id}"))["attributes"]?["state"];
+        var word = (string?)state?["state"];
+        if (word == "FAILED") throw new Failure($"App Store Connect refused {version}: {state?["errors"]?.ToJsonString()}");
+        if (word == "COMPLETE") break;
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        if (i % 20 == 19) signIn();
+    }
+    Say($"{version} is uploaded.");
+    return 0;
+}
+
+static async Task SendPartAsync(HttpClient http, FileInfo file, JsonNode part)
+{
+    long offset = (long)part["offset"]!;
+    var length = (int)(long)part["length"]!;
+    var bytes = new byte[length];
+    await using (var stream = file.OpenRead())
+    {
+        stream.Position = offset;
+        await stream.ReadExactlyAsync(bytes);
+    }
+    for (var attempt = 1; ; attempt++)
+    {
+        string problem;
+        try
+        {
+            using var request = new HttpRequestMessage(new HttpMethod((string?)part["method"] ?? "PUT"), (string)part["url"]!) { Content = new ByteArrayContent(bytes) };
+            foreach (var header in part["requestHeaders"]?.AsArray() ?? [])
+                if (!request.Headers.TryAddWithoutValidation((string)header!["name"]!, (string?)header["value"]))
+                    request.Content.Headers.TryAddWithoutValidation((string)header["name"]!, (string?)header["value"]);
+            using var response = await http.SendAsync(request);
+            if (response.IsSuccessStatusCode) return;
+            problem = $"{(int)response.StatusCode}";
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { problem = e.GetType().Name; } // the message may hold the address
+        if (attempt == 4) throw new Failure($"A part of the file was not taken: {problem}.");
+        await Task.Delay(TimeSpan.FromSeconds(5 * attempt));
+    }
+}
+
+static async Task<JsonNode> CreateAsync(HttpClient http, string type, JsonObject attributes, string relation, string relatedType, string relatedId)
+{
+    var body = new JsonObject
+    {
+        ["data"] = new JsonObject
+        {
+            ["type"] = type, ["attributes"] = attributes,
+            ["relationships"] = new JsonObject { [relation] = new JsonObject { ["data"] = new JsonObject { ["type"] = relatedType, ["id"] = relatedId } } },
+        },
+    };
+    var (status, text) = await TrySendAsync(http, HttpMethod.Post, $"/v1/{type}", body);
+    return status is >= 200 and < 300 ? JsonNode.Parse(text)!["data"]! : throw new Failure($"POST /v1/{type}: {status} {text}");
 }
 
 async Task<int> ReleaseAsync(HttpClient http, Action signIn, string app, string version, bool dryRun)

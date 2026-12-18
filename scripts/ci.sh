@@ -2,8 +2,9 @@
 # Runs the tests on GitHub instead of this machine: pushes the current commit to a ci/ branch, waits for its runs and prints
 # what failed. Work has to be committed first; nothing is published, and main is not touched.
 #
-#   scripts/ci.sh <task>                  what the change affects, and the packages a release would use (about 10 minutes)
-#   scripts/ci.sh <task> --only test      just that, as a quick try: test, e2e, desktop, packages, apk, android (the emulator);
+#   scripts/ci.sh <task>                  what the change affects, and the packages a release would use: about 10 minutes, or
+#                                         more than an hour when the phone apps have to be built and tested again
+#   scripts/ci.sh <task> --only test      just that, as a quick try: test, e2e, desktop, packages, apk, android (the emulator), ios (the simulator);
 #                                         several joined with "-", e.g. test-e2e. It leaves no proof, so a release needs a full run
 #   scripts/ci.sh <task> --no-wait        only pushes
 #   scripts/ci.sh <task> --done           deletes the task's ci/ branches on GitHub (after the merge)
@@ -12,7 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 task="${1:-}"
 [[ "$task" =~ ^[a-zA-Z0-9._-]+$ && "$task" != -* ]] || usage
 shift
