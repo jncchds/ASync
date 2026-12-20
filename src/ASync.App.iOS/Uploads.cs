@@ -1,0 +1,172 @@
+using ASync.Agent;
+using ASync.Client.Core;
+using ASync.Client.Core.Sync;
+using ASync.Contracts;
+
+namespace ASync.App.iOS;
+
+/// <summary>
+/// The uploads iOS carries out while the app is suspended (AGENTS.md "iOS uploads by the system"): the background URLSession behind
+/// <see cref="IosUploads"/>, which decides and cleans up. When iOS has sent everything it wakes the app
+/// (<see cref="HandleEvents"/>): the folders run again, record what arrived and hand over the next files.
+/// </summary>
+public static class IosUploadWork
+{
+    public const string SessionId = "ua.pp.chds.async.uploads";
+
+    private static readonly NSObject Main = new();
+    private static readonly Lock Gate = new();
+    private static UploadSession? _session;
+    private static AgentRuntime? _runtime;
+    private static Action? _completion;
+    private static bool _delivered;
+
+    public static IosUploads Uploads { get; private set; } = null!;
+
+    private static void Log(string message) => Console.WriteLine($"ASync: {message}");
+
+    /// <summary>Before the agent starts. The bodies go to Library/Caches: not in backups, and iOS may empty it when it needs the space.</summary>
+    public static IosUploads Create(string configDirectory, string home)
+    {
+        var session = new UploadSession();
+        Uploads = new IosUploads(session, Path.Combine(configDirectory, "ios-uploads.json"), Path.Combine(home, "Library", "Caches", "async-uploads"),
+            FreeBytes, TimeProvider.System, Log);
+        _session = session;
+        session.Open();
+        return Uploads;
+    }
+
+    public static void Attach(AgentRuntime runtime)
+    {
+        _runtime = runtime;
+        Uploads.FolderFinished += id => runtime.Trigger(id, "uploads by iOS finished");
+        _ = Task.Run(async () =>
+        {
+            // What iOS finished while the app was not running is told to a new session first.
+            await Task.Delay(TimeSpan.FromSeconds(10));
+            try { await Uploads.SweepAsync(); }
+            catch (Exception e) { Log($"Uploads: cleaning up: {e.Message}"); }
+        });
+    }
+
+    /// <summary>The folder list arrived or changed: uploads of paused and removed folders are taken back; signed out, all of them.</summary>
+    public static void FoldersChanged(IReadOnlyList<DeviceFolderDto> folders, bool loaded, bool signedOut)
+    {
+        if (signedOut) Uploads.Clear();
+        else if (loaded) Uploads.Keep([.. folders.Where(f => !f.Paused && f.Mode == SyncMode.Backup).Select(f => f.FolderId)]);
+    }
+
+    private static long? FreeBytes()
+    {
+        try { return (long?)NSFileManager.DefaultManager.GetFileSystemAttributes(IosAgent.Home)?.FreeSize; }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>
+    /// iOS finished uploads and started or resumed the app for it (<c>handleEventsForBackgroundURLSession</c>). <paramref name="completion"/>
+    /// is called once the folders ran, or the time is up: iOS then suspends the app again.
+    /// </summary>
+    public static void HandleEvents(string identifier, Action completion)
+    {
+        if (identifier != SessionId)
+        {
+            completion();
+            return;
+        }
+        lock (Gate) _completion = completion;
+        IosAgent.EnsureStarted();
+        _ = Task.Run(async () =>
+        {
+            // The session tells its results and then "all told", before or after this call.
+            for (var i = 0; i < 40 && !Volatile.Read(ref _delivered); i++) await Task.Delay(250);
+            Volatile.Write(ref _delivered, false);
+            try { await RunAsync(); }
+            catch (Exception e) { Log($"Uploads: {e.Message}"); }
+            Action? done;
+            lock (Gate) (done, _completion) = (_completion, null);
+            Main.BeginInvokeOnMainThread(() => done?.Invoke());
+        });
+    }
+
+    private static async Task RunAsync()
+    {
+        if (_runtime is not { } runtime) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(18)); // of iOS's 30, with the wait above
+        using var stop = limit.Token.Register(() => IosBackground.StopRuns(runtime));
+        if (!await IosBackground.WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), limit.Token)) return;
+        var ids = Uploads.FoldersToRecord;
+        Log($"Uploads: iOS finished; {ids.Count} folder(s) to run.");
+        var results = await Task.WhenAll(ids.Select(id => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), limit.Token, "uploads by iOS finished")));
+        IosBackground.Coordinator.Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);
+    }
+
+    /// <summary>For the automation: what waits and what is on disk.</summary>
+    internal static (int Waiting, int Files, long Bytes) State()
+    {
+        var files = Directory.Exists(Uploads.SpoolDirectory) ? new DirectoryInfo(Uploads.SpoolDirectory).GetFiles() : [];
+        return (Uploads.Waiting, files.Length, files.Sum(f => f.Length));
+    }
+
+    /// <summary>The background URLSession: one upload task per id (its task description), sent from the body's file.</summary>
+    private sealed class UploadSession : NSUrlSessionTaskDelegate, IIosUploadSession
+    {
+        private NSUrlSession _urls = null!;
+
+        public void Open()
+        {
+            using var configuration = NSUrlSessionConfiguration.CreateBackgroundSessionConfiguration(SessionId);
+            configuration.SessionSendsLaunchEvents = true;
+            configuration.Discretionary = false; // as soon as the network allows, not when iOS finds it convenient
+            configuration.TimeoutIntervalForResource = IosUploads.Expiry.TotalSeconds;
+            configuration.HttpMaximumConnectionsPerHost = 3;
+            // Nothing of the uploads stays in the app's caches.
+            configuration.URLCache = null;
+            configuration.HttpCookieStorage = null;
+            configuration.URLCredentialStorage = null;
+            _urls = NSUrlSession.FromConfiguration(configuration, (INSUrlSessionDelegate)this, null);
+        }
+
+        public bool Start(string id, SystemUpload upload)
+        {
+            try
+            {
+                using var url = new NSUrl(upload.Url.AbsoluteUri);
+                using var request = new NSMutableUrlRequest(url) { HttpMethod = "PUT" };
+                request[UploadTicketsDto.Header] = upload.Ticket;
+                request["Content-Type"] = "application/octet-stream";
+                // What the folder's "only on Wi-Fi" means everywhere (IosConditions.Map): neither mobile data and hotspots nor Low Data Mode.
+                request.AllowsExpensiveNetworkAccess = !upload.UnmeteredOnly;
+                request.AllowsConstrainedNetworkAccess = !upload.UnmeteredOnly;
+                using var body = NSUrl.CreateFileUrl(upload.Body, false, null);
+                var task = _urls.CreateUploadTask(request, body);
+                task.TaskDescription = id;
+                task.CountOfBytesClientExpectsToSend = upload.BodySize;
+                task.Resume();
+                return true;
+            }
+            catch (Exception e)
+            {
+                Log($"Uploads: iOS did not take a file: {e.Message}");
+                return false;
+            }
+        }
+
+        public void Cancel(string id) => _ = Task.Run(async () =>
+        {
+            foreach (var task in await _urls.GetAllTasksAsync())
+                if (task.TaskDescription == id) task.Cancel();
+        });
+
+        public async Task<IReadOnlyCollection<string>> RunningAsync() =>
+            [.. (await _urls.GetAllTasksAsync()).Select(t => t.TaskDescription).OfType<string>()];
+
+        public override void DidCompleteWithError(NSUrlSession session, NSUrlSessionTask task, NSError? error)
+        {
+            if (task.TaskDescription is not { } id) return;
+            try { Uploads.Completed(id, error is null ? (int?)(task.Response as NSHttpUrlResponse)?.StatusCode : null, error?.LocalizedDescription); }
+            catch (Exception e) { Log($"Uploads: {e.Message}"); }
+        }
+
+        public override void DidFinishEventsForBackgroundSession(NSUrlSession session) => Volatile.Write(ref _delivered, true);
+    }
+}

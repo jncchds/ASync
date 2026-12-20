@@ -68,6 +68,10 @@
 	<string>ASync backs up the events of the calendars you choose to your own ASync server, and adds them back when you restore a backup. It never changes or deletes an event.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Only if you turn on "Wake ASync when this iPhone moves": iOS then gives ASync more chances to sync. ASync does not read, keep or send where you are.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>"Always" lets iOS wake ASync when this iPhone has moved, so it gets more chances to sync. ASync does not read, keep or send where you are.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ASync connects to your ASync server, which may be on your local network.</string>
 	<key>NSBonjourServices</key>
@@ -93,6 +97,7 @@
 	<array>
 		<string>ua.pp.chds.async.refresh</string>
 		<string>ua.pp.chds.async.processing</string>
+		<string>ua.pp.chds.async.charging</string>
 	</array>
 	<key>UIApplicationShortcutItems</key>
 	<array>

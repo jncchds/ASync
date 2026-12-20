@@ -178,6 +178,15 @@ public interface IBackgroundServices
 
     /// <summary>The wake-ups' state in words, for platforms whose push the person does not set up (iOS); null = from <see cref="Push"/>.</summary>
     string? PushStatusText => null;
+
+    /// <summary>Whether the app is woken when the phone moves (iOS, off by default); null: not offered here.</summary>
+    bool? WakeOnMove => null;
+
+    /// <summary>Turns that on (the system may ask for the location permission) or off.</summary>
+    void SetWakeOnMove(bool on) { }
+
+    /// <summary>Why it does not work although it is on (the permission), or null.</summary>
+    string? WakeOnMoveProblem => null;
 }
 
 /// <summary>
@@ -186,7 +195,8 @@ public interface IBackgroundServices
 /// </summary>
 public sealed record BackgroundTexts(
     string AllowanceLabel, string Unrestricted, string Restricted, string PromptTitle, string PromptExplanation, string AllowLabel,
-    string SettingsLabel, string PushLabel, string PushExplanation, string ReminderNote, string? PermissionBrief = null);
+    string SettingsLabel, string PushLabel, string PushExplanation, string ReminderNote, string? PermissionBrief = null,
+    string? MoveLabel = null, string? MoveExplanation = null);
 
 /// <summary>The app's own preferences (not the agent's: those live on the server).</summary>
 public sealed record AppSettings

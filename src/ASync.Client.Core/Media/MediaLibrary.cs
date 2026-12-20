@@ -83,6 +83,20 @@ public interface IMediaLibrary
     /// <summary>Every photo and video ASync may read, in any order.</summary>
     IReadOnlyList<MediaAsset> Assets();
 
+    /// <summary>
+    /// The albums and the assets from one look at the library. <paramref name="scannedOnly"/>: only the assets <see cref="Scan"/> has
+    /// read, for a backup that starts before the whole library is known.
+    /// </summary>
+    (IReadOnlyList<MediaAlbum> Albums, IReadOnlyList<MediaAsset> Assets) Read(bool scannedOnly = false) => (Albums(), Assets());
+
+    /// <summary>
+    /// Reads what the library does not know of its assets yet, the oldest first, for about <paramref name="budget"/>; true once
+    /// nothing is missing. What was read is kept, also when <paramref name="ct"/> ends it: the next call, or the next start of the app,
+    /// goes on from there. Libraries whose listing is quick (Android) have nothing to scan.
+    /// </summary>
+    /// <param name="progress">Called with how many assets are known, and how many there are.</param>
+    bool Scan(TimeSpan budget, Action<int, int>? progress = null, CancellationToken ct = default) => true;
+
     /// <summary>Reads one resource's bytes as they are (Android: the original, with its location, when ACCESS_MEDIA_LOCATION is granted).</summary>
     Stream OpenRead(MediaAsset asset, MediaResource resource);
 

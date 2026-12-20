@@ -23,12 +23,12 @@ jq -e '.push.register == false and (.push.why | test("simulator"))' <<<"$(bg)" >
   && pass "no APNs registration without the push entitlement: $(bg | jq -r .push.why)" || fail "push decision" "$(bg | jq -c .push)"
 jq -e '.conditions.metered == false' <<<"$(bg)" >/dev/null && pass "run conditions from iOS: $(bg | jq -c .conditions)" || fail "conditions" "$(bg | jq -c .conditions)"
 
-# Conditions set in the web UI: shown in the app, the processing task then needs external power.
+# Conditions set in the web UI: shown in the app; the folder that waits for a charger gets a task of its own on external power.
 api PUT "/api/folders/$notes/devices" "{\"deviceId\":\"$device\",\"localPath\":\"~/Documents/Notes\",\"conditions\":{\"unmeteredOnly\":true,\"chargingOnly\":true,\"batteryNotLow\":false}}" >/dev/null
 wait_state ".folders[] | select(.name == \"Notes\") | .conditions == \"True|True|False\"" 30 && pass "the web UI's conditions reach the app (Wi-Fi only, while charging)" || fail "conditions in app" "$(folder_json Notes)"
-processing_needs_power() { bg | jq -e '.requests[] | select(.id == "ua.pp.chds.async.processing") | .power'; }
-wait_for 20 processing_needs_power \
-  && pass "a charging-only folder: the processing task requires external power" || fail "processing power" "$(bg | jq -c .requests)"
+charging_task() { bg | jq -e '(.requests[] | select(.id == "ua.pp.chds.async.charging") | .power) and (.requests[] | select(.id == "ua.pp.chds.async.processing") | .power | not)'; }
+wait_for 20 charging_task \
+  && pass "a charging-only folder: a task of its own on external power, the others' does not wait for the charger" || fail "charging task" "$(bg | jq -c .requests)"
 ctl "show Conditions" >/dev/null || true
 shot folder-conditions
 ctl "editconditions $notes" >/dev/null

@@ -10,6 +10,11 @@ public sealed record SnapshotOptions
     public string? DeviceId { get; init; }
     public string? Hostname { get; init; }
     public IReadOnlyList<string> Excludes { get; init; } = [];
+    /// <summary>
+    /// Files that may be arriving just now: left out, the next snapshot has them. When nothing else is there, none is saved: the parent
+    /// is returned, or without one a snapshot with an empty id.
+    /// </summary>
+    public IReadOnlySet<string>? Skip { get; init; }
     /// <summary>The folder's newest snapshot: files with the same size and time keep its node without being read.</summary>
     public Snapshot? Parent { get; init; }
     /// <summary>Save no snapshot when the tree is the parent's (returns the parent with this run's stats).</summary>
@@ -45,7 +50,8 @@ public sealed class SnapshotRunner(OpenFolder folder)
         var subdirectories = new Dictionary<string, List<string>>(StringComparer.Ordinal) { [""] = [] };
         await foreach (var entry in folder.Live.ListAsync("", recursive: true, ct))
         {
-            if (entry.IsDirectory || !OpenFolder.IsSnapshotted(entry.Path) || entry.Name.EndsWith(".async-tmp", StringComparison.Ordinal) || Excluded(entry.Path)) continue;
+            if (entry.IsDirectory || !OpenFolder.IsSnapshotted(entry.Path) || entry.Name.EndsWith(".async-tmp", StringComparison.Ordinal) || Excluded(entry.Path)
+                || options.Skip?.Contains(entry.Path) == true) continue;
             var parent = StoragePath.Parent(entry.Path);
             for (var dir = parent; !directories.ContainsKey(dir); dir = StoragePath.Parent(dir))
             {
@@ -128,6 +134,8 @@ public sealed class SnapshotRunner(OpenFolder folder)
         await history.FlushAsync(ct);
         if (options.SkipIfUnchanged && options.Parent is { } same && same.Tree == treeId && stats.Errors.Count == 0)
             return same with { Stats = stats };
+        if (options.Skip is { Count: > 0 } && stats.FilesNew + stats.FilesChanged + stats.FilesUnmodified == 0 && stats.Errors.Count == 0)
+            return (options.Parent ?? new Snapshot { Id = "", Time = DateTimeOffset.UtcNow, Tree = treeId, Source = OpenFolder.SnapshotSource }) with { Stats = stats };
 
         var snapshot = new Snapshot
         {

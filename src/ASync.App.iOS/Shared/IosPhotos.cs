@@ -80,6 +80,10 @@ public interface IPhotoKit
     /// <summary>PHAssetResource.assetResources(for:) of one asset.</summary>
     IReadOnlyList<PhotoKitResource> Resources(string assetId);
 
+    /// <summary>The same for several assets, in one fetch where PhotoKit allows it; an asset that is gone has no entry or an empty one.</summary>
+    IReadOnlyDictionary<string, IReadOnlyList<PhotoKitResource>> Resources(IReadOnlyList<string> assetIds) =>
+        assetIds.Distinct(StringComparer.Ordinal).ToDictionary(id => id, Resources, StringComparer.Ordinal);
+
     /// <summary>The albums (PHAssetCollectionType.album, every subtype) and the smart albums of these subtypes, with their members.</summary>
     IReadOnlyList<PhotoKitAlbum> Albums(IReadOnlyCollection<int> smartSubtypes);
 
@@ -288,8 +292,9 @@ public sealed class IosPhotoSettings(string path)
 /// <summary>
 /// The iPhone's photo library as an <see cref="IMediaLibrary"/> over <see cref="IPhotoKit"/>: every image and video PhotoKit shows
 /// (limited access: only the chosen ones), its user albums and the useful smart albums, an asset in several albums listed once
-/// with all of them, its resources (original, Live Photo video, edit, RAW) read as they are, streamed. Resources are kept per asset
-/// version for the process (PHAssetResource listings are the slow part); sizes PhotoKit does not tell are remembered from the last
+/// with all of them, its resources (original, Live Photo video, edit, RAW) read as they are, streamed. Listing each asset's resources
+/// (PHAssetResource) is the slow part: they are kept per asset version, on disk too (<see cref="IosPhotoIndex"/>), so a scan iOS
+/// interrupts goes on at the next start and an app started for 30 seconds in the background looks only at what is new; sizes PhotoKit does not tell are remembered from the last
 /// read (<c>ios-photo-sizes.json</c>), so an unchanged asset is not read again.
 /// </summary>
 public sealed class IosMediaLibrary : IMediaLibrary
@@ -298,7 +303,7 @@ public sealed class IosMediaLibrary : IMediaLibrary
     private readonly IosPhotoSettings _settings;
     private readonly string _temp;
     private readonly string? _sizesPath;
-    private readonly ConcurrentDictionary<(string Id, DateTimeOffset? Modified), IReadOnlyList<PhotoKitResource>> _resources = new();
+    private readonly IosPhotoIndex _index;
     private readonly ConcurrentDictionary<string, IReadOnlyList<PhotoKitResource>> _latest = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, long> _sizes = new(StringComparer.Ordinal);
     private readonly Lock _sizesGate = new();
@@ -306,9 +311,11 @@ public sealed class IosMediaLibrary : IMediaLibrary
 
     /// <param name="temp">Where a restore writes each resource before PhotoKit moves it into the library.</param>
     /// <param name="sizesPath">Where sizes learned by reading are kept between launches (null: memory only).</param>
-    public IosMediaLibrary(IPhotoKit kit, IosPhotoSettings settings, string temp, string? sizesPath = null)
+    /// <param name="indexPath">Where the resources of the assets are kept between launches (null: memory only).</param>
+    public IosMediaLibrary(IPhotoKit kit, IosPhotoSettings settings, string temp, string? sizesPath = null, string? indexPath = null)
     {
         _kit = kit;
+        _index = new IosPhotoIndex(indexPath);
         _settings = settings;
         _temp = temp;
         _sizesPath = sizesPath;
@@ -328,7 +335,81 @@ public sealed class IosMediaLibrary : IMediaLibrary
 
     private sealed record Snapshot(IReadOnlyList<MediaAsset> Assets, IReadOnlyList<MediaAlbum> Albums);
 
-    private Snapshot Read()
+    /// <summary>Assets per fetch of their resources: few enough to stop soon when iOS ends the time.</summary>
+    private const int ScanBatch = 50;
+
+    /// <summary>How often a long scan saves what it read (the file is written whole).</summary>
+    private static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(5);
+
+    private readonly Lock _scanGate = new();
+
+    public bool Scan(TimeSpan budget, Action<int, int>? progress = null, CancellationToken ct = default)
+    {
+        if (Access is MediaAccess.None) return true;
+        return Scan(_kit.Assets(), budget, progress, ct);
+    }
+
+    private bool Scan(IReadOnlyList<PhotoKitAsset> assets, TimeSpan budget, Action<int, int>? progress, CancellationToken ct)
+    {
+        var missing = assets.Where(a => _index.Get(a.Id, a.Modified) is null).OrderBy(a => a.Created ?? a.Modified ?? default)
+            .ThenBy(a => a.Id, StringComparer.Ordinal).ToList();
+        if (missing.Count == 0)
+        {
+            Forget(assets);
+            return true;
+        }
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var saved = TimeSpan.Zero;
+        var done = 0;
+        try
+        {
+            foreach (var batch in missing.Chunk(ScanBatch))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (done > 0 && watch.Elapsed >= budget) return false;
+                lock (_scanGate) // a batch at a time: two folders, or the album list, share what the other read
+                {
+                    var unread = batch.Where(a => _index.Get(a.Id, a.Modified) is null).ToList();
+                    if (unread.Count > 0)
+                    {
+                        var resources = _kit.Resources([.. unread.Select(a => a.Id)]);
+                        foreach (var a in unread) _index.Set(a.Id, a.Modified, resources.GetValueOrDefault(a.Id) ?? []);
+                    }
+                }
+                done += batch.Length;
+                progress?.Invoke(assets.Count - missing.Count + done, assets.Count);
+                if (watch.Elapsed - saved < SaveEvery) continue;
+                _index.Save();
+                saved = watch.Elapsed;
+            }
+            Forget(assets);
+            return true;
+        }
+        finally { _index.Save(); }
+    }
+
+    /// <summary>
+    /// What was kept of photos no longer in the library goes, so the files do not grow with every photo there ever was. An empty listing
+    /// is not believed (the library can be briefly unavailable): the next start would read everything again.
+    /// </summary>
+    private void Forget(IReadOnlyList<PhotoKitAsset> assets)
+    {
+        if (assets.Count == 0) return;
+        var present = assets.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+        if (_index.Prune(present)) _index.Save();
+        var sizes = false;
+        foreach (var key in _sizes.Keys) // "asset|type|name"
+            if (!present.Contains(key[..Math.Max(0, key.IndexOf('|'))])) sizes |= _sizes.TryRemove(key, out _);
+        if (sizes) FlushSizes();
+    }
+
+    (IReadOnlyList<MediaAlbum> Albums, IReadOnlyList<MediaAsset> Assets) IMediaLibrary.Read(bool scannedOnly)
+    {
+        var all = Read(scannedOnly);
+        return (all.Albums, all.Assets);
+    }
+
+    private Snapshot Read(bool scannedOnly = false)
     {
         if (Access is MediaAccess.None) throw new UnauthorizedAccessException("ASync may not read the photos on this iPhone.");
         var albums = _kit.Albums([.. IosPhotoMapping.SmartAlbums.Keys])
@@ -344,9 +425,13 @@ public sealed class IosMediaLibrary : IMediaLibrary
             }
         }
         var assets = new List<MediaAsset>();
-        foreach (var a in _kit.Assets())
+        var listed = _kit.Assets();
+        if (!scannedOnly) Scan(listed, TimeSpan.MaxValue, null, CancellationToken.None);
+        foreach (var a in listed)
         {
-            var resources = _resources.GetOrAdd((a.Id, a.Modified), _ => _kit.Resources(a.Id));
+            var resources = _index.Get(a.Id, a.Modified);
+            if (resources is null && scannedOnly) continue; // not scanned yet
+            resources ??= _kit.Resources(a.Id); // never left out of a whole listing: it would look deleted
             _latest[a.Id] = resources;
             _locations[a.Id] = new MediaDetails(a.Latitude, a.Longitude);
             var mapped = IosPhotoMapping.Asset(a, resources, membership.TryGetValue(a.Id, out var ids) ? ids : [],
@@ -486,6 +571,79 @@ public sealed class IosMediaLibrary : IMediaLibrary
     }
 }
 
+/// <summary>
+/// The resources of each asset as PhotoKit listed them for its version (its modification date), kept in <c>ios-photo-index.json</c>. A
+/// cache: without it, or for an asset that changed, PhotoKit is asked again.
+/// </summary>
+public sealed class IosPhotoIndex
+{
+    /// <summary>Short names: the file has a line's worth per photo of the library.</summary>
+    private sealed record Resource(int T, string N, string U, long? S);
+    private sealed record Entry(long? M, Resource[] R);
+
+    private readonly string? _path;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, (long? Modified, IReadOnlyList<PhotoKitResource> Resources)> _assets = new(StringComparer.Ordinal);
+    private bool _dirty;
+
+    public IosPhotoIndex(string? path)
+    {
+        _path = path;
+        if (path is null || !File.Exists(path)) return;
+        try
+        {
+            foreach (var (id, e) in JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllBytes(path)) ?? [])
+                _assets[id] = (e.M, [.. e.R.Select(r => new PhotoKitResource((PhotoKitResourceType)r.T, r.N, r.U, r.S))]);
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or NullReferenceException) { _assets.Clear(); }
+    }
+
+    public IReadOnlyList<PhotoKitResource>? Get(string id, DateTimeOffset? modified)
+    {
+        lock (_gate) return _assets.TryGetValue(id, out var e) && e.Modified == modified?.UtcTicks ? e.Resources : null;
+    }
+
+    public void Set(string id, DateTimeOffset? modified, IReadOnlyList<PhotoKitResource> resources)
+    {
+        lock (_gate)
+        {
+            _assets[id] = (modified?.UtcTicks, resources);
+            _dirty = true;
+        }
+    }
+
+    /// <summary>Forgets the assets no longer in the library.</summary>
+    public bool Prune(IReadOnlySet<string> present)
+    {
+        lock (_gate)
+        {
+            var gone = _assets.Keys.Where(id => !present.Contains(id)).ToList();
+            foreach (var id in gone) _assets.Remove(id);
+            _dirty |= gone.Count > 0;
+            return gone.Count > 0;
+        }
+    }
+
+    /// <summary>An asset PhotoKit listed no resources for is not saved: it is asked about again at the next start.</summary>
+    public void Save()
+    {
+        lock (_gate)
+        {
+            if (_path is null || !_dirty) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+                var temp = _path + ".tmp";
+                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(_assets.Where(a => a.Value.Resources.Count > 0).ToDictionary(a => a.Key,
+                    a => new Entry(a.Value.Modified, [.. a.Value.Resources.Select(r => new Resource((int)r.Type, r.FileName, r.Uti, r.Size))]))));
+                File.Move(temp, _path, overwrite: true);
+                _dirty = false;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}
+
 /// <summary>Which albums a restored asset goes into, and which resources (AGENTS.md "iOS photos": restore).</summary>
 public static class IosRestorePlan
 {
@@ -582,13 +740,16 @@ public sealed class PhotoReadStream(Func<PhotoKitError, Exception> error, Action
 
     public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
 
-    public override int Read(Span<byte> buffer)
+    public override int Read(Span<byte> buffer) => Read(buffer, CancellationToken.None);
+
+    /// <summary>Waits for PhotoKit's next piece, which can take long (a download from iCloud): a run that ends stops waiting.</summary>
+    private int Read(Span<byte> buffer, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (buffer.Length == 0) return 0;
         while (_offset == _current.Length)
         {
-            if (!_queue.TryTake(out var next, Timeout.Infinite))
+            if (!_queue.TryTake(out var next, Timeout.Infinite, ct))
             {
                 if (_error is { } e) throw e;
                 done?.Invoke(_read);
@@ -605,7 +766,7 @@ public sealed class PhotoReadStream(Func<PhotoKitError, Exception> error, Action
     }
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) =>
-        Task.Run(() => Read(buffer, offset, count), ct);
+        Task.Run(() => Read(buffer.AsSpan(offset, count), ct), ct);
 
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
     {
@@ -614,7 +775,7 @@ public sealed class PhotoReadStream(Func<PhotoKitError, Exception> error, Action
         return new ValueTask<int>(Task.Run(() =>
         {
             var temp = new byte[buffer.Length];
-            var n = Read(temp, 0, temp.Length);
+            var n = Read(temp, ct);
             temp.AsSpan(0, n).CopyTo(buffer.Span);
             return n;
         }, ct));

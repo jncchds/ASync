@@ -303,6 +303,26 @@ public record StartUploadRequest(string Path, long Size, long? Mtime);
 /// <summary>Parts are numbered from 0; all are <paramref name="PartSize"/> bytes but the last. <paramref name="ReceivedParts"/> need not be sent again.</summary>
 public record UploadSessionDto(Guid Id, int PartSize, int PartCount, IReadOnlyList<int> ReceivedParts);
 
+// ── Uploads the phone's system carries out while the app is suspended (/api/sync/folders/{id}/storage/upload-tickets) ───
+// Backup folders of the open layout only. The device asks for a ticket per file, then the system sends
+// PUT /api/ticket-uploads with the header X-Upload-Ticket and the file as the body, with no other authorization. A ticket stores
+// exactly that content at exactly that path, only where no other file is, while the device still belongs to the folder.
+
+/// <summary>A file to be uploaded with a ticket: its path, size and SHA-256 as stored (an encrypted folder's: of the ciphertext).</summary>
+public record UploadTicketFile(string Path, long Size, long Mtime, string Sha256);
+
+public record UploadTicketsRequest(List<UploadTicketFile> Files)
+{
+    public const int MaxFiles = 100;
+}
+
+/// <summary>One ticket per file asked for, in the same order.</summary>
+public record UploadTicketsDto(List<string> Tickets, DateTimeOffset ExpiresAt)
+{
+    public const string Header = "X-Upload-Ticket";
+    public const string Path = "api/ticket-uploads";
+}
+
 // ── Live events (SignalR /hubs/sync, method "event") ─────────────────────────
 
 /// <summary>Every hub message: a per-process sequence number, an event name and its arguments.</summary>

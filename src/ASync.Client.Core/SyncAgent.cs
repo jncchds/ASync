@@ -5,6 +5,7 @@ using ASync.Client.Core.Sync;
 using ASync.Contracts;
 using ASync.Engine.Local;
 using ASync.Engine.Maintenance;
+using ASync.Engine.Open;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
@@ -179,8 +180,11 @@ public sealed class SyncAgent : IAsyncDisposable
     /// </summary>
     /// <param name="cause">When not a person stops it, what is left of a person's Sync now still ignores the conditions they chose
     /// (<see cref="IgnoreKept"/>).</param>
-    public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person) =>
-        _workers.Values.Where(w => folderId is null || w.Folder.FolderId == folderId).Count(w => w.CancelRun(cause));
+    public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person)
+    {
+        if (cause == StopCause.Person) SystemUploads?.Cancel(folderId); // what a person stops does not go on in the background
+        return _workers.Values.Where(w => folderId is null || w.Folder.FolderId == folderId).Count(w => w.CancelRun(cause));
+    }
 
     /// <summary>
     /// A person's Sync now that does not get through (stopped by the system or a lost condition, waiting for one it keeps, failed,
@@ -297,6 +301,24 @@ public sealed class SyncAgent : IAsyncDisposable
     /// the CLI agent): their Photos folders fail with a message, and they report <see cref="MediaAccess.Unsupported"/>.
     /// </summary>
     public IMediaLibrary? Media { get; init; }
+
+    /// <summary>The system's uploads (iOS), which go on while the app is suspended. Null: runs do all uploads.</summary>
+    public ISystemUploads? SystemUploads { get; init; }
+
+    /// <summary>The server is too old for <see cref="SystemUploads"/> (asked once per start of the agent).</summary>
+    private volatile bool _noUploadTickets;
+
+    /// <summary>
+    /// Null when the run uploads everything itself: no system uploads here, an old server, or a person started it to go now over mobile
+    /// data although the folder runs on Wi-Fi only (the system's uploads would keep that rule and wait).
+    /// </summary>
+    private GatewayHandOff? HandOffFor(DeviceFolderDto folder, OpenFolder open, RunGuard? guard)
+    {
+        var unmeteredOnly = folder.Conditions is { UnmeteredOnly: true };
+        return SystemUploads is null || _noUploadTickets || unmeteredOnly && Conditions is not null && guard is not { KeepsUnmetered: true }
+            ? null
+            : new GatewayHandOff(_api, folder.FolderId, open, SystemUploads, unmeteredOnly);
+    }
 
     /// <summary>Which library the sidecars name ("android-mediastore").</summary>
     public string MediaSource { get; init; } = "";
@@ -505,22 +527,25 @@ public sealed class SyncAgent : IAsyncDisposable
                 if (folder.Layout == FolderLayout.Open)
                 {
                     var open = await RepositoryAccess.OpenFolderAsync(_api, _store, folder, backend, ct);
+                    // Contacts and calendars are small: the run has sent them before the system would have begun.
+                    var handOff = collection is null ? HandOffFor(folder, open, guard) : null;
                     var run = await new OpenBackupJob(open, folder, identity.DeviceId, identity.DeviceName, tree, _store.StateDirectory(folder.FolderId))
-                        { Changes = treeChanges }.RunAsync(progress, ct);
+                        { Changes = treeChanges, HandOff = handOff }.RunAsync(progress, ct);
+                    if (handOff is { Unsupported: true }) _noUploadTickets = true;
                     (synced, backup) = (run.Sync, run.Backup);
                 }
                 else
                 {
                     var repo = await RepositoryAccess.OpenAsync(_api, _store, folder, backend, ct);
-                    backup = await new BackupJob(repo, folder, identity.DeviceId, identity.DeviceName, tree) { Changes = treeChanges }.RunAsync(progress, ct);
+                    backup = await new BackupJob(repo, folder, identity.DeviceId, identity.DeviceName, tree) { Changes = treeChanges, ShortRuns = Media is not null }.RunAsync(progress, ct);
                 }
                 var (snapshot, forgotten) = backup;
                 var s = snapshot.Stats;
                 // Files the library could not give now (iCloud-only originals): kept from earlier snapshots, read next run, no error.
-                List<string> errors = [.. synced?.Errors ?? [], .. photos is null ? s.Errors : s.Errors.Where(e => !photos.IsPostponed(e))];
-                var counts = photos?.Counts();
+                List<string> errors = [.. ((IEnumerable<string>)(synced?.Errors ?? [])).Concat(s.Errors).Where(e => photos is null || !photos.IsPostponed(e))];
+                var counts = photos?.Counts(synced?.Pending);
                 var items = collection?.Counts();
-                var message = (backup.Unchanged
+                var message = (snapshot.Id.Length == 0 ? "No snapshot yet: " : backup.Unchanged
                                   ? $"No changes since snapshot {ASync.Engine.Repository.Repository.ShortSnapshotId(snapshot.Id)}: "
                                   : $"Snapshot {ASync.Engine.Repository.Repository.ShortSnapshotId(snapshot.Id)}: ") +
                               (counts is { } c
@@ -533,6 +558,7 @@ public sealed class SyncAgent : IAsyncDisposable
                                   : "") +
                               $"{s.FilesNew} new, {s.FilesChanged} changed, {s.FilesUnmodified} unchanged, " +
                               (synced is { } up ? $"{up.Uploaded} uploaded ({Size(up.Bytes)}), {up.DeletedRemote} deleted" : $"{Size(s.BytesAdded)} added") +
+                              (synced is { HandedOff: > 0 } handed ? $", {Plural(handed.HandedOff, "file")} left to the system to upload" : "") +
                               (forgotten > 0 ? $", {forgotten} old snapshots forgotten" : "") +
                               (photos is { Postponed: > 0 } p ? $", {p.Postponed} left for the next run ({p.PostponedReason})" : "") +
                               (errors.Count > 0 ? $", {errors.Count} unreadable: {errors[0]}" : "");
@@ -540,7 +566,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 {
                     Scan = photos is null && collection is null ? backup.Scan : null,
                     Retry = [],
-                    Snapshot = snapshot.Id,
+                    Snapshot = snapshot.Id.Length == 0 ? null : snapshot.Id,
                     NextFull = s.Errors.Count > 0 ? "the last backup could not read every file" : null,
                 };
                 report = new SyncReportRequest(errors.Count == 0, message, Uploaded: synced?.Uploaded ?? s.FilesNew + s.FilesChanged,
@@ -1458,7 +1484,7 @@ public sealed class SyncAgent : IAsyncDisposable
                             guard.Look();
                         }
                         var lost = guard?.Lost;
-                        result = new FolderRunResult(Folder.FolderId, Folder.Name, true, lost ?? "Stopped; it continues on the next run", Skipped: true, Deferred: true);
+                        result = new FolderRunResult(Folder.FolderId, Folder.Name, true, lost ?? $"Stopped; it continues on the next run ({progress.Reached()})", Skipped: true, Deferred: true);
                         if (lost is not null) StoppedByConditions(lost);
                     }
                     catch (Exception e)
