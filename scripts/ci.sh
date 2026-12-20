@@ -51,7 +51,15 @@ for _ in $(seq 1 12); do
   [[ "$(runs -q length)" -gt 0 ]] && break
   sleep 5
 done
-[[ "$(runs -q length)" -gt 0 ]] || { echo "No run started: only documentation changed, or the commit was pushed before."; exit 0; }
+if [[ "$(runs -q length)" -eq 0 ]]; then
+  # The workflow's paths-ignore. GitHub also sees "nothing changed" in a new branch whose commits are on another branch already.
+  if git fetch -q origin main && [[ -n "$(git diff --name-only origin/main...HEAD -- ':!*.md' ':!docs')" ]]; then
+    echo "error: no run started, so NOTHING WAS TESTED: GitHub starts none for commits another branch had first. Add a commit and run this before pushing it elsewhere." >&2
+    exit 1
+  fi
+  echo "No run started: only documentation changed."
+  exit 0
+fi
 runs -q '.[] | "\(.workflowName): \(.url)"'
 while [[ "$(runs -q 'map(select(.status != "completed")) | length')" -gt 0 ]]; do sleep 20; done
 
