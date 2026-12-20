@@ -91,7 +91,7 @@ public static class RepositoryAccess
 
 /// <summary>
 /// What a backup run did. <paramref name="Unchanged"/>: the folder was the same as its newest snapshot, so no snapshot was
-/// made and nothing was forgotten (<paramref name="Snapshot"/> is that newest one).
+/// made and nothing was forgotten (<paramref name="Snapshot"/> is that newest one; with an empty id there is none yet, the system still uploads the first files).
 /// </summary>
 public sealed record BackupJobResult(Snapshot Snapshot, int Forgotten, bool Unchanged)
 {

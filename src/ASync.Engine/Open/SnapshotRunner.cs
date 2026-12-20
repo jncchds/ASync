@@ -10,7 +10,10 @@ public sealed record SnapshotOptions
     public string? DeviceId { get; init; }
     public string? Hostname { get; init; }
     public IReadOnlyList<string> Excludes { get; init; } = [];
-    /// <summary>Files that may be arriving just now: left out, the next snapshot has them.</summary>
+    /// <summary>
+    /// Files that may be arriving just now: left out, the next snapshot has them. When nothing else is there, none is saved: the parent
+    /// is returned, or without one a snapshot with an empty id.
+    /// </summary>
     public IReadOnlySet<string>? Skip { get; init; }
     /// <summary>The folder's newest snapshot: files with the same size and time keep its node without being read.</summary>
     public Snapshot? Parent { get; init; }
@@ -131,6 +134,8 @@ public sealed class SnapshotRunner(OpenFolder folder)
         await history.FlushAsync(ct);
         if (options.SkipIfUnchanged && options.Parent is { } same && same.Tree == treeId && stats.Errors.Count == 0)
             return same with { Stats = stats };
+        if (options.Skip is { Count: > 0 } && stats.FilesNew + stats.FilesChanged + stats.FilesUnmodified == 0 && stats.Errors.Count == 0)
+            return (options.Parent ?? new Snapshot { Id = "", Time = DateTimeOffset.UtcNow, Tree = treeId, Source = OpenFolder.SnapshotSource }) with { Stats = stats };
 
         var snapshot = new Snapshot
         {

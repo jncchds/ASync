@@ -191,6 +191,31 @@ public sealed class OpenMediaTests : IDisposable
     }
 
     [Fact]
+    public async Task WhileEveryPhotoIsOnItsWay_NoEmptySnapshotIsMade()
+    {
+        _lib.Add("IMG_1.JPG", TestData.Random(3_000, 1), March, [], id: "p1");
+        var open = await CreateAsync();
+        var system = new FakeHandOff(open.Live, takes: 5);
+
+        var first = await Job(open, system).RunAsync();
+        Assert.Equal((true, ""), (first.Backup.Unchanged, first.Backup.Snapshot.Id));
+        Assert.Null(await open.NewestSnapshotAsync());
+        await system.Arrive();
+        var second = await Job(open, system).RunAsync();
+        Assert.Equal(2, (await open.FilesAsync(second.Backup.Snapshot)).Count);
+
+        // Another photo instead of it: until that one is there, the newest snapshot stays the one with the first.
+        _lib.Remove("p1");
+        _lib.Add("IMG_2.JPG", TestData.Random(3_000, 2), March.AddDays(1), [], id: "p2");
+        var third = await Job(open, system).RunAsync();
+        Assert.Equal((true, second.Backup.Snapshot.Id), (third.Backup.Unchanged, third.Backup.Snapshot.Id));
+        await system.Arrive();
+        var last = await Job(open, system).RunAsync();
+        Assert.Equal([".async/media/2026/03/IMG_2.JPG.json", "2026/03/IMG_2.JPG"], (await open.FilesAsync(last.Backup.Snapshot)).Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(2, (await open.FilesAsync(second.Backup.Snapshot)).Count); // and the older one still has the first
+    }
+
+    [Fact]
     public async Task NewPhotos_AreLeftToTheSystem_TheRestIsUploadedByTheRun_AndTheNextRunRecordsWhatArrived()
     {
         for (var i = 1; i <= 4; i++) _lib.Add($"IMG_{i}.JPG", TestData.Random(3_000, i), March.AddHours(i), [], id: $"p{i}");

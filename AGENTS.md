@@ -3088,7 +3088,7 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   the rest itself. A file handed over is neither sent again nor counted as backed up until it has arrived; the next run records it in the
   sync state (or deletes it again when it was deleted on the phone meanwhile). It may arrive in the middle of a run: whatever was pending
   in a run (`SyncResult.Pending`) stays out of that run's snapshot, sidecars and photo counts, so a snapshot has a photo with its sidecar
-  or not at all. The body is written
+  or not at all; a run with nothing but pending files saves no snapshot. Contacts and Calendars folders are not handed over (small files). The body is written
   to a file first, encrypted for Transport/EndToEnd folders; files over 256 MB stay with the run. The tickets come in batches of 1, 2, 4,
   8 files, so that the first upload starts at once.
 - **Bookkeeping (`Shared/IosUploads.cs`, plain C#, tested) and the space it may take:** `ios-uploads.json` lists what is queued; bodies are in

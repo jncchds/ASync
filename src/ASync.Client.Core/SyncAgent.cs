@@ -527,7 +527,8 @@ public sealed class SyncAgent : IAsyncDisposable
                 if (folder.Layout == FolderLayout.Open)
                 {
                     var open = await RepositoryAccess.OpenFolderAsync(_api, _store, folder, backend, ct);
-                    var handOff = HandOffFor(folder, open, guard);
+                    // Contacts and calendars are small: the run has sent them before the system would have begun.
+                    var handOff = collection is null ? HandOffFor(folder, open, guard) : null;
                     var run = await new OpenBackupJob(open, folder, identity.DeviceId, identity.DeviceName, tree, _store.StateDirectory(folder.FolderId))
                         { Changes = treeChanges, HandOff = handOff }.RunAsync(progress, ct);
                     if (handOff is { Unsupported: true }) _noUploadTickets = true;
@@ -544,7 +545,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 List<string> errors = [.. ((IEnumerable<string>)(synced?.Errors ?? [])).Concat(s.Errors).Where(e => photos is null || !photos.IsPostponed(e))];
                 var counts = photos?.Counts(synced?.Pending);
                 var items = collection?.Counts();
-                var message = (backup.Unchanged
+                var message = (snapshot.Id.Length == 0 ? "No snapshot yet: " : backup.Unchanged
                                   ? $"No changes since snapshot {ASync.Engine.Repository.Repository.ShortSnapshotId(snapshot.Id)}: "
                                   : $"Snapshot {ASync.Engine.Repository.Repository.ShortSnapshotId(snapshot.Id)}: ") +
                               (counts is { } c
@@ -565,7 +566,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 {
                     Scan = photos is null && collection is null ? backup.Scan : null,
                     Retry = [],
-                    Snapshot = snapshot.Id,
+                    Snapshot = snapshot.Id.Length == 0 ? null : snapshot.Id,
                     NextFull = s.Errors.Count > 0 ? "the last backup could not read every file" : null,
                 };
                 report = new SyncReportRequest(errors.Count == 0, message, Uploaded: synced?.Uploaded ?? s.FilesNew + s.FilesChanged,

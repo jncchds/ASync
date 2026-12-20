@@ -85,7 +85,7 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
             LocalCopy = LocalCopy,
         };
         var snapshot = await new SnapshotRunner(open).RunAsync(options, progress, ct);
-        if (parent is not null && snapshot.Id == parent.Id)
+        if (snapshot.Id.Length == 0 || snapshot.Id == parent?.Id)
             return new Result(sync, new BackupJobResult(snapshot, 0, Unchanged: true) { Scan = sync.Scan });
 
         progress?.Step("Applying the retention policy");
