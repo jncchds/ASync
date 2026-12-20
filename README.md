@@ -98,7 +98,7 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     [Choosing a device's folder from the web](#choosing-a-devices-folder-from-the-web).
   - **Sync now** next to a device in a folder asks that device to sync the folder at once. If the device has *Run by
     itself only* conditions for it, *Sync now…* first asks which of them to ignore this time, each with whether it held
-    when the device last reported its network and battery; all are ignored unless you untick them. One you keep that does
+    when the device last reported its network and battery; a tick means *ignore*, and only those that do not hold are ticked. One you keep that does
     not hold makes the device wait, and the row says so ("Did not start: Waiting for Wi-Fi…"); it syncs by itself once it
     holds. An offline phone with wake-ups is woken and ignores the same ones (the app needs 1.8 for that); otherwise it syncs when it next connects.
   - **Syncing / Backing up** shows next to a device while it runs the folder, with **Stop** in place of *Sync now*: what
@@ -730,7 +730,7 @@ same one as `async-cli service install`), so it carries on with the window close
   here…*. A long path shows on one line: tap it to see it whole. *Sync all* and *Pause all* (in the top bar) for everything.
 - **Sync now with conditions:** when a folder has conditions on this device (*Conditions…*), *Sync now* (and *Sync all*, and
   the tray's *Sync now*) asks which to ignore this time, each with whether it holds right now ("Not now: on mobile data").
-  All are ignored unless you untick them. If a condition you kept does not hold, the folder does not start: the app says why
+  A tick means *ignore this time*, and only the conditions that do not hold right now are ticked. If a condition you kept does not hold, the folder does not start: the app says why
   at the top and in a notification, and it syncs by itself once the condition holds. The same happens when a condition you kept is
   lost during the sync.
 - **Stop:** while a folder syncs or backs up, its card shows *Stop* instead of *Sync now*. What was transferred stays; the
@@ -1076,6 +1076,14 @@ As on Android, your ASync folders show in the iPhone's **Files** app and in ever
 iOS, not the app, decides when an app may run in the background. ASync asks for what iOS offers and makes the most of it:
 - **Opening the app syncs every folder**, and while it stays open, folders run when their interval is due. This is the one way
   that always works: when a folder matters, open ASync.
+- **iOS uploads for ASync:** new files of Backup folders (photos, for example) are handed to iOS, which uploads them by itself, also
+  while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files, up to 100 files and
+  500 MB at a time. *Wi-Fi only* holds for these uploads too; charging and battery are checked when they are handed over. The app
+  itself uploads files over 256 MB, changes to files that are on the server already, two-way and mirror folders, and Backup folders in
+  the older layout. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
+- **Wake ASync when this iPhone moves** (*Settings → Background sync*, off at first): iOS then also wakes ASync when the iPhone has moved
+  a few hundred metres, and the folders that are due sync. It needs the location permission *Always*. ASync only uses that the phone
+  moved: it does not read, keep or send where you are.
 - **Background slots:** a short one (about 30 seconds: enough for small changes and downloads) and a longer one (minutes,
   usually at night while the iPhone charges). ASync asks for them at the folders' shortest interval (at least 15 minutes), but
   iOS chooses: a few times a day for apps you use, less for apps you rarely open, **none in Low Power Mode**, none when
@@ -1086,7 +1094,7 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
 - **Blank screen:** for a long first backup, *Settings → Blank screen* keeps the app open behind an all-black screen: iOS then sets no
   time limit, the iPhone does not lock, and an OLED screen shows nothing that could wear it. Keep it on the charger; tap twice to come back.
 - **Conditions** (*Conditions…* on a folder, or the web UI): *Wi-Fi only* waits on cellular, on a phone's hotspot and in Low
-  Data Mode; *while charging* waits off the charger (such a folder then asks iOS for a slot on external power); *battery not
+  Data Mode; *while charging* waits off the charger (such a folder asks iOS for a slot of its own on external power); *battery not
   low* waits at 15 % or less and in Low Power Mode. They hold back the automatic runs; *Sync now* asks which to ignore. A sync
   during which one is lost stops (leaving Wi-Fi: at once; power: after about a minute) and goes on when it holds again.
 - **Reminder:** *Settings → Background sync → Remind me when nothing synced for* (3 days by default, *Never* to turn it off):

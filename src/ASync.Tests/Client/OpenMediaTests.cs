@@ -159,6 +159,7 @@ public sealed class OpenMediaTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Job(open).RunAsync(progress, stop.Token));
         Assert.Equal(["2026/03/IMG_1.JPG", "2026/03/IMG_2.JPG"], (await LiveFilesAsync(open)).Where(f => !f.StartsWith('.')));
         Assert.Contains("2 files", progress.Reached());
+        Assert.All(_lib.Reads.Values, reads => Assert.Equal(1, reads));
 
         // A new start: the index is gone in this fake, so the first slices know less than the sync state does. Nothing is deleted for it.
         _lib.Scanned.Clear();
@@ -166,7 +167,8 @@ public sealed class OpenMediaTests : IDisposable
         Assert.Equal((4, 0), (run.Sync.Uploaded, run.Sync.DeletedRemote));
         Assert.Empty(run.Sync.Errors);
         Assert.Equal(6, (await LiveFilesAsync(open)).Count(f => !f.StartsWith('.')));
-        Assert.Equal(1, _lib.Reads.Values.Max()); // no photo was sent twice
+        Assert.Equal(6, _lib.Reads.Count);
+        Assert.All(_lib.Reads.Values, reads => Assert.Equal(2, reads)); // once to send it, once for the snapshot's hash: none was sent twice
     }
 
     [Fact]

@@ -231,6 +231,10 @@ cam_id=$(jq -r '.albums[] | select(.name == "SmokeCamera") | .id' <<<"${albums:-
 # The first backup, of the whole library, ends before the album is chosen: photos an interrupted one had uploaded already stay in
 # the folder and in later snapshots (known; to be solved in the engine, not here).
 sync_phone "$pf" 180 >/dev/null
+# The first files go out by iOS's own uploads (a background URLSession), which go on while the app is suspended; nothing of them stays.
+[[ -s "$work/handed.txt" ]] && pass "new photos were left to iOS to upload: $(tail -1 "$work/handed.txt")" || fail "uploads by iOS" "$(ctl uploads)"
+jq -e '.waiting == 0 and .files == 0 and .bytes == 0' <<<"$(ctl uploads)" >/dev/null \
+  && pass "they arrived, and their temporary files are gone" || fail "leftovers of iOS's uploads" "$(ctl uploads)"
 api PUT "/api/folders/$pf/devices" "{\"deviceId\":\"$device\",\"localPath\":\"\",\"media\":{\"all\":false,\"albums\":[{\"id\":\"$cam_id\",\"name\":\"SmokeCamera\"}],\"includeVideos\":true,\"includeScreenshots\":true}}" >/dev/null
 phone_selection() { photos | jq -e --argjson f "$pf" '.folders[] | select(.id == $f) | .media == "1 album: SmokeCamera"' >/dev/null; }
 wait_for 30 phone_selection && pass "SmokeCamera chosen in the web UI; the iPhone's agent has it: \"1 album: SmokeCamera\"" || fail "selection on the iPhone" "$(photos)"

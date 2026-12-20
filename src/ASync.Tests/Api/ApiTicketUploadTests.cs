@@ -1,10 +1,14 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Json;
 using ASync.Client.Core;
 using ASync.Client.Core.Sync;
 using ASync.Contracts;
 using ASync.Engine.Storage;
+using ASync.Infrastructure.Data;
 using ASync.Tests.Engine;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ASync.Tests.Api;
 
@@ -124,6 +128,19 @@ public class ApiTicketUploadTests(ApiWorld world) : IClassFixture<ApiWorld>
         using (var twoWay = await world.SendAsync(HttpMethod.Post, $"api/sync/folders/{world.AliceFolder}/storage/upload-tickets", world.AliceDeviceToken,
                    new UploadTicketsRequest([new UploadTicketFile("x", 1, mtime, new string('a', 64))])))
             Assert.Equal(HttpStatusCode.Conflict, twoWay.StatusCode);
+
+        // While the folder is converted no; a conversion that is over does not matter.
+        async Task ConversionAsync(bool running)
+        {
+            using var scope = world.Server.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.Folders.SingleAsync(f => f.Id == folder.Id);
+            row.ConversionJson = JsonSerializer.Serialize(new { kind = 0, encryption = 0, runBy = "device", running, step = "", done = 0, total = 0, started = DateTime.UtcNow }, JsonSerializerOptions.Web);
+            await db.SaveChangesAsync();
+        }
+        await ConversionAsync(running: true);
+        Assert.Equal(HttpStatusCode.Conflict, await RefusedAsync(() => TicketAsync("one.jpg")));
+        await ConversionAsync(running: false);
 
         var ticket = await TicketAsync("one.jpg");
         Assert.Equal(HttpStatusCode.Unauthorized, await PutAsync(null, content));

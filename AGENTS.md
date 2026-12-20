@@ -2956,16 +2956,17 @@ changes in `IosAgent.cs`.
   for the folder list, then runs every folder; at most once a minute), while the app stays open when a folder is due (a
   five-minute check of `IosBackgroundPlan.IsDue`: background tasks never run while the app is in the foreground), from the
   background tasks and from pushes. Task 21's Avalonia `ActivationKind.Background` trigger is gone.
-- **BGTaskScheduler** (`UIBackgroundModes` fetch + processing, `BGTaskSchedulerPermittedIdentifiers`): two tasks, registered in
+- **BGTaskScheduler** (`UIBackgroundModes` fetch + processing, `BGTaskSchedulerPermittedIdentifiers`): three tasks, registered in
   `application:willFinishLaunchingWithOptions:` (iOS requires it before launch ends, also for a background launch):
   `ua.pp.chds.async.refresh` (`BGAppRefreshTaskRequest`: about 30 s; download folders, small changes) and
   `ua.pp.chds.async.processing` (`BGProcessingTaskRequest`, `RequiresNetworkConnectivity`: minutes, typically at night on the
-  charger). `IosBackgroundPlan.Requests` maps `BackgroundPlanner.Plan`: no folders, no tasks; refresh at the shortest interval of
-  the folders that need no charger (at least 15 min); processing at the shortest interval of all, with `RequiresExternalPower` when
-  any folder is charging-only (its only slot; the others have the refresh task too). The earliest begin is a lower bound only:
+  charger) and `ua.pp.chds.async.charging` (the same with `RequiresExternalPower`). `IosBackgroundPlan.Requests` maps
+  `BackgroundPlanner.Plan`: no folders, no tasks; refresh and processing at the shortest interval of the folders that need no charger
+  (at least 15 min); charging at that of the charging-only folders, so they do not hold the others back. A folder whose run was cut
+  off (`Interrupted`, until a run goes through) asks for 15 min instead of its interval. The earliest begin is a lower bound only:
   iOS runs tasks when it chooses (usage, battery, Low Power Mode, Background App Refresh), typically hours apart, one pending
   request per identifier. A task runs the folders that are due (`FoldersFor`: no success here yet, or the interval is over, less
-  five minutes; the refresh task leaves out charging-only folders unless the phone charges) through `RunAutomaticAsync`, so the
+  five minutes; or its last run was cut off; only the charging task takes charging-only folders unless the phone charges) through `RunAutomaticAsync`, so the
   run conditions apply. Requests are submitted again **after every task of that kind** (a new earliest begin) and **when the
   folder list changes the plan** (`Diff` against the keys kept in `ios-background.json` and BGTaskScheduler's pending requests: an
   unchanged plan submits nothing, so a folder-list change never moves the next slot further out; a request iOS dropped, after a
@@ -2984,14 +2985,11 @@ changes in `IosAgent.cs`.
 - **Transfers that outlive a run:** `RunKeeper` holds `UIApplication.beginBackgroundTask` while any folder runs (whoever started
   it), so leaving the app does not freeze a run at once; when iOS says the time is up, the runs are cancelled cleanly and the
   assertion ends (iOS kills apps that do not). Resumable uploads and downloads ("Large files") continue at the next run.
-  **Background `NSURLSession` was evaluated and not used:** the engine's transfers are many short requests through
-  `AsyncApiClient` (chunk and pack PUTs of an upload session, ranged GETs, each with the device's short-lived access token)
-  whose results the engine needs in-process to go on; a background session hands file-based tasks to `nsurlsessiond`, which runs
-  them when iOS likes, discourages many small tasks (rate-limited, discretionary), cannot refresh a token mid-way, and reports to
-  an app that may be relaunched later. Using it would need a server protocol of a few large self-authorizing transfers (e.g.
-  pre-signed URLs for whole packs, valid for hours) and an engine that can finish an upload from a completion event; neither
-  exists, and the protocol must not change here. iOS 26's `BGContinuedProcessingTask` (a run the person starts, with progress
-  in the system UI) is the better fit for large backups later.
+  What iOS may go on with while the app is suspended is in "iOS uploads by the system" below. iOS 26's `BGContinuedProcessingTask` (a
+  run the person starts, with progress in the system UI) and iOS 27's PhotoKit upload extension are not used yet.
+- **Waking on movement** (`MoveWake`, *Settings → Background sync*, off by default): CoreLocation's significant-change service, which also
+  starts a closed app. `Moved` runs what a refresh task would, at most every 10 minutes (`TakeMove`), under a background assertion. The
+  location handed over is never read, stored or sent. It needs "Always"; the card says when that is missing.
 - **The reminder** (`IosReminder`, `NotificationReminders`): a pending `UNNotificationRequest` per folder (`reminder-<id>`,
   `UNTimeIntervalNotificationTrigger`) N days (Settings, default 3, 0 = off: the same setting and default as Android) after its
   last successful run here (or from now for a new folder; `LastSuccess` in the store), replaced by every success
@@ -3074,6 +3072,37 @@ covered in-process (`bg-wake`), real delivery needs a signed build on a device. 
 hub connection alive, so a server change can arrive by the hub event before the task runs (`bg-run … <folder>` marks the
 folder due right before its run). Not exercised: a real iPhone, real BGTask slots, APNs against Apple (no account), the quick
 action (needs a touch on the home screen), Low Power Mode.
+
+### iOS uploads by the system
+
+A run lasts as long as iOS lets the app run: seconds. So that a first backup gets through, new files of open-layout Backup folders are
+given to a **background `NSURLSession`**: iOS uploads them while the app is suspended and wakes it when they are through.
+
+- **The permission (server):** a background task cannot refresh the device's short-lived token, so each file gets a **ticket**.
+  `POST /api/sync/folders/{id}/storage/upload-tickets` (device, at most 100 files: stored path, size, mtime, SHA-256) returns them;
+  `PUT /api/ticket-uploads` (anonymous, header `X-Upload-Ticket`) takes one file. A ticket is Data Protection sealed, holds for 7 days
+  (`UploadTickets`) and allows exactly that path, size and content. Every use checks again that the device is not revoked and has the
+  folder, unpaused, not being converted. `.async/` is refused; an existing other file is never replaced (409); the same file again is
+  204, as iOS may repeat a request. Nothing is stored about tickets. A server without the endpoint (404/405) means the app uploads as before.
+- **The hand-off (client):** `FolderSyncer` offers the **new** files of its plan to `SyncOptions.HandOff` (`GatewayHandOff`) and uploads
+  the rest itself. A file handed over is neither sent again nor counted as backed up until it has arrived; the next run records it in the
+  sync state (so it also enters the snapshot, or is deleted again when it was deleted on the phone meanwhile). The body is written
+  to a file first, encrypted for Transport/EndToEnd folders; files over 256 MB stay with the run. The tickets come in batches of 1, 2, 4,
+  8 files, so that the first upload starts at once.
+- **Bookkeeping (`Shared/IosUploads.cs`, plain C#, tested) and the space it may take:** `ios-uploads.json` lists what is queued; bodies are in
+  `Library/Caches/async-uploads`. At most 100 files and 500 MB, none when less than 1 GB is free. A body is deleted when its upload ends,
+  however it ends, when it is cancelled (Stop by a person, folder paused or removed, sign-out) and after 7 days; `SweepAsync`, 10 s after
+  every start, deletes files nothing refers to and forgets uploads iOS no longer has. Three failures in a row: the app uploads by itself
+  for an hour.
+- **The session (`Uploads.cs`):** identifier `ua.pp.chds.async.uploads`, not discretionary; *Wi-Fi only* = neither expensive nor
+  constrained networks; charging and battery are checked when files are handed over. `handleEventsForBackgroundURLSession` runs the folders
+  concerned for at most 18 s: they record what arrived and hand over the next files. A force-quit makes iOS drop the uploads.
+- **Photos, before the whole library is read:** PhotoKit tells an asset's files only asset by asset, minutes for a large library.
+  `IMediaLibrary.Scan` reads them in batches, the oldest first, and keeps them in `ios-photo-index.json` (less what left the library).
+  `OpenBackupJob` uploads what is known after 3 s, then in longer slices (`SyncOptions.Partial`: such a pass deletes and forgets
+  nothing); the snapshot is made once the library is known. Repository-layout folders read the library to its end first, and store an
+  index of the finished packs every 10 s (`BackupOptions.CheckpointEvery`), so that a stopped run's data is not sent again.
+- **Not proven yet:** the simulator runs the session (CI), but how iOS treats it on a locked iPhone has to be seen on a real one.
 
 ## iOS File Provider (task 25)
 
@@ -3273,11 +3302,10 @@ wake-ups ("Push"), and the PhotoKit, Contacts and EventKit change observers whil
 - **Desktop:** the agent runs as a systemd unit, a launchd agent, or a logon task / Windows Service (implemented).
   The desktop app talks to it over the named pipe or Unix socket. The CLI container runs the same agent.
 - **iOS** (silent push alone is not reliable, so several mechanisms are layered; task 22):
-  - `BGAppRefreshTask` and `BGProcessingTask` run the due folders; the processing task requires the network, and external
-    power when a folder is charging-only (iOS has no Wi-Fi requirement: the run checks it and waits).
+  - `BGAppRefreshTask` and `BGProcessingTask` run the due folders; both require the network; charging-only
+    folders have a processing task of their own on external power (iOS has no Wi-Fi requirement: the run checks it and waits).
   - `beginBackgroundTask` keeps a run going for a while after the app leaves the screen; resumable transfers continue at the
-    next run. A background `URLSession` is not used (see "iOS background work": it does not fit the engine's transfers
-    without a protocol change).
+    next run. New files of Backup folders go to a background `URLSession` (see "iOS uploads by the system").
   - Silent pushes wake the app when the server sends APNs itself (`Push__Mode=Direct`, a signed build); through the relay
     later. Apple throttles them and drops them if the app was force-quit.
   - A visible notification: the local reminder, and the server's overdue alert push (`loc-key`).
@@ -3300,8 +3328,8 @@ Push is an optimisation, never a requirement. Every platform must back up on its
 - **iOS** (task 22, all implemented as listed):
   - `BGProcessingTask` (network, and power for charging-only folders) and `BGAppRefreshTask` for the due folders,
     re-submitted after every run. An unsigned/sideloaded build has no APNs at all and relies on exactly these.
-  - Background time (`beginBackgroundTask`) around runs, instead of a background `URLSession` (not used: see "iOS background
-    work").
+  - Background time (`beginBackgroundTask`) around runs, and a background `URLSession` for new files of Backup folders ("iOS uploads by
+    the system").
   - A local "nothing synced for N days" notification, rescheduled after each successful run. It fires only when runs have
     stopped, and needs neither the server nor a push.
   - "Back up now" from Shortcuts automations (when charging, on arriving home, at a time of day) through the `async://sync`
@@ -4371,7 +4399,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
      NWPathMonitor/UIDevice/Low Power Mode, the reminder (provisional notification authorization), the shared background card in
      iOS's words, *Back up now* (quick action, `async://sync`), APNs registration only with the entitlement and silent pushes in
      the app; the server sends APNs itself in `Push__Mode=Direct`. Verified in CI run 44187660063 (simulator); background
-     `NSURLSession` evaluated and not used; the hosted relay still needs our hosting and Apple account.
+     `NSURLSession` uploads came with v1.9.0 ("iOS uploads by the system"); the hosted relay still needs our hosting and Apple account.
    - **M4-9 iOS foundation (task 21, done):** `ASync.App.iOS` (see "iOS app (task 21)"): the agent in-process, the device
      key in the Secure Enclave, the Keychain-sealed store, folders in the app's Documents and picked folders as
      security-scoped bookmarks, enrollment by code, link, QR scan and device code, adding folders from the app, the web UI

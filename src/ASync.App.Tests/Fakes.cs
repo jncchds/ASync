@@ -445,6 +445,14 @@ internal sealed class FakeBackground : IBackgroundServices
     public string? RestrictionText { get; set; }
     public bool UsesDistributors { get; set; } = true;
     public string? PushStatusText { get; set; }
+    public bool? WakeOnMove { get; set; }
+    public string? WakeOnMoveProblem { get; set; }
+
+    public void SetWakeOnMove(bool on)
+    {
+        Calls.Add("move " + on);
+        WakeOnMove = on;
+    }
 
     public void RequestIgnoreBatteryOptimizations() => Calls.Add("battery");
     public void OpenBatterySettings() => Calls.Add("battery-settings");

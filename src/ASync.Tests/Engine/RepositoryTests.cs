@@ -34,6 +34,29 @@ public class RepositoryTests : IDisposable
         _source.Sub("empty-dir");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnInterruptedBackup_WithCheckpoints_IsNotStoredAgain(bool checkpoints)
+    {
+        for (var i = 0; i < 6; i++) _source.File($"f{i}.bin", TestData.Random(60_000, seed: i));
+        var repo = await TestData.NewRepositoryAsync(_backend);
+        var options = new BackupOptions { CheckpointEvery = checkpoints ? TimeSpan.FromTicks(1) : TimeSpan.Zero, CheckpointPartialPacks = true };
+        using var stop = new CancellationTokenSource();
+        var progress = new Progress(p => { if (p.Files == 3) stop.Cancel(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new BackupRunner(repo).RunAsync(_source.Path, options, progress, stop.Token));
+
+        var again = await Repo.OpenAsync(_backend, TestData.Passphrase);
+        var snapshot = await new BackupRunner(again).RunAsync(_source.Path, new BackupOptions());
+        Assert.Equal(360_000, snapshot.Stats.BytesProcessed);
+        Assert.Equal(checkpoints ? 180_000 : 360_000, snapshot.Stats.BytesAdded);
+    }
+
+    private sealed class Progress(Action<BackupProgress> report) : IProgress<BackupProgress>
+    {
+        public void Report(BackupProgress value) => report(value);
+    }
+
     [Fact]
     public async Task Backup_ThenRestore_IsByteIdentical()
     {

@@ -1,5 +1,24 @@
 # Release notes
 
+## v1.9.0 — 2026-12-20
+
+- **iPhone uploads go on while the app is closed or the phone is locked:** new files of Backup folders, photos above all, are now handed
+  to iOS, which uploads them by itself, the way other photo backup apps do it. Whenever ASync is open or woken it hands over the next
+  files. This needs 1.9 on both the server and the iPhone, and a folder in the current layout; files over 256 MB are still uploaded by
+  the app itself. The temporary files are limited to 500 MB, are not made when less than 1 GB is free, and are deleted as soon as an
+  upload ends. (Tried on the iOS simulator so far, not on an iPhone.)
+- **The first photos are uploaded within seconds:** on an iPhone ASync used to read the whole photo library before it sent anything, and
+  started from the beginning when iOS stopped it, so a large library might never get going. Now it uploads while it is still reading, the
+  oldest photos first, and remembers what it has read. Backup folders in the older layout keep what a stopped run had uploaded, too.
+- **More chances to sync on an iPhone:** a folder that syncs only *while charging* no longer makes the other folders wait for the
+  charger; a folder that was stopped before it was through asks iOS for the next slot soon; and with the new setting *Wake ASync when
+  this iPhone moves* (off unless you turn it on) iOS also wakes ASync when the phone has moved a few hundred metres. It needs the
+  location permission *Always*; ASync does not read, keep or send where you are.
+- **Sync now only suggests ignoring what is in the way:** in the apps and the web UI, only the conditions that do not hold right now are
+  ticked, and the text says that a tick means *ignore*.
+- **Photos that are only in iCloud are no errors:** with folders in the current layout, originals that could not be downloaded yet were
+  reported as errors. They wait for a later run.
+
 ## v1.8.0 — 2026-12-18
 
 - **A sync stops when the folder's conditions are lost:** *Wi-Fi only*, *while charging* and *battery not low* were only checked

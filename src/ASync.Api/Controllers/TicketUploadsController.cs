@@ -105,7 +105,7 @@ public class TicketUploadsController(IFolderRepository folders, IDeviceRepositor
     {
         { Paused: true } => "The folder is paused on this device.",
         { Folder: not { Mode: SyncMode.Backup, Layout: FolderLayout.Open } } => "Only Backup folders that keep their files as they are take uploads this way.",
-        { Folder.ConversionJson: not null } => "The folder is being converted.",
+        _ when ConversionService.Get(member.Folder) is { Running: true } => "The folder is being converted.",
         _ => null,
     };
 }

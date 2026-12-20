@@ -50,14 +50,17 @@ public sealed class IosBackgroundTests : IDisposable
     }
 
     [Fact]
-    public void ACharging_onlyFolder_MakesTheProcessingTaskRequireExternalPower_AndHasNoRefreshTask()
+    public void ACharging_onlyFolder_HasATaskOfItsOwnOnExternalPower_WhichDoesNotHoldTheOthersBack()
     {
         var mixed = IosBackgroundPlan.Requests(BackgroundPlanner.Plan([Folder(1, interval: 30, conditions: Charging), Folder(2, interval: 120)]));
         Assert.Equal(
-            [new IosTaskRequest(IosTaskKind.Refresh, 120, true, false), new IosTaskRequest(IosTaskKind.Processing, 30, true, true)],
+            [new IosTaskRequest(IosTaskKind.Refresh, 120, true, false), new IosTaskRequest(IosTaskKind.Processing, 120, true, false),
+             new IosTaskRequest(IosTaskKind.Charging, 30, true, true)],
             mixed);
         var onlyCharging = IosBackgroundPlan.Requests(BackgroundPlanner.Plan([Folder(1, conditions: Charging)]));
-        Assert.Equal([new IosTaskRequest(IosTaskKind.Processing, 60, true, true)], onlyCharging);
+        Assert.Equal([new IosTaskRequest(IosTaskKind.Charging, 60, true, true)], onlyCharging);
+        Assert.Equal("ua.pp.chds.async.charging", onlyCharging[0].Identifier);
+        foreach (var kind in Enum.GetValues<IosTaskKind>()) Assert.Equal(kind, IosTaskRequest.KindOf(IosTaskRequest.IdOf(kind)));
     }
 
     [Fact]
@@ -79,8 +82,8 @@ public sealed class IosBackgroundTests : IDisposable
         Assert.Equal(2, IosBackgroundPlan.Diff(applied, null, faster).Submit.Count);
         var charging = IosBackgroundPlan.Requests(BackgroundPlanner.Plan([Folder(1, conditions: Charging)]));
         var change = IosBackgroundPlan.Diff(applied, null, charging);
-        Assert.Equal([IosTaskKind.Processing], change.Submit.Select(r => r.Kind));
-        Assert.Equal([IosTaskKind.Refresh], change.Cancel);
+        Assert.Equal([IosTaskKind.Charging], change.Submit.Select(r => r.Kind));
+        Assert.Equal([IosTaskKind.Refresh, IosTaskKind.Processing], change.Cancel);
         Assert.Equal([IosTaskKind.Refresh, IosTaskKind.Processing], IosBackgroundPlan.Diff(applied, null, []).Cancel);
     }
 
@@ -90,9 +93,11 @@ public sealed class IosBackgroundTests : IDisposable
         var plan = BackgroundPlanner.Plan([Folder(1, interval: 60), Folder(2, interval: 60, conditions: Charging), Folder(3, interval: 240)]);
         var last = new Dictionary<int, DateTimeOffset> { [1] = T0.AddMinutes(-30), [3] = T0.AddMinutes(-238) };
         Assert.Equal([3], IosBackgroundPlan.FoldersFor(IosTaskKind.Refresh, plan, last, T0)); // 3 within the slack; 1 ran 30 min ago
-        Assert.Equal([2, 3], IosBackgroundPlan.FoldersFor(IosTaskKind.Processing, plan, last, T0)); // 2 never ran here
+        Assert.Equal([3], IosBackgroundPlan.FoldersFor(IosTaskKind.Processing, plan, last, T0));
+        Assert.Equal([2, 3], IosBackgroundPlan.FoldersFor(IosTaskKind.Charging, plan, last, T0)); // 2 never ran here
+        Assert.Equal([1, 3], IosBackgroundPlan.FoldersFor(IosTaskKind.Refresh, plan, last, T0, interrupted: new HashSet<int> { 1 })); // 1 has more to send
         Assert.Equal([2, 3], IosBackgroundPlan.FoldersFor(IosTaskKind.Refresh, plan, last, T0, charging: true));
-        Assert.Equal([1, 2, 3], IosBackgroundPlan.FoldersFor(IosTaskKind.Processing, plan, new Dictionary<int, DateTimeOffset>(), T0));
+        Assert.Equal([1, 2, 3], IosBackgroundPlan.FoldersFor(IosTaskKind.Charging, plan, new Dictionary<int, DateTimeOffset>(), T0));
     }
 
     [Fact]
@@ -233,10 +238,39 @@ public sealed class IosBackgroundTests : IDisposable
         await expired.CancelAsync(); // iOS's expiration handler
         Assert.False(await task);
         Assert.Equal(1, cancelled);
-        Assert.Equal("submit Processing 09:05", h.Tasks.Calls[^1]);
+        // The folder has more to send: both slots are asked for in 15 minutes instead of its hour, until a run goes through.
+        Assert.Equal(["submit Processing 08:20", "submit Refresh 08:20"], h.Tasks.Pending.Select(t => $"submit {t.Key} {t.Value.At:HH:mm}").Order());
+        Assert.Equal([1], new IosBackgroundStore(h.Store.Path).Load().Interrupted);
         Assert.Contains("ended by iOS", h.Store.Load().LastTask);
         Assert.Contains(h.Log, l => l.Contains("iOS ended the Processing task; 1 run(s) stopped", StringComparison.Ordinal));
         Assert.False(h.Store.Load().LastSuccess.ContainsKey(1)); // a stopped run is no success
+
+        h.Coordinator.FolderRan(new FolderRunResult(1, "folder1", true, "Up to date"));
+        Assert.Empty(h.Store.Load().Interrupted);
+        Assert.All(h.Tasks.Pending.Values, t => Assert.Equal(60, t.Request.DelayMinutes));
+    }
+
+    [Fact]
+    public async Task AMovement_RunsWhatIsDue_OnlyWhenTurnedOn_AndNotAllTheTime()
+    {
+        var h = new Harness(_dir);
+        h.Coordinator.FoldersChanged([Folder(1)], loaded: true, signedOut: false);
+        Assert.False(h.Coordinator.TakeMove()); // off unless the person turns it on
+        h.Store.Update(s => s.WakeOnMove = true);
+        Assert.True(h.Coordinator.TakeMove());
+        Assert.False(h.Coordinator.TakeMove());
+        h.Clock.Now += IosBackgroundCoordinator.MoveEvery;
+        Assert.True(h.Coordinator.TakeMove());
+
+        var told = new List<string>();
+        var submitted = h.Tasks.Calls.Count;
+        Assert.True(await h.Coordinator.RunTaskAsync(IosTaskKind.Refresh, (id, _) => Task.FromResult(new FolderRunResult(id, "f", true, "Up to date")), () => 0,
+            _ => Task.FromResult(true), charging: null, CancellationToken.None, told.Add, "Woken because the iPhone moved"));
+        Assert.Equal("Woken because the iPhone moved: done (f: Up to date)", Assert.Single(told));
+        Assert.Equal(submitted, h.Tasks.Calls.Count); // iOS's own slot is still to come
+
+        Assert.Null(IosBackgroundTexts.MoveProblem(IosLocationStatus.Always));
+        Assert.Contains("Always", IosBackgroundTexts.MoveProblem(IosLocationStatus.WhileUsing));
     }
 
     [Fact]

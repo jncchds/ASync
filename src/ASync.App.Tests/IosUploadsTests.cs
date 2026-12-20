@@ -1,0 +1,187 @@
+using ASync.App.iOS;
+using ASync.Client.Core.Sync;
+
+namespace ASync.App.Tests;
+
+/// <summary>
+/// The uploads iOS carries out for the app (src/ASync.App.iOS/Shared/IosUploads.cs): what is queued and remembered over restarts,
+/// and that the files written for them never pile up: capped, and deleted however an upload ends.
+/// </summary>
+public sealed class IosUploadsTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "async-iosuploads-" + Guid.NewGuid().ToString("N")[..8]);
+    private readonly FakeSession _session = new();
+    private readonly Clock _clock = new();
+    private long? _free = 50L << 30;
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); }
+        catch (IOException) { }
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class FakeSession : IIosUploadSession
+    {
+        public Dictionary<string, SystemUpload> Tasks { get; } = [];
+        public List<string> Cancelled { get; } = [];
+        public bool Refuses { get; set; }
+
+        public bool Start(string id, SystemUpload upload)
+        {
+            if (!Refuses) Tasks[id] = upload;
+            return !Refuses;
+        }
+
+        public void Cancel(string id)
+        {
+            Tasks.Remove(id);
+            Cancelled.Add(id);
+        }
+
+        public Task<IReadOnlyCollection<string>> RunningAsync() => Task.FromResult<IReadOnlyCollection<string>>([.. Tasks.Keys]);
+    }
+
+    private string Spool => Path.Combine(_dir, "spool");
+    private IosUploads New() => new(_session, Path.Combine(_dir, "ios-uploads.json"), Spool, () => _free, _clock, _ => { });
+    private string[] OnDisk => Directory.Exists(Spool) ? Directory.GetFiles(Spool) : [];
+
+    private bool Queue(IosUploads uploads, string path, int folder = 1, long? claimedSize = null)
+    {
+        Directory.CreateDirectory(Spool);
+        var body = Path.Combine(Spool, Guid.NewGuid().ToString("N") + ".body");
+        File.WriteAllBytes(body, new byte[100]);
+        return uploads.Enqueue(new SystemUpload(folder, path, 100, 1, body, claimedSize ?? 100, new Uri("https://server.example/api/ticket-uploads"), "ticket", false));
+    }
+
+    private string IdOf(string path) => _session.Tasks.Single(t => t.Value.Path == path).Key;
+
+    [Fact]
+    public void EveryBody_IsDeletedWhenItsUploadEnds_ArrivedOrFailedOrRefused()
+    {
+        var uploads = New();
+        var finished = new List<int>();
+        uploads.FolderFinished += finished.Add;
+        Queue(uploads, "a.jpg");
+        Queue(uploads, "b.jpg");
+        Assert.Equal((2, 2), (uploads.Waiting, OnDisk.Length));
+
+        uploads.Completed(IdOf("a.jpg"), 204, null);
+        Assert.Single(OnDisk);
+        Assert.Empty(finished);
+        uploads.Completed(IdOf("b.jpg"), null, "The network connection was lost.");
+        Assert.Empty(OnDisk);
+        Assert.Equal([1], finished);
+
+        // The one that arrived waits for a run to record it; the failed one is that run's to decide about again.
+        Assert.Equal([new HandedUpload("a.jpg", 100, 1, Done: true)], uploads.Of(1));
+        Assert.Equal([1], New().FoldersToRecord); // also after a restart
+        uploads.Recorded(1, ["a.jpg"]);
+        Assert.Empty(New().Of(1));
+
+        _session.Refuses = true;
+        Assert.False(Queue(uploads, "c.jpg"));
+        Assert.Empty(OnDisk);
+        Assert.Empty(uploads.Of(1));
+    }
+
+    [Fact]
+    public void Room_IsCapped_AndNoneIsTakenFromAnIPhoneThatIsNearlyFull()
+    {
+        var uploads = New();
+        Assert.Equal((IosUploads.MaxFiles, IosUploads.MaxBytes), uploads.Room());
+        Queue(uploads, "big.mov", claimedSize: IosUploads.MaxBytes - 10);
+        Assert.Equal((IosUploads.MaxFiles - 1, 10L), uploads.Room());
+        uploads.Completed(IdOf("big.mov"), 204, null);
+        Assert.Equal(IosUploads.MaxBytes, uploads.Room().Bytes);
+        for (var i = 0; i < IosUploads.MaxFiles; i++) Queue(uploads, $"{i}.jpg");
+        Assert.Equal((0, 0L), uploads.Room());
+        uploads.Cancel(null);
+        _free = IosUploads.KeepFree + 5;
+        Assert.Equal(5, uploads.Room().Bytes);
+        _free = IosUploads.KeepFree - 5;
+        Assert.Equal((0, 0L), uploads.Room());
+    }
+
+    [Fact]
+    public void AfterFailuresInARow_TheAppUploadsByItselfForAWhile()
+    {
+        var uploads = New();
+        for (var i = 0; i < IosUploads.FailuresBeforePause; i++)
+        {
+            Queue(uploads, "a.jpg");
+            uploads.Completed(IdOf("a.jpg"), 413, null);
+            _session.Tasks.Clear();
+        }
+        Assert.Equal(0, uploads.Room().Files);
+        Assert.Equal(0, New().Room().Files);
+        _clock.Now += IosUploads.Pause;
+        Assert.Equal(IosUploads.MaxFiles, uploads.Room().Files);
+    }
+
+    [Fact]
+    public void StoppedPausedRemovedAndSignedOut_NothingStaysQueuedOrOnDisk()
+    {
+        var uploads = New();
+        Queue(uploads, "a.jpg", folder: 1);
+        Queue(uploads, "b.jpg", folder: 2);
+        Queue(uploads, "c.jpg", folder: 3);
+        var first = IdOf("a.jpg");
+        uploads.Cancel(1); // a person pressed Stop
+        uploads.Completed(first, null, "cancelled"); // iOS's answer to that: no failure
+        uploads.Keep([1, 3]); // folder 2 was paused or removed
+        Assert.Equal(["c.jpg"], _session.Tasks.Values.Select(t => t.Path));
+        Assert.Single(OnDisk);
+
+        uploads.Clear();
+        Assert.Empty(_session.Tasks);
+        Assert.False(Directory.Exists(Spool));
+        Assert.Equal(0, New().Waiting);
+    }
+
+    [Fact]
+    public async Task TheSweepAtStart_DeletesWhatNothingRefersTo_LostAndExpiredUploadsIncluded()
+    {
+        var before = New();
+        Queue(before, "running.jpg");
+        Queue(before, "lost.jpg");
+        _session.Tasks.Remove(IdOf("lost.jpg")); // force-quit: iOS dropped it
+        var orphan = Path.Combine(Spool, "half-written.plain");
+        File.WriteAllText(orphan, "the app was ended while it wrote this");
+        File.SetLastWriteTimeUtc(orphan, DateTime.UtcNow.AddHours(-1));
+        _session.Tasks["unknown"] = _session.Tasks.Values.First();
+
+        _clock.Now += TimeSpan.FromMinutes(1);
+        var uploads = New();
+        var writing = Path.Combine(Spool, "being-written.plain");
+        File.WriteAllText(writing, "a run is at it");
+        File.SetLastWriteTimeUtc(writing, _clock.Now.UtcDateTime.AddSeconds(5));
+        await uploads.SweepAsync();
+
+        Assert.Equal(["running.jpg"], uploads.Of(1).Select(u => u.Path));
+        Assert.Contains("unknown", _session.Cancelled);
+        Assert.False(File.Exists(orphan));
+        Assert.True(File.Exists(writing));
+        Assert.Equal(2, OnDisk.Length);
+
+        _clock.Now += IosUploads.Expiry; // its permission is over
+        uploads = New();
+        await uploads.SweepAsync();
+        Assert.Empty(uploads.Of(1));
+        Assert.Empty(_session.Tasks);
+        Assert.Empty(OnDisk);
+    }
+
+    [Fact]
+    public void ADamagedList_StartsAfresh()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "ios-uploads.json"), "{ not json");
+        Assert.Equal(0, New().Waiting);
+    }
+}

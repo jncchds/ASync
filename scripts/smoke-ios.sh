@@ -157,10 +157,16 @@ wait_run() { # TICKET [seconds]: the requested run's result
   done
   echo timeout; return 1
 }
-sync_phone() { # FOLDER [seconds]: Sync now; again when another device held the folder
+uploads_over() { ctl uploads | jq -e '.waiting == 0' >/dev/null; }
+sync_phone() { # FOLDER [seconds]: Sync now; again when another device held the folder, or when iOS uploads files for the app
   local r
-  for _ in 1 2 3; do
+  for _ in 1 2 3 4; do
     r=$(wait_run "$(ctl "sync $1")" "${2:-120}")
+    if jq -e '.message | test("left to the system to upload")' <<<"$r" >/dev/null 2>&1; then
+      jq -r .message <<<"$r" >>"$work/handed.txt" # checked in smoke-ios-photos.sh
+      wait_for 90 uploads_over || true # the run after it records them
+      continue
+    fi
     jq -e '.skipped' <<<"$r" >/dev/null 2>&1 || break
     sleep 3
   done

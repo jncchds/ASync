@@ -377,7 +377,7 @@ internal static class Automation
     }
 
     private static IosTaskKind ParseKind(string text) =>
-        Enum.TryParse<IosTaskKind>(text, ignoreCase: true, out var kind) ? kind : throw new InvalidOperationException($"No task kind \"{text}\" (refresh, processing).");
+        Enum.TryParse<IosTaskKind>(text, ignoreCase: true, out var kind) ? kind : throw new InvalidOperationException($"No task kind \"{text}\" (refresh, processing, charging).");
 
     /// <summary>
     /// The background side as iOS has it: BGTaskScheduler's pending requests, the pending notification requests (the reminders),
