@@ -67,8 +67,8 @@ public sealed class IosPhotosTests : IDisposable
 
         IMediaLibrary library = Library(); // the app started again
         Assert.Equal(Enumerable.Range(1, 50).Select(i => $"IMG_{i:000}.JPG"), library.Read(scannedOnly: true).Assets.Select(a => a.FileName));
-        Assert.False(library.Scan(TimeSpan.Zero)); // no time left: one batch all the same
-        Assert.True(library.Scan(TimeSpan.FromMinutes(1)));
+        Assert.False(library.Scan(TimeSpan.Zero, ct: TestContext.Current.CancellationToken)); // no time left: one batch all the same
+        Assert.True(library.Scan(TimeSpan.FromMinutes(1), ct: TestContext.Current.CancellationToken));
         Assert.Equal(120, _kit.ResourceCalls);
 
         _kit.Update("P007/L0/001", a => a with { Modified = March.AddDays(1) });
@@ -85,13 +85,13 @@ public sealed class IosPhotosTests : IDisposable
         Assert.Contains("P002", File.ReadAllText(index));
         var removed = _kit.AssetList.Single(a => a.Id.StartsWith("P002", StringComparison.Ordinal));
         _kit.AssetList.Remove(removed);
-        Assert.True(Library().Scan(TimeSpan.FromMinutes(1)));
+        Assert.True(Library().Scan(TimeSpan.FromMinutes(1), ct: TestContext.Current.CancellationToken));
         Assert.DoesNotContain("P002", File.ReadAllText(index));
         Assert.Contains("P003", File.ReadAllText(index));
 
         var all = _kit.AssetList.ToList();
         _kit.AssetList.Clear();
-        Library().Scan(TimeSpan.FromMinutes(1));
+        Library().Scan(TimeSpan.FromMinutes(1), ct: TestContext.Current.CancellationToken);
         _kit.AssetList.AddRange(all);
         var calls = _kit.ResourceCalls;
         Assert.Equal(2, Library().Assets().Count);
