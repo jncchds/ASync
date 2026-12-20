@@ -10,6 +10,8 @@ public sealed record SnapshotOptions
     public string? DeviceId { get; init; }
     public string? Hostname { get; init; }
     public IReadOnlyList<string> Excludes { get; init; } = [];
+    /// <summary>Files that may be arriving just now: left out, the next snapshot has them.</summary>
+    public IReadOnlySet<string>? Skip { get; init; }
     /// <summary>The folder's newest snapshot: files with the same size and time keep its node without being read.</summary>
     public Snapshot? Parent { get; init; }
     /// <summary>Save no snapshot when the tree is the parent's (returns the parent with this run's stats).</summary>
@@ -45,7 +47,8 @@ public sealed class SnapshotRunner(OpenFolder folder)
         var subdirectories = new Dictionary<string, List<string>>(StringComparer.Ordinal) { [""] = [] };
         await foreach (var entry in folder.Live.ListAsync("", recursive: true, ct))
         {
-            if (entry.IsDirectory || !OpenFolder.IsSnapshotted(entry.Path) || entry.Name.EndsWith(".async-tmp", StringComparison.Ordinal) || Excluded(entry.Path)) continue;
+            if (entry.IsDirectory || !OpenFolder.IsSnapshotted(entry.Path) || entry.Name.EndsWith(".async-tmp", StringComparison.Ordinal) || Excluded(entry.Path)
+                || options.Skip?.Contains(entry.Path) == true) continue;
             var parent = StoragePath.Parent(entry.Path);
             for (var dir = parent; !directories.ContainsKey(dir); dir = StoragePath.Parent(dir))
             {

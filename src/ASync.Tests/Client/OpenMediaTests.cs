@@ -113,6 +113,7 @@ public sealed class OpenMediaTests : IDisposable
         private readonly Dictionary<string, (HandedUpload File, byte[] Bytes)> _files = [];
         public int Offers { get; private set; }
         public IReadOnlyCollection<HandedUpload> Current => [.. _files.Values.Select(f => f.File)];
+        public bool ArriveAtOnce { get; init; }
 
         public async Task<IReadOnlyCollection<string>> OfferAsync(IReadOnlyList<OfferedUpload> files, Func<string, Stream> open, CancellationToken ct)
         {
@@ -125,6 +126,7 @@ public sealed class OpenMediaTests : IDisposable
                 _files[f.Path] = (new HandedUpload(f.Path, f.Size, f.Modified, Done: false), buffer.ToArray());
                 taken.Add(f.Path);
             }
+            if (ArriveAtOnce) await Arrive();
             return taken;
         }
 
@@ -169,6 +171,23 @@ public sealed class OpenMediaTests : IDisposable
         Assert.Equal(6, (await LiveFilesAsync(open)).Count(f => !f.StartsWith('.')));
         Assert.Equal(6, _lib.Reads.Count);
         Assert.All(_lib.Reads.Values, reads => Assert.Equal(2, reads)); // once to send it, once for the snapshot's hash: none was sent twice
+    }
+
+    [Fact]
+    public async Task PhotosThatArriveDuringTheRun_AreInTheNextSnapshotWithTheirSidecars_NotInThisOneWithout()
+    {
+        for (var i = 1; i <= 3; i++) _lib.Add($"IMG_{i}.JPG", TestData.Random(3_000, i), March.AddHours(i), []);
+        var open = await CreateAsync();
+        var system = new FakeHandOff(open.Live, takes: 2) { ArriveAtOnce = true };
+
+        var first = await Job(open, system).RunAsync();
+        Assert.Equal((1, 2), (first.Sync.Uploaded, first.Sync.HandedOff));
+        Assert.Equal(4, (await LiveFilesAsync(open)).Count); // all three photos are there, one sidecar
+        Assert.Equal([".async/media/2026/03/IMG_3.JPG.json", "2026/03/IMG_3.JPG"], (await open.FilesAsync(first.Backup.Snapshot)).Keys.Order(StringComparer.Ordinal));
+
+        var second = await Job(open, system).RunAsync();
+        Assert.Equal((2, 0), (second.Sync.Uploaded, second.Sync.HandedOff));
+        Assert.Equal(6, (await open.FilesAsync(second.Backup.Snapshot)).Count);
     }
 
     [Fact]

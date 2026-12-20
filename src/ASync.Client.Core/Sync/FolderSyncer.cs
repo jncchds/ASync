@@ -91,8 +91,12 @@ public sealed record SyncResult
     public List<string> Errors { get; } = [];
     /// <summary>Paths left for the next run because their local file changed moments ago (<see cref="SyncOptions.SettleTime"/>).</summary>
     public int Unsettled { get; set; }
-    /// <summary>Files the system is uploading (<see cref="SyncOptions.HandOff"/>): not on the storage yet when the run ended.</summary>
-    public int HandedOff { get; set; }
+    /// <summary>
+    /// Files the system had to upload during this run (<see cref="SyncOptions.HandOff"/>). They may arrive at any moment, also while the
+    /// run makes its snapshot: the run leaves them out of everything, the next one records them.
+    /// </summary>
+    public HashSet<string> Pending { get; } = new(StringComparer.Ordinal);
+    public int HandedOff => Pending.Count;
     /// <summary>The storage quota refused an upload.</summary>
     public bool OverQuota { get; set; }
     /// <summary>When the first of the <see cref="Unsettled"/> paths may go (settled, or held back for the cap): when to run again.</summary>
@@ -251,6 +255,8 @@ public sealed class FolderSyncer
                 : feed.FullReason;
         }
         else remoteFull ??= "no change log";
+        // Asked before the storage is listed: what had arrived by now is in the listing.
+        var handed = _options.HandOff?.Current ?? [];
         Dictionary<string, RemoteFile> remote;
         if (remoteFull is null)
         {
@@ -283,7 +289,7 @@ public sealed class FolderSyncer
         _remoteCursor = feed?.Cursor;
         _remoteExcludes = excludesKey;
 
-        var handed = RecordHandedOver(remote, result, save);
+        var pending = RecordHandedOver(handed, remote, result, save);
 
         Progress?.Step("Comparing the two sides");
         var plan = new List<(string Path, Action Action)>();
@@ -300,11 +306,8 @@ public sealed class FolderSyncer
             if (b is not null && _excludes.Matches(path)) { plan.Add((path, Action.Forget)); continue; }
             var action = Decide(l, r, b);
             if (_options.Partial && action is Action.DeleteRemote or Action.Forget) continue;
-            if (action == Action.Upload && l is not null && handed.TryGetValue(path, out var h) && h.Size == l.Size && h.Modified == l.Modified)
-            {
-                result.HandedOff++; // the system has it
-                continue;
-            }
+            if (action == Action.Upload && l is not null && pending.TryGetValue(path, out var h) && h.Size == l.Size && h.Modified == l.Modified)
+                continue; // the system has it
             // Generated files (contacts without a version, sidecars) can change without a new size or time: their content decides.
             if (action == Action.None && _options.Mode == SyncMode.Backup && l is not null && _tree.AlwaysRead(path) && GeneratedHash(path) != b?.Hash)
                 action = Action.Upload;
@@ -391,16 +394,16 @@ public sealed class FolderSyncer
     /// Records the uploads the system finished since the last run (so a file deleted here meanwhile is deleted on the storage too) and
     /// returns those it still has.
     /// </summary>
-    private Dictionary<string, HandedUpload> RecordHandedOver(Dictionary<string, RemoteFile> remote, SyncResult result, bool save)
+    private Dictionary<string, HandedUpload> RecordHandedOver(IReadOnlyCollection<HandedUpload> handed, Dictionary<string, RemoteFile> remote, SyncResult result, bool save)
     {
         var pending = new Dictionary<string, HandedUpload>(StringComparer.Ordinal);
-        if (_options.HandOff is not { } handOff) return pending;
         var done = new List<string>();
-        foreach (var h in handOff.Current)
+        foreach (var h in handed)
         {
             if (!h.Done)
             {
                 pending[h.Path] = h;
+                result.Pending.Add(h.Path);
                 continue;
             }
             done.Add(h.Path);
@@ -411,7 +414,7 @@ public sealed class FolderSyncer
         }
         if (!save || done.Count == 0) return pending;
         SaveState(); // before the system's record goes
-        handOff.Recorded(done);
+        _options.HandOff!.Recorded(done);
         return pending;
     }
 
@@ -425,7 +428,7 @@ public sealed class FolderSyncer
         if (offer.Count == 0) return [];
         Progress?.Step("Handing new files to the system");
         var taken = (await handOff.OfferAsync(offer, OpenLocal, ct)).ToHashSet(StringComparer.Ordinal);
-        result.HandedOff += taken.Count;
+        result.Pending.UnionWith(taken);
         Progress?.Detail(Count(taken.Count, "file"));
         if (taken.Count < offer.Count) Progress?.Step("Uploading the rest");
         return taken;

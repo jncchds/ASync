@@ -137,10 +137,16 @@ public sealed class MediaTree : ILocalTree
 
     private static string Parent(string path) => path.LastIndexOf('/') is var slash and >= 0 ? path[..slash] : "";
 
-    /// <summary>What the selection holds (photos, videos, their bytes): the run's report to the server.</summary>
-    public MediaCountsDto Counts()
+    /// <summary>
+    /// What the selection holds (photos, videos, their bytes): the run's report to the server. Without those whose original is still on
+    /// its way (<paramref name="pending"/>).
+    /// </summary>
+    public MediaCountsDto Counts(IReadOnlySet<string>? pending = null)
     {
-        var selected = Selected;
+        var placement = Placement;
+        IReadOnlyList<MediaAsset> selected = pending is not { Count: > 0 } || placement is null
+            ? Selected
+            : [.. Selected.Where(a => !placement.TryGetValue(a.Id, out var path) || !pending.Contains(path))];
         var videos = selected.Count(a => a.Kind == MediaKind.Video);
         return new MediaCountsDto(selected.Count - videos, videos, selected.Sum(a => a.Size), _library.Access);
     }

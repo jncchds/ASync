@@ -71,7 +71,7 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
         var sync = await SyncAsync(local, partial: false);
         sync.Uploaded += early;
         sync.Bytes += earlyBytes;
-        if (photos is not null) await media!.WriteSidecarsAsync(photos, open, referenced, ct);
+        if (photos is not null) await media!.WriteSidecarsAsync(photos, open, referenced, sync.Pending, ct);
 
         progress?.Step("Making the snapshot");
         var options = new SnapshotOptions
@@ -79,6 +79,7 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
             DeviceId = deviceId.ToString(),
             Hostname = deviceName,
             Excludes = folder.AllExcludes,
+            Skip = sync.Pending,
             Parent = parent,
             SkipIfUnchanged = true,
             LocalCopy = LocalCopy,

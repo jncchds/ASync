@@ -542,7 +542,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 var s = snapshot.Stats;
                 // Files the library could not give now (iCloud-only originals): kept from earlier snapshots, read next run, no error.
                 List<string> errors = [.. ((IEnumerable<string>)(synced?.Errors ?? [])).Concat(s.Errors).Where(e => photos is null || !photos.IsPostponed(e))];
-                var counts = photos?.Counts();
+                var counts = photos?.Counts(synced?.Pending);
                 var items = collection?.Counts();
                 var message = (backup.Unchanged
                                   ? $"No changes since snapshot {ASync.Engine.Repository.Repository.ShortSnapshotId(snapshot.Id)}: "

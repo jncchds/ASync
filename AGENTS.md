@@ -3086,7 +3086,9 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   204, as iOS may repeat a request. Nothing is stored about tickets. A server without the endpoint (404/405) means the app uploads as before.
 - **The hand-off (client):** `FolderSyncer` offers the **new** files of its plan to `SyncOptions.HandOff` (`GatewayHandOff`) and uploads
   the rest itself. A file handed over is neither sent again nor counted as backed up until it has arrived; the next run records it in the
-  sync state (so it also enters the snapshot, or is deleted again when it was deleted on the phone meanwhile). The body is written
+  sync state (or deletes it again when it was deleted on the phone meanwhile). It may arrive in the middle of a run: whatever was pending
+  in a run (`SyncResult.Pending`) stays out of that run's snapshot, sidecars and photo counts, so a snapshot has a photo with its sidecar
+  or not at all. The body is written
   to a file first, encrypted for Transport/EndToEnd folders; files over 256 MB stay with the run. The tickets come in batches of 1, 2, 4,
   8 files, so that the first upload starts at once.
 - **Bookkeeping (`Shared/IosUploads.cs`, plain C#, tested) and the space it may take:** `ios-uploads.json` lists what is queued; bodies are in

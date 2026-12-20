@@ -163,7 +163,6 @@ sync_phone() { # FOLDER [seconds]: Sync now; again when another device held the 
   for _ in 1 2 3 4; do
     r=$(wait_run "$(ctl "sync $1")" "${2:-120}")
     if jq -e '.message | test("left to the system to upload")' <<<"$r" >/dev/null 2>&1; then
-      jq -r .message <<<"$r" >>"$work/handed.txt" # checked in smoke-ios-photos.sh
       wait_for 90 uploads_over || true # the run after it records them
       continue
     fi
