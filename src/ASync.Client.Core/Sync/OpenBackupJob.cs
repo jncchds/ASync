@@ -21,6 +21,13 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
     /// <summary>What changed locally since the last run (the agent's watcher), as for Mirror and TwoWay runs.</summary>
     public LocalChanges? Changes { get; init; }
 
+    /// <summary>Takes uploads of new files over, so they go on without the app (iOS). Null: the run does them all.</summary>
+    public IUploadHandOff? HandOff { get; init; }
+
+    /// <summary>The first slice of a photo library that is not known yet; what it finds is uploaded, then each slice is twice as long.</summary>
+    public TimeSpan FirstScan { get; init; } = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan LongestScan = TimeSpan.FromMinutes(1);
+
     public sealed record Result(SyncResult Sync, BackupJobResult Backup);
 
     public async Task<Result> RunAsync(RunProgress? progress = null, CancellationToken ct = default)
@@ -29,21 +36,41 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
         progress?.Step("Reading the snapshots");
         await open.History.LoadIndexAsync(ct);
         var parent = await open.NewestSnapshotAsync(ct);
-        BackupJob.RefuseEmptySource(local, parent is not null);
         var referenced = await open.FilesAsync(parent, ct);
 
-        var photos = local as MediaTree;
-        var media = photos is null ? null : OpenMedia.Load(stateDirectory);
-        if (photos is not null) await media!.PlaceAsync(photos, open.Live, folder.PathTemplate, deviceName, SamePhotoAsync, ct);
-
-        var sync = await new FolderSyncer(open.Live, local, stateDirectory, new SyncOptions
+        Task<SyncResult> SyncAsync(ILocalTree tree, bool partial) => new FolderSyncer(open.Live, tree, stateDirectory, new SyncOptions
         {
             Mode = SyncMode.Backup,
             Excludes = folder.AllExcludes,
             DeviceName = deviceName ?? Environment.MachineName,
-            LocalChanges = Changes,
+            LocalChanges = partial ? null : Changes,
             Preserve = (path, token) => open.PreserveAsync(path, referenced, token),
+            Partial = partial,
+            HandOff = HandOff,
         }) { Progress = progress }.RunAsync(ct);
+
+        var photos = local as MediaTree;
+        var media = photos is null ? null : OpenMedia.Load(stateDirectory);
+        var (early, earlyBytes) = (0, 0L);
+        if (photos is not null)
+        {
+            // A large library takes minutes to read the first time, longer than iOS gives the app in the background: what is known
+            // after each slice is uploaded before the next. Only uploads: what is not known yet is not deleted.
+            for (var slice = FirstScan; !photos.Scan(slice, progress, ct); slice = slice * 2 < LongestScan ? slice * 2 : LongestScan)
+            {
+                var part = photos.Partial();
+                await media!.PlaceAsync(part, open.Live, folder.PathTemplate, deviceName, SamePhotoAsync, ct);
+                var sent = await SyncAsync(part, partial: true);
+                (early, earlyBytes) = (early + sent.Uploaded, earlyBytes + sent.Bytes);
+                if (sent.OverQuota) break; // the whole run below says so; the rest of the library is read on the way
+            }
+        }
+        BackupJob.RefuseEmptySource(local, parent is not null);
+        if (photos is not null) await media!.PlaceAsync(photos, open.Live, folder.PathTemplate, deviceName, SamePhotoAsync, ct);
+
+        var sync = await SyncAsync(local, partial: false);
+        sync.Uploaded += early;
+        sync.Bytes += earlyBytes;
         if (photos is not null) await media!.WriteSidecarsAsync(photos, open, referenced, ct);
 
         progress?.Step("Making the snapshot");

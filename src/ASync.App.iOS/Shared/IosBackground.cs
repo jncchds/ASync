@@ -12,8 +12,11 @@ namespace ASync.App.iOS;
 // runs and how it reports, the run conditions from what iOS tells, the reminders, the silent pushes, whether this build can
 // register for APNs, and the background-time assertion around runs. The iOS calls behind the interfaces are in IosBackground.cs.
 
-/// <summary>The two kinds of background task the app registers (<c>BGTaskSchedulerPermittedIdentifiers</c> in Info.plist).</summary>
-public enum IosTaskKind { Refresh, Processing }
+/// <summary>
+/// The kinds of background task the app registers (<c>BGTaskSchedulerPermittedIdentifiers</c> in Info.plist). Charging is a processing
+/// task of its own for the folders that sync only while charging, so they do not make the other folders' wait for a charger.
+/// </summary>
+public enum IosTaskKind { Refresh, Processing, Charging }
 
 /// <summary>
 /// One <c>BGTaskRequest</c> to submit: a <c>BGAppRefreshTaskRequest</c> (a short slot, about 30 s: download folders, small
@@ -25,13 +28,22 @@ public sealed record IosTaskRequest(IosTaskKind Kind, int DelayMinutes, bool Req
     public const string RefreshId = "ua.pp.chds.async.refresh";
     public const string ProcessingId = "ua.pp.chds.async.processing";
 
-    public string Identifier => Kind == IosTaskKind.Refresh ? RefreshId : ProcessingId;
+    public const string ChargingId = "ua.pp.chds.async.charging";
+
+    public string Identifier => IdOf(Kind);
+
+    public static string IdOf(IosTaskKind kind) => kind switch
+    {
+        IosTaskKind.Refresh => RefreshId,
+        IosTaskKind.Charging => ChargingId,
+        _ => ProcessingId,
+    };
 
     /// <summary>Changes whenever the request must be submitted again (not when only time passed).</summary>
     public string Key => string.Create(CultureInfo.InvariantCulture, $"{DelayMinutes}|{RequiresNetwork}|{RequiresExternalPower}");
 
     public static IosTaskKind? KindOf(string identifier) =>
-        identifier == RefreshId ? IosTaskKind.Refresh : identifier == ProcessingId ? IosTaskKind.Processing : null;
+        identifier switch { RefreshId => IosTaskKind.Refresh, ProcessingId => IosTaskKind.Processing, ChargingId => IosTaskKind.Charging, _ => null };
 }
 
 /// <summary>What to change with BGTaskScheduler: submit these (afresh), cancel those.</summary>
@@ -53,20 +65,24 @@ public static class IosBackgroundPlan
     public static readonly TimeSpan DueSlack = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// The requests the folders need (<see cref="BackgroundPlanner.Plan"/>): nothing without folders; a refresh task at the
-    /// shortest interval of the folders that need no charger (folders that need one wait for a charger anyway, which a
-    /// refresh slot rarely has); a processing task at the shortest interval of all, always with network, and with external
-    /// power when any folder syncs only while charging (it is that folder's only slot; the others also have the refresh task).
+    /// The requests the folders need (<see cref="BackgroundPlanner.Plan"/>), all with network: for the folders that need no charger a
+    /// refresh and a processing task at their shortest interval; for those that sync only while charging a processing task of their own
+    /// that asks for external power. A folder whose last run was cut off (<paramref name="interrupted"/>) asks for the earliest slot
+    /// instead of its interval: it has more to send.
     /// </summary>
-    public static IReadOnlyList<IosTaskRequest> Requests(IReadOnlyList<ScheduledFolder> plan)
+    public static IReadOnlyList<IosTaskRequest> Requests(IReadOnlyList<ScheduledFolder> plan, IReadOnlySet<int>? interrupted = null)
     {
-        if (plan.Count == 0) return [];
+        int Delay(List<ScheduledFolder> folders) => Math.Max(MinimumDelayMinutes,
+            folders.Min(f => interrupted?.Contains(f.FolderId) == true ? MinimumDelayMinutes : f.IntervalMinutes));
         var requests = new List<IosTaskRequest>();
         var anyPower = plan.Where(f => !f.ChargingOnly).ToList();
+        var charging = plan.Where(f => f.ChargingOnly).ToList();
         if (anyPower.Count > 0)
-            requests.Add(new IosTaskRequest(IosTaskKind.Refresh, Math.Max(MinimumDelayMinutes, anyPower.Min(f => f.IntervalMinutes)), true, false));
-        requests.Add(new IosTaskRequest(IosTaskKind.Processing, Math.Max(MinimumDelayMinutes, plan.Min(f => f.IntervalMinutes)), true,
-            plan.Any(f => f.ChargingOnly)));
+        {
+            requests.Add(new IosTaskRequest(IosTaskKind.Refresh, Delay(anyPower), true, false));
+            requests.Add(new IosTaskRequest(IosTaskKind.Processing, Delay(anyPower), true, false));
+        }
+        if (charging.Count > 0) requests.Add(new IosTaskRequest(IosTaskKind.Charging, Delay(charging), true, true));
         return requests;
     }
 
@@ -89,13 +105,14 @@ public static class IosBackgroundPlan
 
     /// <summary>
     /// The folders a task runs now: those due (no successful run known here, or their interval is over, less
-    /// <see cref="DueSlack"/>); a refresh task leaves out folders that sync only while charging unless the phone charges.
+    /// <see cref="DueSlack"/>, or their last run was cut off); only a charging task takes folders that sync only while charging
+    /// unless the phone charges.
     /// Their run conditions are checked again by the agent (a blocked one ends <i>Deferred</i>).
     /// </summary>
     public static IReadOnlyList<int> FoldersFor(IosTaskKind kind, IReadOnlyList<ScheduledFolder> plan,
-        IReadOnlyDictionary<int, DateTimeOffset> lastSuccess, DateTimeOffset now, bool? charging = null) =>
-        [.. plan.Where(f => kind == IosTaskKind.Processing || !f.ChargingOnly || charging == true)
-            .Where(f => IsDue(f, lastSuccess, now))
+        IReadOnlyDictionary<int, DateTimeOffset> lastSuccess, DateTimeOffset now, bool? charging = null, IReadOnlySet<int>? interrupted = null) =>
+        [.. plan.Where(f => kind == IosTaskKind.Charging || !f.ChargingOnly || charging == true)
+            .Where(f => interrupted?.Contains(f.FolderId) == true || IsDue(f, lastSuccess, now))
             .Select(f => f.FolderId)];
 
     public static bool IsDue(ScheduledFolder folder, IReadOnlyDictionary<int, DateTimeOffset> lastSuccess, DateTimeOffset now) =>
@@ -228,6 +245,11 @@ public sealed class IosBackgroundState
     public Dictionary<int, string> Scheduled { get; set; } = [];
     /// <summary>Each folder's last successful run here (due folders, reminders).</summary>
     public Dictionary<int, DateTimeOffset> LastSuccess { get; set; } = [];
+    /// <summary>Folders whose last run iOS cut off: they have more to send and ask for the next slot soon.</summary>
+    public HashSet<int> Interrupted { get; set; } = [];
+    /// <summary>The person turned "Wake ASync when this iPhone moves" on.</summary>
+    public bool WakeOnMove { get; set; }
+    public DateTimeOffset? LastMove { get; set; }
     public int ReminderDays { get; set; } = 3;
     /// <summary>The last background task that ran: kind, when, how it ended.</summary>
     public string? LastTask { get; set; }
@@ -307,7 +329,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
     public IReadOnlyList<DeviceFolderDto> Folders => _folders;
 
     /// <summary>The requests the current folder list asks for.</summary>
-    public IReadOnlyList<IosTaskRequest> Requests => IosBackgroundPlan.Requests(BackgroundPlanner.Plan(_folders));
+    public IReadOnlyList<IosTaskRequest> Requests => IosBackgroundPlan.Requests(BackgroundPlanner.Plan(_folders), store.Load().Interrupted);
 
     /// <summary>
     /// The folder list changed. <paramref name="loaded"/> false: not fetched yet (nothing happens); <paramref name="signedOut"/>:
@@ -334,8 +356,8 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
 
     private void Apply(IReadOnlySet<IosTaskKind>? pending, IosTaskKind? ran)
     {
-        var requests = IosBackgroundPlan.Requests(BackgroundPlanner.Plan(_folders));
         var state = store.Load();
+        var requests = IosBackgroundPlan.Requests(BackgroundPlanner.Plan(_folders), state.Interrupted);
         var changes = IosBackgroundPlan.Diff(new Dictionary<IosTaskKind, string>(state.Applied), pending, requests, ran);
         if (changes.IsEmpty) return;
         var now = clock.GetUtcNow();
@@ -383,6 +405,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
             s.EarliestBegin.Clear();
             s.Scheduled.Clear();
             s.LastSuccess.Clear();
+            s.Interrupted.Clear();
             s.ApnsRegistered = false;
             return 0;
         });
@@ -404,7 +427,11 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         store.Update(s =>
         {
             s.Scheduled = plan.ToDictionary(p => p.FolderId, p => p.Key);
-            foreach (var id in removed) s.LastSuccess.Remove(id);
+            foreach (var id in removed)
+            {
+                s.LastSuccess.Remove(id);
+                s.Interrupted.Remove(id);
+            }
             return 0;
         });
     }
@@ -429,9 +456,45 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         lock (_gate)
         {
             var now = clock.GetUtcNow();
-            store.Update(s => s.LastSuccess[result.FolderId] = now);
+            var finished = store.Update(s =>
+            {
+                s.LastSuccess[result.FolderId] = now;
+                return s.Interrupted.Remove(result.FolderId);
+            });
+            if (finished && _loaded) Apply(null, ran: null);
             if (_folders.FirstOrDefault(f => f.FolderId == result.FolderId) is { } folder && !folder.Paused)
                 ScheduleReminder(folder, now, store.Load().ReminderDays);
+        }
+    }
+
+    /// <summary>iOS cut these folders' runs off: the next slot is asked for soon instead of after their interval.</summary>
+    public void Interrupted(IReadOnlyCollection<int> folderIds)
+    {
+        if (folderIds.Count == 0) return;
+        lock (_gate)
+        {
+            if (store.Load().Interrupted.IsSupersetOf(folderIds)) return;
+            store.Update(s =>
+            {
+                s.Interrupted.UnionWith(folderIds);
+                return 0;
+            });
+            if (_loaded) Apply(null, ran: null);
+        }
+    }
+
+    /// <summary>The shortest time between two runs because the phone moved (a train ride tells it every few minutes).</summary>
+    public static readonly TimeSpan MoveEvery = TimeSpan.FromMinutes(10);
+
+    /// <summary>The phone moved: whether to run the folders that are due for it.</summary>
+    public bool TakeMove()
+    {
+        lock (_gate)
+        {
+            var now = clock.GetUtcNow();
+            if (store.Load() is not { WakeOnMove: true } state || now - state.LastMove < MoveEvery) return false;
+            store.Update(s => s.LastMove = now);
+            return true;
         }
     }
 
@@ -464,7 +527,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
 
     /// <summary>The folders a task of this kind runs now (<see cref="IosBackgroundPlan.FoldersFor"/>).</summary>
     public IReadOnlyList<int> FoldersFor(IosTaskKind kind, bool? charging = null) =>
-        IosBackgroundPlan.FoldersFor(kind, BackgroundPlanner.Plan(_folders), store.Load().LastSuccess, clock.GetUtcNow(), charging);
+        IosBackgroundPlan.FoldersFor(kind, BackgroundPlanner.Plan(_folders), store.Load().LastSuccess, clock.GetUtcNow(), charging, store.Load().Interrupted);
 
     /// <summary>
     /// A background task: runs its folders (automatic runs: their conditions apply), stops them cleanly when iOS ends the task
@@ -473,8 +536,9 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
     /// loaded (<paramref name="waitForFolders"/> waits for the agent that iOS just started).
     /// </summary>
     /// <param name="report">Gets what the task did in a line, for the server's log.</param>
+    /// <param name="occasion">Not iOS's task but another moment to do the same (the phone moved), in words.</param>
     public async Task<bool> RunTaskAsync(IosTaskKind kind, Func<int, CancellationToken, Task<FolderRunResult>> run, Func<int> cancelRuns,
-        Func<CancellationToken, Task<bool>> waitForFolders, bool? charging, CancellationToken expired, Action<string>? report = null)
+        Func<CancellationToken, Task<bool>> waitForFolders, bool? charging, CancellationToken expired, Action<string>? report = null, string? occasion = null)
     {
         IReadOnlyList<FolderRunResult> results = [];
         var stopped = false;
@@ -501,10 +565,11 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         var summary = results.Count == 0 ? "nothing due" : string.Join("; ", results.Select(r => $"{r.Name}: {r.Message}"));
         var outcome = ok ? "done" : stopped ? "ended by iOS" : "not done";
         store.Update(s => s.LastTask = $"{kind} at {clock.GetUtcNow():yyyy-MM-dd HH:mm:ss}Z: {outcome} ({summary})");
-        report?.Invoke($"iOS gave the app a background slot ({kind}): {outcome} ({summary})");
+        report?.Invoke($"{occasion ?? $"iOS gave the app a background slot ({kind})"}: {outcome} ({summary})");
+        Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);
         lock (_gate)
         {
-            if (_loaded) Apply(null, ran: kind);
+            if (_loaded && occasion is null) Apply(null, ran: kind);
         }
         return ok;
     }
@@ -530,6 +595,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
             var ids = BackgroundPlanner.FoldersToWake(sync is null ? _folders : _folders.Where(f => f.FolderId == sync.FolderId), reason);
             log($"Woken by the server ({reason}): {ids.Count} folder(s).");
             var results = await Task.WhenAll(ids.Select(id => run(id, limit.Token)));
+            Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);
             report?.Invoke($"Woken by the server ({reason}): " +
                            (results.Length == 0 ? "no folder to run" : string.Join("; ", results.Select(r => $"{r.Name}: {r.Message}"))));
             return IosWake.Result(results);

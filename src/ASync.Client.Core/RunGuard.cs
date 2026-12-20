@@ -40,6 +40,9 @@ public sealed class RunGuard : IDisposable
         Look();
     }
 
+    /// <summary>The run may use Wi-Fi only (the folder's condition, not ignored by the person who started it).</summary>
+    public bool KeepsUnmetered => _rules.UnmeteredOnly;
+
     /// <summary>Why the run was stopped (<see cref="RunConditions.Stopped"/>), or null while its conditions hold.</summary>
     public string? Lost => _lost;
 

@@ -76,6 +76,9 @@ public sealed record AgentOptions
     /// <summary>Which library the sidecars name ("android-mediastore").</summary>
     public string MediaSource { get; init; } = "";
 
+    /// <summary>The system's uploads, which go on while the app is suspended (iOS); null: the runs do all uploads.</summary>
+    public ASync.Client.Core.Sync.ISystemUploads? SystemUploads { get; init; }
+
     /// <summary>The device's contacts and calendars for Contacts and Calendars folders (Android's providers); null: none.</summary>
     public ASync.Client.Core.Collections.IContactsSource? Contacts { get; init; }
     public ASync.Client.Core.Collections.ICalendarSource? Calendars { get; init; }
@@ -384,7 +387,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             AllowMassDeletion = _options.AllowMassDeletion, LocalTrees = _options.LocalTrees, Conditions = _options.Conditions,
             SettleTime = _options.SettleTime, RunAtStart = _options.RunAtStart, RunOnInterval = _options.RunOnInterval,
             FullRescanConditions = _options.FullRescanConditions,
-            Media = _options.Media, MediaSource = _options.MediaSource,
+            Media = _options.Media, MediaSource = _options.MediaSource, SystemUploads = _options.SystemUploads,
             Contacts = _options.Contacts, Calendars = _options.Calendars, ContactsSource = _options.ContactsSource, CalendarsSource = _options.CalendarsSource,
             // The config directory (the device's key; the Docker image's /config volume) is never offered as a starting point.
             Browser = _options.Browse is { } scope

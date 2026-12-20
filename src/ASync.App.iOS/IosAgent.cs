@@ -63,7 +63,7 @@ public static class IosAgent
         _foreground ??= new Timer(_ =>
         {
             if (_agent?.Runtime is not { FoldersLoaded: true } runtime) return;
-            foreach (var id in IosBackground.Coordinator.FoldersFor(IosTaskKind.Processing)) runtime.Trigger(id, "due");
+            foreach (var id in IosBackground.Coordinator.FoldersFor(IosTaskKind.Charging)) runtime.Trigger(id, "due");
         }, null, ForegroundCheck, ForegroundCheck);
     }
 
@@ -113,6 +113,8 @@ public static class IosAgent
                 // Photos folders back up PhotoKit; its albums are listed for the web UI under the same browsing setting.
                 Media = IosPhotos.Create(ConfigDirectory, Home),
                 MediaSource = IosPhotoMapping.Source,
+                // New files of Backup folders go to iOS's own uploads, which go on while the app is suspended.
+                SystemUploads = IosUploadWork.Create(ConfigDirectory, Home),
                 // Contacts and Calendars folders back up the Contacts framework and EventKit; their lists go to the web UI
                 // like the albums.
                 Contacts = CreateCollections(),
@@ -124,6 +126,7 @@ public static class IosAgent
             runtime.Start();
             _agent = new InAppAgent(runtime, e => Console.Error.WriteLine($"ASync: {e}"));
             IosBackground.Attach(runtime, ConfigDirectory);
+            IosUploadWork.Attach(runtime);
             IosPhotos.Attach(runtime);
             IosCollections.Attach(runtime);
             // The Files app location: the domain, the account file and the change signals for the extension.

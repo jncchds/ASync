@@ -69,6 +69,16 @@ public sealed class RunProgress : IProgress<BackupProgress>
         Volatile.Write(ref _totalBytes, bytes);
     }
 
+    /// <summary>More to do in the same run, on top of what is done (a photo backup's slices).</summary>
+    public void AddTotals(int files, long bytes) => SetTotals(Files + files, Volatile.Read(ref _bytesDone) + bytes);
+
+    /// <summary>Where the run was when it was stopped: "Listing the storage; 3 files, 4.2 MB done".</summary>
+    public string Reached()
+    {
+        var s = Snapshot();
+        return $"{s.Step ?? "Starting"}; {s.Files:N0} file{(s.Files == 1 ? "" : "s")}, {ASync.Engine.Maintenance.ByteSize.Format(s.Bytes)} done";
+    }
+
     public void StartFile(string path)
     {
         Volatile.Write(ref _currentBytes, 0);

@@ -280,6 +280,12 @@ internal static class Automation
             // ── Background work ──
             case "bg":
                 return await BackgroundState();
+            case "uploads":
+            {
+                // What iOS still has to upload, and what that takes on disk (nothing may stay once it is done).
+                var (waiting, files, bytes) = IosUploadWork.State();
+                return $"{{\"waiting\":{waiting},\"files\":{files},\"bytes\":{bytes}}}";
+            }
             case "bg-simulate":
                 // What iOS does for a pending task: works only where iOS took the request (not on the simulator, which refuses them).
                 return await IosBackground.SimulateLaunchAsync(ParseKind(arg));

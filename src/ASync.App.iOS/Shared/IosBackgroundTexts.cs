@@ -11,6 +11,9 @@ public enum IosRefreshStatus { Available, Denied, Restricted }
 /// </summary>
 public enum IosNotificationStatus { NotDetermined, Denied, Allowed, Provisional }
 
+/// <summary>The location permission, for waking the app when the phone moves.</summary>
+public enum IosLocationStatus { NotDetermined, Denied, WhileUsing, Always }
+
 /// <summary>
 /// What the shared background card and the dashboard prompt say on an iPhone (<see cref="IBackgroundServices.Texts"/>): iOS has no
 /// battery exemption to ask for; what holds background work back is Background App Refresh, Low Power Mode, and how often the
@@ -37,11 +40,24 @@ public static class IosBackgroundTexts
             "when another device changes a folder or when it has not synced for too long. The message only says \"wake up\", and iOS " +
             "delivers few of them. Without push, folders still sync on iOS's schedule and when you open the app.",
         ReminderNote: "A notification from the iPhone itself, moved on after every successful run: it needs neither the server nor push.",
+        MoveLabel: "Wake ASync when this iPhone moves",
+        MoveExplanation:
+            "iOS gives apps little background time. With this on, iOS also wakes ASync when the iPhone has moved a few hundred metres, " +
+            "and the folders that are due sync. It needs the location permission \"Always\", and iOS shows its location arrow now and then. " +
+            "ASync only uses that the phone moved: it does not read, keep or send where you are.",
         PermissionBrief: "Allow this to sync in the background and to remind you.");
 
     /// <summary>Nothing to ask for: Background App Refresh is available and the notification question was answered (no nagging after a no).</summary>
     public static bool Unrestricted(IosRefreshStatus refresh, IosNotificationStatus notifications) =>
         refresh == IosRefreshStatus.Available && notifications is IosNotificationStatus.Allowed or IosNotificationStatus.Denied;
+
+    /// <summary>Why the app is not woken by movement although the switch is on, or null.</summary>
+    public static string? MoveProblem(IosLocationStatus status) => status switch
+    {
+        IosLocationStatus.Always => null,
+        IosLocationStatus.NotDetermined => "iOS asks whether ASync may use your location: choose \"Allow While Using App\", then \"Change to Always Allow\".",
+        _ => "Not working yet: set Settings › Apps › ASync › Location to \"Always\".",
+    };
 
     /// <summary>Whether the system's notification question is still to be asked (never asked, or only provisional so far).</summary>
     public static bool MayAsk(IosNotificationStatus notifications) =>

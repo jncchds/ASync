@@ -214,39 +214,5 @@ public class FolderStorageController(
 
     private static StorageEntryDto Dto(StorageEntry e) => new(e.Path, e.IsDirectory, e.Size, e.LastModified);
 
-    /// <summary>
-    /// Storage errors become answers the client maps back to the same exceptions:
-    /// 404 + <c>X-Storage-Error: not-found</c>, 400 for bad paths, 502 for the back-end failing, 507 +
-    /// <c>X-Storage-Error: quota</c> for an upload over the owner's quota.
-    /// </summary>
-    private async Task<IActionResult> Guard(Func<Task<IActionResult>> action)
-    {
-        try
-        {
-            return await action();
-        }
-        catch (QuotaExceededException e)
-        {
-            Response.Headers["X-Storage-Error"] = "quota";
-            return StatusCode(StatusCodes.Status507InsufficientStorage, new { message = e.Message });
-        }
-        catch (UploadGoneException e)
-        {
-            Response.Headers["X-Upload-Error"] = "gone";
-            return NotFound(new { message = e.Message });
-        }
-        catch (StorageNotFoundException e)
-        {
-            Response.Headers["X-Storage-Error"] = "not-found";
-            return NotFound(new { message = e.Message });
-        }
-        catch (ArgumentException e)
-        {
-            return BadRequest(new { message = e.Message });
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException or Amazon.Runtime.AmazonServiceException)
-        {
-            return StatusCode(StatusCodes.Status502BadGateway, new { message = $"Storage error: {e.Message}" });
-        }
-    }
+    private Task<IActionResult> Guard(Func<Task<IActionResult>> action) => this.GuardAsync(action);
 }

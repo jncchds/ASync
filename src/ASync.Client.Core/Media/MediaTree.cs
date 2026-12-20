@@ -1,4 +1,5 @@
 using ASync.Contracts;
+using ASync.Client.Core.Sync;
 using ASync.Engine.Local;
 
 namespace ASync.Client.Core.Media;
@@ -12,7 +13,8 @@ namespace ASync.Client.Core.Media;
 /// <item>repository folders: the <see cref="MediaLayout"/>, with each sidecar beside its asset, written when read
 /// (<see cref="AlwaysRead"/>: an album or favourite change does not change the asset's size or time).</item>
 /// </list>
-/// The selection's assets are listed once, when the tree is first used.
+/// The selection's assets are listed once, when the tree is first used. A library that takes long to read (iOS) is scanned before:
+/// <see cref="Scan"/> in slices, with a <see cref="Partial"/> tree of what is known after each, or <see cref="ReadLibrary"/> to its end.
 /// </summary>
 public sealed class MediaTree : ILocalTree
 {
@@ -22,6 +24,7 @@ public sealed class MediaTree : ILocalTree
     private readonly Lazy<Selection> _selected;
     private readonly Lazy<Listing> _listing;
     private readonly MediaReadOptions _options;
+    private readonly bool _scannedOnly;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _postponed = new(StringComparer.Ordinal); // path → why
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _postponedAssets = new(StringComparer.Ordinal);
 
@@ -37,6 +40,32 @@ public sealed class MediaTree : ILocalTree
         _selected = new Lazy<Selection>(Select, LazyThreadSafetyMode.ExecutionAndPublication);
         _listing = new Lazy<Listing>(Build, LazyThreadSafetyMode.ExecutionAndPublication);
     }
+
+    private MediaTree(MediaTree whole) : this(whole._library, whole._selection, whole._source, whole.Name, whole._options) => _scannedOnly = true;
+
+    /// <summary>
+    /// Reads more of the library, for about <paramref name="budget"/>; true once all of it is known. Before this tree is listed.
+    /// </summary>
+    public bool Scan(TimeSpan budget, RunProgress? progress = null, CancellationToken ct = default)
+    {
+        if (_library.Access is MediaAccess.None or MediaAccess.Unsupported) return true; // listing it says why
+        var told = false;
+        return _library.Scan(budget, progress is null ? null : (known, all) =>
+        {
+            if (!told) progress.Step("Reading the photo library");
+            told = true;
+            progress.Detail($"{known:N0} of {all:N0} photos and videos");
+        }, ct);
+    }
+
+    /// <summary>Reads the library to its end (it can be stopped, and goes on where it was the next time).</summary>
+    public void ReadLibrary(RunProgress? progress = null, CancellationToken ct = default)
+    {
+        while (!Scan(TimeSpan.FromMinutes(1), progress, ct)) { }
+    }
+
+    /// <summary>The same selection with only the assets read so far: for uploads before the whole library is known, never for deletions.</summary>
+    public MediaTree Partial() => new(this);
 
     /// <summary>
     /// Open-layout folders: asset id → the path of its original in the live tree (<see cref="MediaPlacement"/>), set before the
@@ -69,9 +98,10 @@ public sealed class MediaTree : ILocalTree
         if (_library.Access is MediaAccess.None or MediaAccess.Unsupported)
             throw new UnauthorizedAccessException(UnavailableReason ?? "The photo library cannot be read.");
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var album in _library.Albums()) names[album.Id] = album.Name;
+        var (albums, assets) = _library.Read(_scannedOnly);
+        foreach (var album in albums) names[album.Id] = album.Name;
         var seen = new HashSet<string>(StringComparer.Ordinal); // a library may list an asset once per album
-        return new Selection([.. _library.Assets().Where(a => a.Resources.Count > 0 && MediaFilter.Includes(_selection, a) && seen.Add(a.Id))], names);
+        return new Selection([.. assets.Where(a => a.Resources.Count > 0 && MediaFilter.Includes(_selection, a) && seen.Add(a.Id))], names);
     }
 
     private Listing Build()

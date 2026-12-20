@@ -30,6 +30,16 @@ public sealed record BackupOptions
     /// newest snapshot and a change set that has been complete since it was made; nothing of the repository format changes.
     /// </summary>
     public IReadOnlySet<string>? ChangedPaths { get; init; }
+    /// <summary>
+    /// How often the run writes the index of the packs stored so far, so an interrupted run's data is found (not stored again) by the
+    /// next one: without an index file its packs are unknown. Zero: only at the end.
+    /// </summary>
+    public TimeSpan CheckpointEvery { get; init; } = TimeSpan.FromMinutes(2);
+    /// <summary>
+    /// Checkpoints also store the pack being filled, for runs that may be ended within seconds (a phone in the background) before
+    /// one is full; it costs smaller packs, which a prune merges.
+    /// </summary>
+    public bool CheckpointPartialPacks { get; init; }
 }
 
 public sealed record BackupProgress(string CurrentPath, int Files, long BytesProcessed, long BytesAdded);
@@ -80,6 +90,15 @@ public sealed class BackupRunner(Repository.Repository repository)
             return true;
         }
         var lastRefresh = DateTimeOffset.UtcNow;
+        var sinceCheckpoint = System.Diagnostics.Stopwatch.StartNew();
+
+        async Task CheckpointIfDueAsync()
+        {
+            if (options.CheckpointEvery <= TimeSpan.Zero || sinceCheckpoint.Elapsed < options.CheckpointEvery) return;
+            if (options.CheckpointPartialPacks) await repository.FlushAsync(ct);
+            else await repository.IndexFinishedPacksAsync(ct);
+            sinceCheckpoint.Restart();
+        }
 
         async Task RefreshLockIfDueAsync()
         {
@@ -163,6 +182,7 @@ public sealed class BackupRunner(Repository.Repository repository)
                     size += chunk.Length;
                     stats.BytesProcessed += chunk.Length;
                     await RefreshLockIfDueAsync(); // a huge file must not let the lock go stale (a prune would start)
+                    await CheckpointIfDueAsync();
                     if (stored > 0)
                     {
                         stats.BytesAdded += chunk.Length;

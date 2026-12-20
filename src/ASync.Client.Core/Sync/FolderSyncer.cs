@@ -69,6 +69,13 @@ public sealed record SyncOptions
     /// keep no versions or trash: their snapshots are the history.
     /// </summary>
     public Func<string, CancellationToken, Task<bool>>? Preserve { get; init; }
+    /// <summary>
+    /// The local side is not all there is (a photo library still being read): files missing from it are unknown, not deleted, so
+    /// nothing is deleted or forgotten. A run over the whole follows.
+    /// </summary>
+    public bool Partial { get; init; }
+    /// <summary>Takes uploads of new files over, so they go on without the app (Backup folders on iOS). Null: the run does them all.</summary>
+    public IUploadHandOff? HandOff { get; init; }
 }
 
 public sealed record SyncResult
@@ -84,6 +91,10 @@ public sealed record SyncResult
     public List<string> Errors { get; } = [];
     /// <summary>Paths left for the next run because their local file changed moments ago (<see cref="SyncOptions.SettleTime"/>).</summary>
     public int Unsettled { get; set; }
+    /// <summary>Files the system is uploading (<see cref="SyncOptions.HandOff"/>): not on the storage yet when the run ended.</summary>
+    public int HandedOff { get; set; }
+    /// <summary>The storage quota refused an upload.</summary>
+    public bool OverQuota { get; set; }
     /// <summary>When the first of the <see cref="Unsettled"/> paths may go (settled, or held back for the cap): when to run again.</summary>
     public DateTimeOffset? SettlesAt { get; set; }
     /// <summary>How the local side was scanned: "full scan (reason)" or "N changed paths" (for the run's log line).</summary>
@@ -181,7 +192,7 @@ public sealed class FolderSyncer
                 remote.TryGetValue(path, out var r);
                 bytes += BytesOf(action, l, r);
             }
-            progress.SetTotals(count, bytes);
+            progress.AddTotals(count, bytes);
             progress.Step(count == 0 ? "Finishing (nothing to transfer)" : $"Applying {Count(count, "change")} ({ASync.Engine.Maintenance.ByteSize.Format(bytes)})");
         }
         return await ExecutePlanAsync(plan, local, remote, result, ct);
@@ -272,6 +283,8 @@ public sealed class FolderSyncer
         _remoteCursor = feed?.Cursor;
         _remoteExcludes = excludesKey;
 
+        var handed = RecordHandedOver(remote, result, save);
+
         Progress?.Step("Comparing the two sides");
         var plan = new List<(string Path, Action Action)>();
         foreach (var path in local.Keys.Union(remote.Keys).Union(_state.Files.Keys).Distinct().Order(StringComparer.Ordinal))
@@ -286,6 +299,12 @@ public sealed class FolderSyncer
             _state.Files.TryGetValue(path, out var b);
             if (b is not null && _excludes.Matches(path)) { plan.Add((path, Action.Forget)); continue; }
             var action = Decide(l, r, b);
+            if (_options.Partial && action is Action.DeleteRemote or Action.Forget) continue;
+            if (action == Action.Upload && l is not null && handed.TryGetValue(path, out var h) && h.Size == l.Size && h.Modified == l.Modified)
+            {
+                result.HandedOff++; // the system has it
+                continue;
+            }
             // Generated files (contacts without a version, sidecars) can change without a new size or time: their content decides.
             if (action == Action.None && _options.Mode == SyncMode.Backup && l is not null && _tree.AlwaysRead(path) && GeneratedHash(path) != b?.Hash)
                 action = Action.Upload;
@@ -308,9 +327,11 @@ public sealed class FolderSyncer
         // Over the quota, the first refused upload says so and the rest are not tried this run (each would be refused);
         // downloads and deletions go on.
         var refusedByQuota = 0;
+        var taken = await HandOverAsync(plan, local, remote, result, ct);
         foreach (var (path, action) in plan)
         {
             ct.ThrowIfCancellationRequested();
+            if (taken.Contains(path)) continue;
             local.TryGetValue(path, out var l);
             remote.TryGetValue(path, out var r);
             if (refusedByQuota > 0 && action is Action.Upload or Action.Conflict)
@@ -345,6 +366,7 @@ public sealed class FolderSyncer
             // (the whole file is rewritten each time: every 50 files made the first sync of a large folder write gigabytes).
             if (++_unsaved >= 50 && _sinceSave.Elapsed >= CheckpointEvery) SaveState();
         }
+        result.OverQuota = refusedByQuota > 0;
         if (refusedByQuota > 0) result.Errors.Add($"{refusedByQuota} file(s) not uploaded: over the storage quota.");
 
         _state.LastSync = DateTimeOffset.UtcNow;
@@ -358,11 +380,55 @@ public sealed class FolderSyncer
             _state.RemoteExcludes = _remoteExcludes;
             _state.RemoteRetry = [.. result.Retry.Order(StringComparer.Ordinal)];
         }
-        await CleanUpIfDueAsync(ct);
+        if (!_options.Partial) await CleanUpIfDueAsync(ct);
         var dirty = _state.Dirty;
         SaveState();
         if (cursorMoved && !dirty) _state.SaveCursor(_statePath); // a few bytes, not the whole state
         return result;
+    }
+
+    /// <summary>
+    /// Records the uploads the system finished since the last run (so a file deleted here meanwhile is deleted on the storage too) and
+    /// returns those it still has.
+    /// </summary>
+    private Dictionary<string, HandedUpload> RecordHandedOver(Dictionary<string, RemoteFile> remote, SyncResult result, bool save)
+    {
+        var pending = new Dictionary<string, HandedUpload>(StringComparer.Ordinal);
+        if (_options.HandOff is not { } handOff) return pending;
+        var done = new List<string>();
+        foreach (var h in handOff.Current)
+        {
+            if (!h.Done)
+            {
+                pending[h.Path] = h;
+                continue;
+            }
+            done.Add(h.Path);
+            if (_state.Files.ContainsKey(h.Path) || !remote.TryGetValue(h.Path, out var r) || r.Size != h.Size) continue;
+            _state.Set(h.Path, new BaseEntry(h.Size, h.Modified, r.Size, r.Modified));
+            result.Uploaded++;
+            result.Bytes += h.Size;
+        }
+        if (!save || done.Count == 0) return pending;
+        SaveState(); // before the system's record goes
+        handOff.Recorded(done);
+        return pending;
+    }
+
+    /// <summary>Offers the plan's uploads of files the storage does not have to the system, before the run's own transfers.</summary>
+    private async Task<HashSet<string>> HandOverAsync(List<(string Path, Action Action)> plan, Dictionary<string, LocalFile> local,
+        Dictionary<string, RemoteFile> remote, SyncResult result, CancellationToken ct)
+    {
+        if (_options.HandOff is not { } handOff) return [];
+        var offer = plan.Where(p => p.Action == Action.Upload && !remote.ContainsKey(p.Path) && !_state.Files.ContainsKey(p.Path) && !_tree.AlwaysRead(p.Path))
+            .Select(p => new OfferedUpload(p.Path, local[p.Path].Size, local[p.Path].Modified)).ToList();
+        if (offer.Count == 0) return [];
+        Progress?.Step("Handing new files to the system");
+        var taken = (await handOff.OfferAsync(offer, OpenLocal, ct)).ToHashSet(StringComparer.Ordinal);
+        result.HandedOff += taken.Count;
+        Progress?.Detail(Count(taken.Count, "file"));
+        if (taken.Count < offer.Count) Progress?.Step("Uploading the rest");
+        return taken;
     }
 
     private static string Count(int n, string noun) => $"{n:N0} {noun}{(n == 1 ? "" : "s")}";

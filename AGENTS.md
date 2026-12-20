@@ -2572,8 +2572,8 @@ revision, so the devices reload.
   `SyncChoiceViewModel` (card's *Sync now*, the top bar's *Sync all* and the tray's *Sync now* with the union of the
   folders' conditions; the tray then shows the window) and the web UI's `SyncNowDialog`. Each condition shows whether it
   holds: the apps from the agent's status (`AgentStatusDto.Conditions`, read on the `status` request only, not with every
-  event), the web UI from the device's last reported `DeviceStatusDto` (with its age). All are ticked (ignored) at first,
-  as Sync now always was. A run that then waits says so: the apps at the top and as a notification ("Docs did not sync:
+  event), the web UI from the device's last reported `DeviceStatusDto` (with its age). Only those that do not
+  hold are ticked (ignored) at first; one that holds or is not known stays unticked and applies. A run that then waits says so: the apps at the top and as a notification ("Docs did not sync:
   Waiting for Wi-Fi…"), the web UI in the device's row ("Did not start: …"). The automation's `SyncNowCommand` and
   `SyncAllCommand` still ignore everything.
 - **Stop:** a running sync or backup (not maintenance) can be stopped: the apps' card shows *Stop* instead of *Sync now*

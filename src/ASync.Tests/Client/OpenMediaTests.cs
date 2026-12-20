@@ -107,6 +107,92 @@ public sealed class OpenMediaTests : IDisposable
         Assert.Equal(TestData.Random(8_000, 7), await open.Live.ReadAllBytesAsync("InstantUpload/2026/03/IMG_2.jpg")); // not overwritten
     }
 
+    /// <summary>The system's uploads in memory: takes up to a number of files; <see cref="Arrive"/> is the system sending them.</summary>
+    private sealed class FakeHandOff(IStorageBackend live, int takes) : IUploadHandOff
+    {
+        private readonly Dictionary<string, (HandedUpload File, byte[] Bytes)> _files = [];
+        public int Offers { get; private set; }
+        public IReadOnlyCollection<HandedUpload> Current => [.. _files.Values.Select(f => f.File)];
+
+        public async Task<IReadOnlyCollection<string>> OfferAsync(IReadOnlyList<OfferedUpload> files, Func<string, Stream> open, CancellationToken ct)
+        {
+            Offers++;
+            var taken = new List<string>();
+            foreach (var f in files.Take(takes - _files.Count))
+            {
+                using var buffer = new MemoryStream();
+                await using (var s = open(f.Path)) await s.CopyToAsync(buffer, ct);
+                _files[f.Path] = (new HandedUpload(f.Path, f.Size, f.Modified, Done: false), buffer.ToArray());
+                taken.Add(f.Path);
+            }
+            return taken;
+        }
+
+        public async Task Arrive()
+        {
+            foreach (var (path, (file, bytes)) in _files.ToList())
+            {
+                await live.WriteAsync(path, new MemoryStream(bytes), DateTimeOffset.FromUnixTimeMilliseconds(file.Modified));
+                _files[path] = (file with { Done = true }, []);
+            }
+        }
+
+        public void Recorded(IReadOnlyCollection<string> paths)
+        {
+            foreach (var p in paths) _files.Remove(p);
+        }
+    }
+
+    private OpenBackupJob Job(OpenFolder open, IUploadHandOff? handOff = null) =>
+        new(open, Folder(), Phone, "iPhone", new MediaTree(_lib, null, "test-library"), _state.Path) { HandOff = handOff };
+
+    [Fact]
+    public async Task APhotoLibraryThatIsStillBeingRead_IsUploadedFromTheStart_AndNothingUnknownIsDeleted()
+    {
+        for (var i = 1; i <= 6; i++) _lib.Add($"IMG_{i}.JPG", TestData.Random(3_000, i), March.AddHours(i), []);
+        _lib.ScanPerSlice = 2;
+        var open = await CreateAsync();
+
+        // Stopped (iOS ended the time) while the second slice is uploaded: what the first found is on the storage.
+        using var stop = new CancellationTokenSource();
+        var progress = new RunProgress { Log = line => { if (line.StartsWith("Reading the photo library", StringComparison.Ordinal) && _lib.Scans >= 2) stop.Cancel(); } };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Job(open).RunAsync(progress, stop.Token));
+        Assert.Equal(["2026/03/IMG_1.JPG", "2026/03/IMG_2.JPG"], (await LiveFilesAsync(open)).Where(f => !f.StartsWith('.')));
+        Assert.Contains("2 files", progress.Reached());
+
+        // A new start: the index is gone in this fake, so the first slices know less than the sync state does. Nothing is deleted for it.
+        _lib.Scanned.Clear();
+        var run = await Job(open).RunAsync();
+        Assert.Equal((4, 0), (run.Sync.Uploaded, run.Sync.DeletedRemote));
+        Assert.Empty(run.Sync.Errors);
+        Assert.Equal(6, (await LiveFilesAsync(open)).Count(f => !f.StartsWith('.')));
+        Assert.Equal(1, _lib.Reads.Values.Max()); // no photo was sent twice
+    }
+
+    [Fact]
+    public async Task NewPhotos_AreLeftToTheSystem_TheRestIsUploadedByTheRun_AndTheNextRunRecordsWhatArrived()
+    {
+        for (var i = 1; i <= 4; i++) _lib.Add($"IMG_{i}.JPG", TestData.Random(3_000, i), March.AddHours(i), [], id: $"p{i}");
+        var open = await CreateAsync();
+        var system = new FakeHandOff(open.Live, takes: 3);
+
+        var first = await Job(open, system).RunAsync();
+        Assert.Equal((1, 3), (first.Sync.Uploaded, first.Sync.HandedOff));
+        Assert.Equal(["2026/03/IMG_4.JPG"], (await LiveFilesAsync(open)).Where(f => !f.StartsWith('.')));
+
+        // Not arrived yet: they are neither sent again nor taken for done.
+        var again = await Job(open, system).RunAsync();
+        Assert.Equal((0, 3), (again.Sync.Uploaded, again.Sync.HandedOff));
+
+        // Arrived, and one was deleted on the phone meanwhile: it is deleted on the storage too, as if the run had uploaded it.
+        await system.Arrive();
+        _lib.Remove("p2");
+        var last = await Job(open, system).RunAsync();
+        Assert.Equal((3, 0, 1), (last.Sync.Uploaded, last.Sync.HandedOff, last.Sync.DeletedRemote));
+        Assert.Empty(system.Current);
+        Assert.Equal(["2026/03/IMG_1.JPG", "2026/03/IMG_3.JPG", "2026/03/IMG_4.JPG"], (await LiveFilesAsync(open)).Where(f => !f.StartsWith('.')));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

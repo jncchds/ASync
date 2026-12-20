@@ -127,6 +127,16 @@
                     IsVisible="{Binding Background.PushActive, FallbackValue=False}" />
           </WrapPanel>
         </StackPanel>
+        <StackPanel Spacing="6" Name="WakeOnMovePanel" IsVisible="{Binding Background.OffersWakeOnMove, FallbackValue=False}">
+          <WrapPanel Classes="label-row">
+            <CheckBox Name="WakeOnMove" IsChecked="{Binding Background.WakeOnMove, FallbackValue=False}">
+              <TextBlock Text="{Binding Background.Texts.MoveLabel, FallbackValue=''}" TextWrapping="Wrap" />
+            </CheckBox>
+            <c:InfoButton Text="{Binding Background.Texts.MoveExplanation, FallbackValue=''}" />
+          </WrapPanel>
+          <TextBlock Classes="small error" Name="WakeOnMoveProblem" TextWrapping="Wrap" Text="{Binding Background.WakeOnMoveProblem, FallbackValue=''}"
+                     IsVisible="{Binding Background.HasWakeOnMoveProblem, FallbackValue=False}" />
+        </StackPanel>
         <StackPanel Spacing="6">
           <WrapPanel Classes="label-row">
             <TextBlock Classes="label" Text="Remind me when nothing synced for" />

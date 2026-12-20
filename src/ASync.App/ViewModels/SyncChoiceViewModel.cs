@@ -23,18 +23,40 @@ public sealed partial class SyncConditionChoice(string label) : ObservableObject
     public bool IsMet => Holds == true;
     public bool IsUnmet => Holds == false;
 
-    [ObservableProperty] public partial bool Ignore { get; set; } = true;
+    /// <summary>This run ignores the condition (the tick). Suggested once the state is known: only a condition that does not hold.</summary>
+    [ObservableProperty] public partial bool Ignore { get; set; }
+
+    /// <summary>The person changed the tick: their choice stays when the state arrives.</summary>
+    private bool _chosen;
+    private bool _suggesting;
+
+    partial void OnIgnoreChanged(bool value) => _chosen |= !_suggesting;
+
+    /// <summary>Ticks the condition when it does not hold now (nothing else keeps the run back), unless the person chose already.</summary>
+    public void Suggest()
+    {
+        if (_chosen) return;
+        _suggesting = true;
+        Ignore = Holds == false;
+        _suggesting = false;
+    }
 }
 
 /// <summary>
 /// Sync now of a folder (or of every folder) whose run conditions are set: which of them this run ignores, each with whether it
-/// holds now. All are ticked, so Sync now runs at once as it always did; a condition left unticked that does not hold makes the
-/// run wait (the app says why, and the folder runs once it holds).
+/// holds now. Those that do not hold are ticked (ignored), so Sync now runs at once; those that hold, or that this device cannot
+/// tell, stay unticked: the run keeps them. A condition left unticked that does not hold makes the run wait (the app says why,
+/// and the folder runs once it holds).
 /// </summary>
 public sealed partial class SyncChoiceViewModel : ObservableObject, IOverlay
 {
     private readonly ShellViewModel _shell;
     private readonly Func<RunConditionsDto, Task> _run;
+
+    /// <summary>The ticks wait for the device's state: confirming before it is there would keep a condition nobody saw.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]
+    public partial bool Loaded { get; private set; }
 
     public SyncChoiceViewModel(ShellViewModel shell, string title, RunConditionsDto conditions, Func<RunConditionsDto, Task> run)
     {
@@ -74,8 +96,10 @@ public sealed partial class SyncChoiceViewModel : ObservableObject, IOverlay
         var honoured = Choices.Count(c => !c.Ignore);
         Outcome = WillWait
             ? $"It does not start now: it waits for {Lower(string.Join(", ", waitsFor))}, and runs once that holds."
+            : !Loaded ? "Checking the network and battery…"
             : honoured == 0 ? "It runs now, whatever the network and battery."
-            : "It runs now: the conditions it keeps hold (or this device cannot tell).";
+            : honoured == Choices.Count ? "It runs now and ignores nothing: no condition holds it back."
+            : "It runs now. Conditions without a tick still apply.";
         ConfirmText = WillWait ? "Sync when they hold" : "Sync now";
     }
 
@@ -101,7 +125,7 @@ public sealed partial class SyncChoiceViewModel : ObservableObject, IOverlay
             {
                 true => now!.Network is NetworkKind.WiFi or NetworkKind.Ethernet ? $"Holds now: on {Network(now.Network)}" : "Holds now: not metered",
                 false => now!.Network is NetworkKind.None ? "Not now: no network" : $"Not now: on {Network(now.Network)} (metered)",
-                null => "This device cannot tell: it does not hold runs back",
+                null => "Not known on this device",
             };
         }
         if (Charging is { } c)
@@ -111,7 +135,7 @@ public sealed partial class SyncChoiceViewModel : ObservableObject, IOverlay
             {
                 true => "Holds now: charging",
                 false => now!.BatteryPercent is { } p ? $"Not now: on battery ({p} %)" : "Not now: on battery",
-                null => "This device cannot tell: it does not hold runs back",
+                null => "Not known on this device",
             };
         }
         if (Battery is { } b)
@@ -121,9 +145,11 @@ public sealed partial class SyncChoiceViewModel : ObservableObject, IOverlay
             {
                 true => now!.BatteryPercent is { } p ? $"Holds now: {p} %" : "Holds now",
                 false => now!.LowPowerMode ? "Not now: Low Power Mode is on" : now.BatteryPercent is { } p ? $"Not now: {p} %" : "Not now: the battery is low",
-                null => "This device cannot tell: it does not hold runs back",
+                null => "Not known on this device",
             };
         }
+        foreach (var choice in Choices) choice.Suggest();
+        Loaded = true;
         Refresh();
     }
 
@@ -136,7 +162,7 @@ public sealed partial class SyncChoiceViewModel : ObservableObject, IOverlay
         _ => "this network",
     };
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(Loaded))]
     private async Task Confirm()
     {
         var ignored = Ignored;

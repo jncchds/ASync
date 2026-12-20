@@ -119,6 +119,9 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
     /// </summary>
     public LocalChanges? Changes { get; init; }
 
+    /// <summary>The run may be ended within seconds (a phone in the background): what is stored is put on record every few seconds.</summary>
+    public bool ShortRuns { get; init; }
+
     /// <summary>How the last run walked the folder ("full scan (why)", "N changed paths"), for the log.</summary>
     public string Scan { get; private set; } = "full scan";
 
@@ -131,6 +134,7 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
         RefuseMissing(tree, folder);
 
         var steps = progress as RunProgress;
+        (tree as Media.MediaTree)?.ReadLibrary(steps, ct); // before anything lists it: this can be stopped, and goes on next time
         steps?.Step("Reading the snapshots");
         var parent = (await repository.ListSnapshotsAsync(ct)).LastOrDefault(s => s.Source == Source);
         RefuseEmptySource(tree, parent is not null);
@@ -142,6 +146,8 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
             Excludes = folder.AllExcludes,
             Parent = parent,
             SkipIfUnchanged = true,
+            CheckpointEvery = ShortRuns ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(2),
+            CheckpointPartialPacks = ShortRuns,
             ChangedPaths = Changes is { Incremental: true } c && parent is not null && c.BaseSnapshot == parent.Id
                 ? c.All.ToHashSet(StringComparer.Ordinal) : null,
         };

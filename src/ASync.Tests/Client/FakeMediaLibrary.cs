@@ -78,6 +78,25 @@ public sealed class FakeMediaLibrary : IMediaLibrary
     public IReadOnlyList<MediaAsset> Assets() =>
         Access is MediaAccess.None or MediaAccess.Unsupported ? throw new UnauthorizedAccessException("No permission.") : [.. VisibleAssets()];
 
+    /// <summary>How many assets a <see cref="Scan"/> reads before its time is over (iOS); null: the whole library is known at once.</summary>
+    public int? ScanPerSlice { get; set; }
+    public HashSet<string> Scanned { get; } = [];
+    public int Scans { get; private set; }
+
+    public bool Scan(TimeSpan budget, Action<int, int>? progress = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        Scans++;
+        if (ScanPerSlice is not { } n) return true;
+        var all = VisibleAssets().OrderBy(a => a.When).ToList();
+        foreach (var a in all.Where(a => !Scanned.Contains(a.Id)).Take(n)) Scanned.Add(a.Id);
+        progress?.Invoke(Scanned.Count, all.Count);
+        return all.All(a => Scanned.Contains(a.Id));
+    }
+
+    public (IReadOnlyList<MediaAlbum> Albums, IReadOnlyList<MediaAsset> Assets) Read(bool scannedOnly = false) =>
+        (Albums(), scannedOnly ? [.. Assets().Where(a => Scanned.Contains(a.Id))] : Assets());
+
     public Stream OpenRead(MediaAsset asset, MediaResource resource)
     {
         if (!_assets.TryGetValue(asset.Id, out var v)) throw new FileNotFoundException($"{asset.Id} is gone.");
