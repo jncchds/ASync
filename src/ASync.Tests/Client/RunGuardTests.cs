@@ -43,25 +43,64 @@ public class RunGuardTests : IDisposable
         }
     }
 
-    private static (RunGuard Guard, Probe Probe, ManualTimeProvider Clock, CancellationTokenSource Run) Guarded(RunConditionsDto rules)
+    private static (RunGuard Guard, Probe Probe, ManualTimeProvider Clock, CancellationTokenSource Run) Guarded(RunConditionsDto rules,
+        TimeSpan? networkRecheck = null)
     {
         var (probe, clock, run) = (new Probe(), new ManualTimeProvider(Start), new CancellationTokenSource());
-        return (new RunGuard(rules, probe, clock, run), probe, clock, run);
+        return (new RunGuard(rules, probe, clock, run, networkRecheck), probe, clock, run);
     }
 
     // ── The guard ─────────────────────────────────────────────────────────────
 
     [Fact]
-    public void ALostNetwork_StopsTheRunAtOnce()
+    public void ALostNetwork_StopsTheRunWhenItIsStillLostAfterTheRecheck()
     {
-        var (guard, probe, _, run) = Guarded(WifiOnly);
+        var (guard, probe, clock, run) = Guarded(WifiOnly);
         guard.Look();
         guard.CheckNetwork();
         Assert.False(run.IsCancellationRequested);
         probe.Now = new DeviceConditions(true, true, false);
         guard.Look();
+        clock.Advance(RunGuard.DefaultNetworkRecheck - TimeSpan.FromSeconds(1));
+        Assert.False(run.IsCancellationRequested);
+        clock.Advance(TimeSpan.FromSeconds(1));
         Assert.True(run.IsCancellationRequested);
         Assert.StartsWith("Stopped: no longer on Wi-Fi", guard.Lost);
+    }
+
+    [Fact]
+    public void AMomentOnMobileData_DoesNotStopTheRun_EvenWithoutAnEvent()
+    {
+        var (guard, probe, clock, run) = Guarded(WifiOnly);
+        probe.Now = new DeviceConditions(true, true, false);
+        guard.Look();
+        clock.Advance(TimeSpan.FromSeconds(2));
+        probe.Now = new DeviceConditions(false, true, false); // iOS updates its reading, and says nothing
+        clock.Advance(TimeSpan.FromSeconds(1)); // read again every second
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.False(run.IsCancellationRequested);
+        Assert.Null(guard.Lost);
+    }
+
+    [Fact]
+    public async Task ARequestDuringTheRecheck_Waits_AndGoesOutOnWifi_OrIsNotSent()
+    {
+        var (guard, probe, clock, run) = Guarded(WifiOnly);
+        probe.Now = new DeviceConditions(true, true, false);
+        var request = Task.Run(guard.CheckNetwork);
+        await Task.Delay(200);
+        Assert.False(request.IsCompleted); // nothing over mobile data
+        probe.Now = new DeviceConditions(false, true, false);
+        guard.Look(); // the system's event (the agent follows it for the guard)
+        await request.WaitAsync(TimeSpan.FromSeconds(5)); // Wi-Fi again: it goes out
+
+        probe.Now = new DeviceConditions(true, true, false);
+        request = Task.Run(guard.CheckNetwork);
+        await Task.Delay(200);
+        Assert.False(request.IsCompleted);
+        clock.Advance(RunGuard.DefaultNetworkRecheck);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(run.IsCancellationRequested);
     }
 
     [Fact]
@@ -69,7 +108,8 @@ public class RunGuardTests : IDisposable
     {
         var (_, probe, clock, run) = Guarded(WifiOnly);
         probe.Now = new DeviceConditions(true, true, false);
-        clock.Advance(TimeSpan.FromSeconds(29));
+        clock.Advance(TimeSpan.FromSeconds(30));
+        clock.Advance(RunGuard.DefaultNetworkRecheck - TimeSpan.FromSeconds(1));
         Assert.False(run.IsCancellationRequested);
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.True(run.IsCancellationRequested);
@@ -106,6 +146,7 @@ public class RunGuardTests : IDisposable
         Assert.False(run.IsCancellationRequested);
         probe.Now = new DeviceConditions(true, false, true);
         guard.Look();
+        clock.Advance(RunGuard.DefaultNetworkRecheck); // before the battery's minute is over
         Assert.True(run.IsCancellationRequested);
         Assert.Contains("Wi-Fi", guard.Lost);
 
@@ -277,7 +318,7 @@ public class RunGuardTests : IDisposable
     [Fact]
     public async Task ARetryAfterTheSwitchToMobileData_IsNotSent()
     {
-        var (guard, probe, _, run) = Guarded(WifiOnly);
+        var (guard, probe, _, run) = Guarded(WifiOnly, networkRecheck: TimeSpan.Zero);
         var gateway = new SwitchingGateway(probe, ranged: false);
         var identity = Identity();
         using var api = new AsyncApiClient(identity.ServerUrl, identity, gateway);
@@ -368,6 +409,8 @@ public class RunGuardTests : IDisposable
         var agent = new SyncAgent(api, new FileClientStore(Path.Combine(_dir.Path, $"store-{Guid.NewGuid():N}")), NullLogger.Instance)
         {
             Conditions = probe, RunAtStart = false, RunOnInterval = false, Clock = clock,
+            NetworkRecheck = TimeSpan.Zero, // the guard's tests cover the recheck
+
         };
         var cts = new CancellationTokenSource();
         var running = agent.RunAsync(cts.Token);

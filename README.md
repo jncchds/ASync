@@ -913,8 +913,8 @@ would not allow it):
   once, ignoring the conditions you leave ticked (all, unless you untick some).
 - **Conditions:** *Conditions…* on a folder (or the folder's device form in the web UI) chooses *On Wi-Fi* (not on
   mobile data or a metered hotspot), *While charging* and *When the battery is not low*. Scheduled runs and wake-ups wait
-  for them; the folder shows why it waits ("Waiting for Wi-Fi"). If a condition is lost during a sync, the sync stops: at once
-  when the phone leaves Wi-Fi, after about a minute when it is unplugged or the battery gets low. Nothing is lost: the folder
+  for them; the folder shows why it waits ("Waiting for Wi-Fi"). If a condition is lost during a sync, the sync stops: when the
+  phone is still off Wi-Fi after a few seconds (it pauses meanwhile, so nothing goes over mobile data), after about a minute when it is unplugged or the battery gets low. Nothing is lost: the folder
   goes on by itself once the condition holds again, and large files continue where they stopped. On a network that keeps changing
   it waits a little longer each time. Conditions you ignored in *Sync now* do not stop that sync, and
   what is left of it when it is interrupted ignores them too (for 12 hours at most, until you stop it or the app is closed). Computers honour the charging and
@@ -1100,7 +1100,7 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
 - **Conditions** (*Conditions…* on a folder, or the web UI): *Wi-Fi only* waits on cellular, on a phone's hotspot and in Low
   Data Mode; *while charging* waits off the charger (such a folder asks iOS for a slot of its own on external power); *battery not
   low* waits at 15 % or less and in Low Power Mode. They hold back the automatic runs; *Sync now* asks which to ignore. A sync
-  during which one is lost stops (leaving Wi-Fi: at once; power: after about a minute) and goes on when it holds again.
+  during which one is lost stops (leaving Wi-Fi: after a 5-second recheck; power: after about a minute) and goes on when it holds again.
 - **Reminder:** *Settings → Background sync → Remind me when nothing synced for* (3 days by default, *Never* to turn it off):
   the iPhone itself tells you when a folder has had no successful run for that long, even when nothing else works. The
   reminders arrive quietly in Notification Center until you tap *Allow* on the dashboard (once) for alerts on the Lock Screen;

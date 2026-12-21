@@ -302,6 +302,9 @@ public sealed class SyncAgent : IAsyncDisposable
     /// </summary>
     public IMediaLibrary? Media { get; init; }
 
+    /// <summary>How long a metered network must last before a Wi-Fi-only run stops (<see cref="RunGuard.DefaultNetworkRecheck"/>).</summary>
+    public TimeSpan NetworkRecheck { get; init; } = RunGuard.DefaultNetworkRecheck;
+
     private PhotoIndexer? _indexer;
     private long _indexTriggeredAt = long.MinValue / 2;
 
@@ -1504,7 +1507,7 @@ public sealed class SyncAgent : IAsyncDisposable
                     _agent.RaiseFolder(Folder.FolderId);
                     using var run = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     using var guard = !Folder.Paused && rules is { Any: true } && _agent.Conditions is { } watched
-                        ? new RunGuard(rules, watched, _agent.Clock, run)
+                        ? new RunGuard(rules, watched, _agent.Clock, run, _agent.NetworkRecheck)
                         : null;
                     _stopCause = StopCause.Person;
                     _run = run;

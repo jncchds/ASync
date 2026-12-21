@@ -2552,8 +2552,10 @@ revision, so the devices reload.
 - **During a run** (`RunGuard.cs`): each run that keeps conditions has a `RunGuard`, which cancels it when one is lost. It looks
   when the system reports a change (`IDeviceConditionsProbe.Watch`), every 30 s by itself, and for the network also **before every
   request to the folder's storage** (`RemoteStorageBackend.BeforeRequest`: each file, upload part, listing and retry), because the
-  event can come just after the switch and a retry must not go out over mobile data. The network stops a run at once; the charger and
-  the battery only after they were lost for a minute (`PowerGrace`: a loose cable). The run ends *Deferred* ("Stopped: no longer on
+  event can come just after the switch and a retry must not go out over mobile data. A metered network stops a run once it is still
+  metered after 5 s (`RunGuard.NetworkRecheck`, read again every second: a phone between two networks, or iOS's reading not yet
+  updated); requests block in `CheckNetwork` meanwhile, so nothing goes out over mobile data, and the stop line describes what the
+  device sees after the wait (`SyncAgent.NetworkRecheck`; zero in the agent's tests). The charger and the battery only after they were lost for a minute (`PowerGrace`: a loose cable). The run ends *Deferred* ("Stopped: no longer on
   Wi-Fi …"), is no failure (also when the broken transfer is noticed first), its transfers resume, and the folder shows
   *Waiting*. Conditions ignored by *Sync now* are not in the guard, so losing them changes nothing. A Sync now that
   does not get through (iOS's background time is over: `CancelRuns` with `StopCause.System`; a kept condition is lost or not there yet; failed;

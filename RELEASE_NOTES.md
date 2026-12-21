@@ -6,6 +6,8 @@
   data, a Wi-Fi that counts as metered, or a metered network), so it no longer seems to contradict the device's status at the end of the
   line, and the log no longer reads "stopped: Stopped: …". Open-layout Backup folders (photos) show their files and snapshots ("no
   snapshot yet" until the first one) instead of a deduplicated data figure, which is always about 0 B for them.
+- **No stop for a moment off Wi-Fi:** a Wi-Fi-only run that sees a metered network pauses and checks again for 5 seconds before it
+  stops; nothing goes over mobile data meanwhile. A phone switching networks, or a reading iOS has not updated yet, no longer stops it.
 - **iPhone: the photo library is read apart from the uploads:** reading a large library (minutes) no longer holds the uploads back or
   takes a run's few seconds. The app reads it by itself whenever it runs, even while a Wi-Fi-only folder waits for Wi-Fi, and the
   Photos folder uploads what is known so far straight away, again every 20 s as more is read; the first snapshot is made once the

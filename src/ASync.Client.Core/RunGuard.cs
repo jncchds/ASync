@@ -4,7 +4,9 @@ namespace ASync.Client.Core;
 
 /// <summary>
 /// Watches a folder's run conditions while it runs (AGENTS.md "Run conditions") and cancels the run once one of them no longer
-/// holds: the network at once, the charger and the battery after <see cref="PowerGrace"/> (a loose cable does not stop a sync).
+/// holds: the network after <see cref="NetworkRecheck"/> (a phone between two networks, or a reading iOS has not updated yet,
+/// does not stop a sync; no request goes out meanwhile), the charger and the battery after <see cref="PowerGrace"/> (a loose cable
+/// does not stop a sync).
 /// It looks when the system reports a change (<see cref="Look"/>, from <see cref="IDeviceConditionsProbe.Watch"/>), every
 /// <see cref="PollInterval"/>, and before every request to the folder's storage (<see cref="CheckNetwork"/>): the event can come
 /// just after the switch, and a retry must not go out over mobile data. Unknown values never stop a run.
@@ -13,6 +15,14 @@ public sealed class RunGuard : IDisposable
 {
     /// <summary>How long the charger or battery condition must be lost before the run stops.</summary>
     public static readonly TimeSpan PowerGrace = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// How long a metered network must last before a Wi-Fi-only run stops: requests wait meanwhile, and the network is read again
+    /// every <see cref="RecheckStep"/>.
+    /// </summary>
+    public static readonly TimeSpan DefaultNetworkRecheck = TimeSpan.FromSeconds(5);
+
+    public static readonly TimeSpan RecheckStep = TimeSpan.FromSeconds(1);
 
     /// <summary>How often a run looks by itself (the only way on systems whose events are not followed).</summary>
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
@@ -26,19 +36,27 @@ public sealed class RunGuard : IDisposable
     private readonly Lock _gate = new();
     private readonly ITimer _timer;
     private DateTimeOffset? _powerLostAt;
+    private DateTimeOffset? _meteredAt;
+    /// <summary>Not set while a metered network is being checked again: requests wait for it.</summary>
+    private readonly ManualResetEventSlim _settled = new(true);
     private bool _disposed;
     private volatile string? _lost;
 
     /// <param name="rules">The conditions this run keeps (without those a person ignored in Sync now).</param>
     /// <param name="run">Cancelled when one is lost.</param>
-    public RunGuard(RunConditionsDto rules, IDeviceConditionsProbe probe, TimeProvider clock, CancellationTokenSource run)
+    /// <param name="networkRecheck">Instead of <see cref="DefaultNetworkRecheck"/> (zero: a metered network stops the run at once).</param>
+    public RunGuard(RunConditionsDto rules, IDeviceConditionsProbe probe, TimeProvider clock, CancellationTokenSource run, TimeSpan? networkRecheck = null)
     {
         (_rules, _probe, _clock, _run) = (rules, probe, clock, run);
+        NetworkRecheck = networkRecheck ?? DefaultNetworkRecheck;
         _network = new RunConditionsDto(UnmeteredOnly: rules.UnmeteredOnly);
         // One-shot, set again by every look.
         _timer = clock.CreateTimer(_ => Look(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         Look();
     }
+
+    /// <summary>How long a metered network must last before the run stops.</summary>
+    public TimeSpan NetworkRecheck { get; }
 
     /// <summary>The run may use Wi-Fi only (the folder's condition, not ignored by the person who started it).</summary>
     public bool KeepsUnmetered => _rules.UnmeteredOnly;
@@ -53,12 +71,28 @@ public sealed class RunGuard : IDisposable
         lock (_gate)
         {
             if (_disposed || _lost is not null) return;
+            var next = PollInterval;
             if (RunConditions.Stopped(_network, now) is { } network)
             {
-                Stop(network);
-                return;
+                var at = _clock.GetUtcNow();
+                if (_meteredAt is null)
+                {
+                    _meteredAt = at;
+                    _settled.Reset();
+                }
+                var left = _meteredAt.Value + NetworkRecheck - at;
+                if (left <= TimeSpan.Zero)
+                {
+                    Stop(network); // with what the device sees now, after the wait
+                    return;
+                }
+                next = left < RecheckStep ? left : RecheckStep;
             }
-            var next = PollInterval;
+            else if (_meteredAt is not null)
+            {
+                _meteredAt = null; // Wi-Fi again within the wait: the run goes on
+                _settled.Set();
+            }
             if (RunConditions.Stopped(_rules, now) is { } power)
             {
                 var at = _clock.GetUtcNow();
@@ -80,17 +114,27 @@ public sealed class RunGuard : IDisposable
     /// Before a request to the storage (each file, upload part and retry): stops the run and throws
     /// <see cref="OperationCanceledException"/> when its network condition no longer holds.
     /// </summary>
+    /// <remarks>
+    /// While a metered network is checked again (<see cref="NetworkRecheck"/>) it blocks until that is decided: nothing goes out over
+    /// mobile data, and nothing is stopped for a moment's reading.
+    /// </remarks>
     public void CheckNetwork()
     {
         if (_lost is null && _rules.UnmeteredOnly && RunConditions.Stopped(_network, ReadOrUnknown(_probe)) is { } why)
-            lock (_gate)
-                if (!_disposed && _lost is null) Stop(why);
+        {
+            Look(); // starts the recheck, or ends it
+            // The guard's timer decides; real time bounds the wait in case that clock does not move.
+            if (!_settled.Wait(NetworkRecheck + TimeSpan.FromSeconds(5), _run.Token))
+                lock (_gate)
+                    if (!_disposed && _lost is null) Stop(why);
+        }
         if (_lost is { } lost) throw new OperationCanceledException(lost, _run.Token);
     }
 
     private void Stop(string why)
     {
         _lost = why;
+        _settled.Set();
         // Not Cancel(): its callbacks would run here, under the lock and perhaps on a phone's main thread.
         _ = _run.CancelAsync();
     }
@@ -106,6 +150,7 @@ public sealed class RunGuard : IDisposable
     public void Dispose()
     {
         lock (_gate) _disposed = true;
+        _settled.Set(); // a request still waiting goes on: the run is over
         _timer.Dispose();
     }
 }
