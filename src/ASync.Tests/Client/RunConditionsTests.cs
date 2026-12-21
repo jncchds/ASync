@@ -37,6 +37,18 @@ public class RunConditionsTests : IDisposable
         Assert.Equal((false, true, true), RunConditions.Supported(new DeviceConditions(null, true, false)));
     }
 
+    [Fact]
+    public void AStop_SaysWhichNetworkTheDeviceSaw()
+    {
+        var wifiOnly = new RunConditionsDto(UnmeteredOnly: true);
+        Assert.StartsWith("Stopped: no longer on Wi-Fi (on mobile data;",
+            RunConditions.Stopped(wifiOnly, new DeviceConditions(true, true, false) { Network = NetworkKind.Cellular }));
+        Assert.StartsWith("Stopped: this Wi-Fi counts as metered (a hotspot or Low Data Mode;",
+            RunConditions.Stopped(wifiOnly, new DeviceConditions(true, true, false) { Network = NetworkKind.WiFi }));
+        Assert.StartsWith("Stopped: no longer on Wi-Fi (the network counts as metered;", RunConditions.Stopped(wifiOnly, new DeviceConditions(true, true, false)));
+        Assert.Null(RunConditions.Stopped(wifiOnly, new DeviceConditions(false, true, false) { Network = NetworkKind.WiFi }));
+    }
+
     private string PowerSupply(params (string Name, Dictionary<string, string> Files)[] supplies)
     {
         var root = Path.Combine(_dir.Path, $"power-{Guid.NewGuid():N}");

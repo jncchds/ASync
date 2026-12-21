@@ -6,7 +6,9 @@ namespace ASync.Contracts;
 /// <paramref name="Files"/> are everything under the folder's root. Plain folders: <paramref name="HistoryBytes"/> of that
 /// is versions, trash and unfinished uploads (<c>.async/</c>). Backup folders with standard encryption:
 /// <paramref name="DataBytes"/> = the deduplicated content (every distinct chunk once, before compression and encryption)
-/// and <paramref name="Snapshots"/>; null when the server cannot read the repository (end-to-end).
+/// and <paramref name="Snapshots"/>; null when the server cannot read the repository (end-to-end). Open-layout Backup
+/// folders: <paramref name="Files"/> without <c>.async/</c> and <paramref name="Snapshots"/>, no <paramref name="DataBytes"/>
+/// (their history holds only the snapshots' file lists).
 /// </summary>
 public record FolderUsageDto(
     int FolderId, long Bytes, long Files, long? HistoryBytes, long? DataBytes, int? Snapshots, long PendingBytes,

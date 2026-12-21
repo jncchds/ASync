@@ -225,7 +225,7 @@ Implemented (gap item 7, usage, quotas and health), see "Storage usage, quotas a
 - **FolderUsage** (key FolderId, cascade with the folder; `src/ASync.Core/Models/FolderUsage.cs`): Bytes, Files (the
   last usage scan: everything under the folder's root), HistoryBytes (plain folders: the part under `.async/`),
   DataBytes and Snapshots (standard-encryption Backup folders: distinct chunk content before compression, from the
-  index), PendingBytes (uploads the gateway accepted since the scan), ScannedAt (null = never counted), ScanError,
+  index; open-layout Backup folders: Snapshots only, and Files without `.async/`), PendingBytes (uploads the gateway accepted since the scan), ScannedAt (null = never counted), ScanError,
   UpdatedAt. Used = Bytes + PendingBytes.
 - **AppUser.QuotaBytes**: the most the person may store over all their folders (null = no limit).
 - **AlertIncident**: FolderId is now nullable (quota and storage problems are not about one folder), plus

@@ -1,5 +1,12 @@
 # Release notes
 
+## v1.10.0 — 2026-12-21
+
+- **Clearer stop lines and folder sizes:** a run stopped for its Wi-Fi-only condition now says what the device saw at that moment (mobile
+  data, a Wi-Fi that counts as metered, or a metered network), so it no longer seems to contradict the device's status at the end of the
+  line, and the log no longer reads "stopped: Stopped: …". Open-layout Backup folders (photos) show their files and snapshots ("no
+  snapshot yet" until the first one) instead of a deduplicated data figure, which is always about 0 B for them.
+
 ## v1.9.0 — 2026-12-20
 
 - **iPhone uploads go on while the app is closed or the phone is locked:** new files of Backup folders, photos above all, are now handed

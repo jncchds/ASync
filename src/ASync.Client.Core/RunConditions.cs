@@ -68,8 +68,15 @@ public static class RunConditions
     public static string? Stopped(RunConditionsDto? rules, DeviceConditions now)
     {
         if (Blocked(rules, now) is null) return null;
+        // Says what the device saw at that moment: the log line's status is read a little later and may show Wi-Fi again.
         if (rules!.UnmeteredOnly && now.Metered == true)
-            return "Stopped: no longer on Wi-Fi (this folder syncs only on unmetered networks); it continues on Wi-Fi";
+            return now.Network switch
+            {
+                NetworkKind.Cellular => "Stopped: no longer on Wi-Fi (on mobile data; this folder syncs only on unmetered networks); it continues on Wi-Fi",
+                NetworkKind.WiFi => "Stopped: this Wi-Fi counts as metered (a hotspot or Low Data Mode; this folder syncs only on unmetered networks); "
+                                    + "it continues on an unmetered network",
+                _ => "Stopped: no longer on Wi-Fi (the network counts as metered; this folder syncs only on unmetered networks); it continues on Wi-Fi",
+            };
         if (rules.ChargingOnly && now.Charging == false)
             return "Stopped: no longer charging (this folder syncs only while charging); it continues on the charger";
         return now.LowPowerMode ? "Stopped: Low Power Mode is on; it continues when that is off"

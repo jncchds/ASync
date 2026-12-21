@@ -486,6 +486,22 @@ public class UploadTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AScanOfAnOpenLayoutBackup_CountsItsFilesWithoutTheHistory_AndNoDataFigure()
+    {
+        (_folder.Mode, _folder.Layout) = (SyncMode.Backup, FolderLayout.Open);
+        var client = Client();
+        await client.WriteAsync("2026/12/IMG_1.HEIC", new MemoryStream(new byte[3000]));
+        await client.WriteAsync("2026/12/IMG_2.HEIC", new MemoryStream(new byte[2000]));
+        Directory.CreateDirectory(Path.Combine(Root, ".async", "history"));
+        await File.WriteAllBytesAsync(Path.Combine(Root, ".async", "history", "config"), new byte[100]);
+        Assert.True(await _usageService.ScanFolderAsync(_folder, default));
+        var row = _usage.Rows[_folder.Id];
+        Assert.Equal((5100L, 2L), (row.Bytes, row.Files));
+        Assert.Null(row.DataBytes);
+        Assert.Null(row.HistoryBytes);
+    }
+
+    [Fact]
     public async Task AScan_KeepsUploadsThatArriveWhileItRuns()
     {
         await _usage.AddPendingAsync(_folder.Id, 100, _clock.GetUtcNow().UtcDateTime);
