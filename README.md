@@ -396,6 +396,10 @@ with it off, the web UI shows the last album list the phone reported and you can
   downloads only on Wi-Fi, also when you tap *Back up now*. *Download originals from iCloud* on the Photos screen (on by default,
   for this iPhone) turns that off: such photos then wait until they are on the iPhone. A photo that cannot come down now is simply
   backed up on a later run; the backup says how many wait, and nothing already backed up is lost or taken for deleted.
+- **A large library, the first time:** iOS lists a photo's files only one photo at a time, minutes for tens of thousands. ASync
+  reads the library by itself whenever it runs (also while a *Wi-Fi only* folder waits for Wi-Fi) and uploads what it has read so
+  far at once, again every 20 seconds as it reads more; the folder's log says how far the reading is. The first snapshot is made
+  once the whole library is read; until then nothing is deleted from the storage, and the web UI shows *no snapshot yet*.
 - **New photos** start a backup within seconds while ASync is open; otherwise they are backed up in iOS's background slots and
   whenever you open ASync (see [Background sync on iOS](#background-sync-on-ios)).
 - **Restore into the library** puts each photo back with its date, location and favourite mark, a Live Photo as a Live Photo again

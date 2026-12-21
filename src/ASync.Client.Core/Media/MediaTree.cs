@@ -58,6 +58,20 @@ public sealed class MediaTree : ILocalTree
         }, ct);
     }
 
+    /// <summary>
+    /// Whether the whole library is known (<see cref="PhotoIndexer"/> reads it apart from the run): reads at most one small batch
+    /// itself. <paramref name="known"/> and <paramref name="all"/> say how far it is when it is not.
+    /// </summary>
+    public bool IsRead(out int known, out int all, CancellationToken ct = default)
+    {
+        (known, all) = (0, 0);
+        if (_library.Access is MediaAccess.None or MediaAccess.Unsupported) return true; // listing it says why
+        var (k, a) = (0, 0);
+        var done = _library.Scan(TimeSpan.Zero, (n, of) => (k, a) = (n, of), ct);
+        (known, all) = (k, a);
+        return done;
+    }
+
     /// <summary>Reads the library to its end (it can be stopped, and goes on where it was the next time).</summary>
     public void ReadLibrary(RunProgress? progress = null, CancellationToken ct = default)
     {

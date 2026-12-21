@@ -164,7 +164,11 @@ public static class IosBackground
         _ = Task.Run(async () =>
         {
             var ok = false;
-            try { ok = await RunTaskAsync(kind, expired.Token); }
+            try
+            {
+                ok = await RunTaskAsync(kind, expired.Token);
+                if (kind != IosTaskKind.Refresh) await KeepReadingPhotosAsync(expired.Token);
+            }
             catch (Exception e) { Log($"Background: the {kind} task failed: {e}"); }
             finally
             {
@@ -172,6 +176,19 @@ public static class IosBackground
                 task.SetTaskCompleted(ok);
             }
         });
+    }
+
+    /// <summary>
+    /// A processing task's minutes go on reading the photo library while it is not all known, and on the uploads the indexer starts
+    /// as it reads (the Photos folders run again by themselves); until iOS ends the task.
+    /// </summary>
+    private static async Task KeepReadingPhotosAsync(CancellationToken expired)
+    {
+        if (_runtime is not { } runtime || !runtime.ReadingPhotos) return;
+        Log("Background: reading the photo library while the task lasts.");
+        while (!expired.IsCancellationRequested && (runtime.ReadingPhotos || runtime.AnyActive))
+            await Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None);
+        if (expired.IsCancellationRequested && runtime.AnyActive) StopRuns(runtime); // cleanly, before iOS suspends the app
     }
 
     /// <summary>One task's runs (the real BGTask, or the automation's stand-in for the simulator).</summary>

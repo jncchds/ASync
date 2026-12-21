@@ -98,6 +98,9 @@ public sealed record BackupJobResult(Snapshot Snapshot, int Forgotten, bool Unch
     /// <summary>How the folder was walked ("full scan (why)", "N changed paths").</summary>
     public string Scan { get; init; } = "full scan";
 
+    /// <summary>A Photos run before the whole library was read (no snapshot): how many assets were known, and how many there are.</summary>
+    public (int Known, int All)? Reading { get; init; }
+
     public void Deconstruct(out Snapshot snapshot, out int forgotten)
     {
         snapshot = Snapshot;

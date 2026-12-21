@@ -302,6 +302,46 @@ public sealed class SyncAgent : IAsyncDisposable
     /// </summary>
     public IMediaLibrary? Media { get; init; }
 
+    private PhotoIndexer? _indexer;
+    private long _indexTriggeredAt = long.MinValue / 2;
+
+    /// <summary>Reads <see cref="Media"/> apart from the runs (open-layout Photos folders upload from it as it grows); null without a library.</summary>
+    public PhotoIndexer? Indexer
+    {
+        get
+        {
+            if (Media is null) return null;
+            if (Volatile.Read(ref _indexer) is { } made) return made;
+            var indexer = new PhotoIndexer(Media, _logger);
+            if (Interlocked.CompareExchange(ref _indexer, indexer, null) is { } other) return other;
+            indexer.Read += LibraryRead;
+            return indexer;
+        }
+    }
+
+    /// <summary>The open-layout Photos folders that upload from what the indexer read.</summary>
+    private static bool ReadsFromIndex(DeviceFolderDto f) =>
+        f is { Kind: FolderKind.Photos, Mode: SyncMode.Backup, Layout: FolderLayout.Open, Paused: false };
+
+    /// <summary>More of the library is known: its folders run (at most every <see cref="IndexRunEvery"/> until all is read).</summary>
+    private void LibraryRead(bool done)
+    {
+        var now = Environment.TickCount64;
+        if (!done && now - Interlocked.Read(ref _indexTriggeredAt) < (long)IndexRunEvery.TotalMilliseconds) return;
+        Interlocked.Exchange(ref _indexTriggeredAt, now);
+        foreach (var worker in _workers.Values.Where(w => ReadsFromIndex(w.Folder)))
+            worker.Trigger(done ? "photo library read" : "more of the photo library read");
+    }
+
+    /// <summary>How often the indexer runs the Photos folders while it reads the library.</summary>
+    public static readonly TimeSpan IndexRunEvery = TimeSpan.FromSeconds(20);
+
+    /// <summary>Starts reading the library when a folder uploads from it.</summary>
+    private void EnsureIndexed()
+    {
+        if (_workers.Values.Any(w => ReadsFromIndex(w.Folder))) Indexer?.Ensure(_stop.Token);
+    }
+
     /// <summary>The system's uploads (iOS), which go on while the app is suspended. Null: runs do all uploads.</summary>
     public ISystemUploads? SystemUploads { get; init; }
 
@@ -529,8 +569,11 @@ public sealed class SyncAgent : IAsyncDisposable
                     var open = await RepositoryAccess.OpenFolderAsync(_api, _store, folder, backend, ct);
                     // Contacts and calendars are small: the run has sent them before the system would have begun.
                     var handOff = collection is null ? HandOffFor(folder, open, guard) : null;
+                    var fromIndex = photos is not null && Indexer is not null;
                     var run = await new OpenBackupJob(open, folder, identity.DeviceId, identity.DeviceName, tree, _store.StateDirectory(folder.FolderId))
-                        { Changes = treeChanges, HandOff = handOff }.RunAsync(progress, ct);
+                        { Changes = treeChanges, HandOff = handOff, LibraryReadElsewhere = fromIndex }.RunAsync(progress, ct);
+                    // A few new photos the run read itself; more go to the indexer, which runs the folder again as it reads them.
+                    if (run.Backup.Reading is not null) Indexer!.Ensure(_stop.Token);
                     if (handOff is { Unsupported: true }) _noUploadTickets = true;
                     (synced, backup) = (run.Sync, run.Backup);
                 }
@@ -543,9 +586,12 @@ public sealed class SyncAgent : IAsyncDisposable
                 var s = snapshot.Stats;
                 // Files the library could not give now (iCloud-only originals): kept from earlier snapshots, read next run, no error.
                 List<string> errors = [.. ((IEnumerable<string>)(synced?.Errors ?? [])).Concat(s.Errors).Where(e => photos is null || !photos.IsPostponed(e))];
-                var counts = photos?.Counts(synced?.Pending);
+                // Before the whole library is read its counts would make the run read the rest itself.
+                var counts = backup.Reading is null ? photos?.Counts(synced?.Pending) : null;
                 var items = collection?.Counts();
-                var message = (snapshot.Id.Length == 0 ? "No snapshot yet: " : backup.Unchanged
+                var message = (backup.Reading is { } reading
+                                  ? $"No snapshot yet, the photo library is being read ({reading.Known:N0} of {reading.All:N0} photos and videos): "
+                                  : snapshot.Id.Length == 0 ? "No snapshot yet: " : backup.Unchanged
                                   ? $"No changes since snapshot {ASync.Engine.Repository.Repository.ShortSnapshotId(snapshot.Id)}: "
                                   : $"Snapshot {ASync.Engine.Repository.Repository.ShortSnapshotId(snapshot.Id)}: ") +
                               (counts is { } c
@@ -1096,6 +1142,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 if (RunAtStart || _loaded) worker.Trigger("started");
             }
             _loaded = true;
+            EnsureIndexed();
             if (changed) Raise(StatusChanged);
         }
         finally

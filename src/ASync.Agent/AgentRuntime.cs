@@ -523,6 +523,9 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     /// <summary>Whether a folder is running now.</summary>
     public bool AnyActive => _agent?.AnyActive == true;
 
+    /// <summary>The photo library is being read apart from the runs (<see cref="SyncAgent.Indexer"/>).</summary>
+    public bool ReadingPhotos => _agent?.Indexer is { } indexer && !indexer.Reading.IsCompleted;
+
     /// <summary>
     /// An automatic run of one folder (background work, a wake-up), with its run conditions; waits for the device's agent to
     /// start and load the folder (up to <paramref name="startTimeout"/>). Throws <see cref="ControlException"/> when there is

@@ -3099,10 +3099,16 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
 - **The session (`Uploads.cs`):** identifier `ua.pp.chds.async.uploads`, not discretionary; *Wi-Fi only* = neither expensive nor
   constrained networks; charging and battery are checked when files are handed over. `handleEventsForBackgroundURLSession` runs the folders
   concerned for at most 18 s: they record what arrived and hand over the next files. A force-quit makes iOS drop the uploads.
-- **Photos, before the whole library is read:** PhotoKit tells an asset's files only asset by asset, minutes for a large library.
+- **Photos: the library is read apart from the runs:** PhotoKit tells an asset's files only asset by asset, minutes for a large library.
   `IMediaLibrary.Scan` reads them in batches, the oldest first, and keeps them in `ios-photo-index.json` (less what left the library).
-  `OpenBackupJob` uploads what is known after 3 s, then in longer slices (`SyncOptions.Partial`: such a pass deletes and forgets
-  nothing); the snapshot is made once the library is known. Repository-layout folders read the library to its end first, and store an
+  The agent's `PhotoIndexer` (`SyncAgent.Indexer`) does the reading by itself, in slices of 3 s doubling to 30 s, whenever the app runs:
+  after the folder list loads and when a run finds the library incomplete. It needs no network and keeps no run condition (it touches
+  nothing on the server). An open-layout Photos run (`OpenBackupJob.LibraryReadElsewhere`) reads at most one batch itself
+  (`MediaTree.IsRead`): while the library is not all known it only uploads what is (`SyncOptions.Partial`: deletes and forgets nothing),
+  makes no snapshot and reports how far the reading is ("No snapshot yet, the photo library is being read (n of m …)"). The indexer
+  runs those folders again as it reads (at most every 20 s) and once it is done; then the run makes the snapshot. A processing task
+  stays while the library is being read or a folder runs, until iOS ends it. Without the agent (tests, `OpenBackupJob` alone) the
+  run reads in slices itself, as before. Repository-layout folders read the library to its end first, and store an
   index of the finished packs every 10 s (`BackupOptions.CheckpointEvery`), so that a stopped run's data is not sent again.
 - **Not proven yet:** the simulator runs the session (CI), but how iOS treats it on a locked iPhone has to be seen on a real one.
 

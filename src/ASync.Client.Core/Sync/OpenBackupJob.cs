@@ -24,6 +24,12 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
     /// <summary>Takes uploads of new files over, so they go on without the app (iOS). Null: the run does them all.</summary>
     public IUploadHandOff? HandOff { get; init; }
 
+    /// <summary>
+    /// The photo library is read apart from the run (<see cref="PhotoIndexer"/>): a run before it is all known uploads what is known
+    /// and makes no snapshot; the indexer runs the folder again as it reads more. False: the run reads the library itself, in slices.
+    /// </summary>
+    public bool LibraryReadElsewhere { get; init; }
+
     /// <summary>The first slice of a photo library that is not known yet; what it finds is uploaded, then each slice is twice as long.</summary>
     public TimeSpan FirstScan { get; init; } = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan LongestScan = TimeSpan.FromMinutes(1);
@@ -52,7 +58,17 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
         var photos = local as MediaTree;
         var media = photos is null ? null : OpenMedia.Load(stateDirectory);
         var (early, earlyBytes) = (0, 0L);
-        if (photos is not null)
+        if (photos is not null && LibraryReadElsewhere && !photos.IsRead(out var known, out var all, ct))
+        {
+            // Only uploads, of what the indexer knows so far: nothing is deleted or forgotten and no snapshot is made until all is known.
+            progress?.Step("Uploading the photos read so far");
+            var part = photos.Partial();
+            await media!.PlaceAsync(part, open.Live, folder.PathTemplate, deviceName, SamePhotoAsync, ct);
+            var sent = await SyncAsync(part, partial: true);
+            var none = new Snapshot { Id = "", Time = DateTimeOffset.UtcNow, Tree = default, Source = OpenFolder.SnapshotSource };
+            return new Result(sent, new BackupJobResult(none, 0, Unchanged: true) { Scan = sent.Scan, Reading = (known, all) });
+        }
+        if (photos is not null && !LibraryReadElsewhere)
         {
             // A large library takes minutes to read the first time, longer than iOS gives the app in the background: what is known
             // after each slice is uploaded before the next. Only uploads: what is not known yet is not deleted.

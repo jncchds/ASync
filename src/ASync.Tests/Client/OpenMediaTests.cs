@@ -174,6 +174,46 @@ public sealed class OpenMediaTests : IDisposable
     }
 
     [Fact]
+    public async Task WithTheLibraryReadApart_ARunUploadsWhatIsKnown_AndMakesTheSnapshotOnceAllIs()
+    {
+        for (var i = 1; i <= 6; i++) _lib.Add($"IMG_{i}.JPG", TestData.Random(3_000, i), March.AddHours(i), []);
+        _lib.ScanPerSlice = 2;
+        var open = await CreateAsync();
+        OpenBackupJob Apart() => new(open, Folder(), Phone, "iPhone", new MediaTree(_lib, null, "test-library"), _state.Path) { LibraryReadElsewhere = true };
+
+        // The run reads one small batch itself, uploads it and stops there: no snapshot, nothing deleted.
+        var first = await Apart().RunAsync();
+        Assert.Equal((2, 6), first.Backup.Reading);
+        Assert.Equal("", first.Backup.Snapshot.Id);
+        Assert.Equal((2, 0), (first.Sync.Uploaded, first.Sync.DeletedRemote));
+        Assert.Empty(await open.History.ListSnapshotsAsync());
+        Assert.Equal(1, _lib.Scans);
+
+        // The indexer reads the rest apart from any run.
+        var indexer = new PhotoIndexer(_lib);
+        var reads = new List<bool>();
+        indexer.Read += reads.Add;
+        indexer.Ensure(CancellationToken.None);
+        await indexer.Reading;
+        Assert.True(indexer.Complete);
+        Assert.Equal((6, 6), indexer.Counts);
+        Assert.Equal([false, true], reads); // a slice that read more, then all of it
+
+        var second = await Apart().RunAsync();
+        Assert.Null(second.Backup.Reading);
+        Assert.Equal(4, second.Sync.Uploaded);
+        Assert.NotEqual("", second.Backup.Snapshot.Id);
+        Assert.Equal(6, (await open.FilesAsync(second.Backup.Snapshot)).Keys.Count(k => !k.StartsWith('.')));
+        Assert.All(_lib.Reads.Values, n => Assert.Equal(2, n)); // once to send it, once for the snapshot's hash
+
+        // A library that has nothing new: a look runs nothing.
+        reads.Clear();
+        indexer.Ensure(CancellationToken.None);
+        await indexer.Reading;
+        Assert.Empty(reads);
+    }
+
+    [Fact]
     public async Task PhotosThatArriveDuringTheRun_AreInTheNextSnapshotWithTheirSidecars_NotInThisOneWithout()
     {
         for (var i = 1; i <= 3; i++) _lib.Add($"IMG_{i}.JPG", TestData.Random(3_000, i), March.AddHours(i), []);
