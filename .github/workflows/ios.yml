@@ -1,36 +1,23 @@
 name: iOS
 
 # The iOS app (src/ASync.App.iOS) builds only on a Mac, so on GitHub's macOS runners. They cost nothing for a public repository,
-# but they are few and the work is slow, so the macOS jobs run only when asked for (AGENTS.md "Packaging and CI", iOS):
-#   - a push to an ios-ci/** branch: an explicit request (`git push origin HEAD:ios-ci/<name>`, deleted afterwards), how an
-#     agent, which may not use workflow_dispatch, asks for a run when its iOS work is ready. With "screenshots" in the branch's
-#     name the smoke test also takes every screenshot (about 10 minutes more); ios-ci/<name>-only-background (or photos, contacts,
-#     files, several joined with "-") runs just those parts and no device build, for trying a fix: it proves nothing for a release;
-#   - a push to main that changes the iOS head or how it is built (the `decide` job's list), so merges of other work do not
-#     start a Mac; the shared code is covered on every push by the Linux `check` job;
-#   - a version tag: TestFlight, and the unsigned .ipa attached to that tag's GitHub Release once docker-publish.yml has
-#     published it (the desktop and Android release never waits for macOS);
-#   - testflight-refresh.yml: the last release built again for TestFlight, whose builds expire (workflow_call with `ref`);
-#   - pull requests touching the iOS head, and workflow_dispatch (for a person).
-# Two macOS jobs side by side: `simulator` (the smoke test) and `device` (the .ipa files, signing, App Store Connect). The smoke
-# test is skipped when the same sources passed it before: the artifact ios-smoke-<hash of the sources> is the proof, so a tag
-# right after a green ios-ci/** run only builds and uploads. The simulator's app is kept as well (ios-app-<hash>, a week): when
-# only the test changed, the next run takes it instead of building.
+# but they are few and the work is slow, so each state of the sources is built and tested once (.github/scripts/ci-parts.mjs,
+# parts ios-sim and ios; AGENTS.md "Packaging and CI"). It runs
+#   - as a part of docker-publish.yml (ci/<task> branches, main, pull requests, tags), once the tests on Linux have passed and
+#     only when something of it changed. A tag normally finds it all done and starts no Mac;
+#   - for a push to an ios-ci/** branch, by itself: with "screenshots" in the branch's name the smoke test also takes every
+#     screenshot (about 10 minutes more); ios-ci/<name>-only-background (or photos, contacts, files, several joined with "-")
+#     runs just those parts and no device build, for trying a fix: it proves nothing for a release;
+#   - for testflight-refresh.yml: the last release built again for TestFlight, whose builds expire (`ref`);
+#   - by hand (workflow_dispatch).
+# Two macOS jobs side by side: `simulator` (the smoke test) and `device`: the .ipa files. The unsigned one goes to the GitHub
+# Release, the signed one, checked by App Store Connect, to TestFlight, both when the version's tag is pushed. The simulator's
+# app is kept as well (ios-app-<hash>): when only the test changed, the next run takes it instead of building.
 # No schedules here. A newer push to the same ref cancels the run before it.
 on:
   push:
     branches:
-      - main
       - 'ios-ci/**'
-    tags:
-      - 'v*'
-  pull_request:
-    paths:
-      - 'src/ASync.App.iOS/**'
-      - 'src/ASync.App.iOS.FileProvider/**'
-      - '.github/workflows/ios.yml'
-      - 'scripts/*ios*.sh'
-      - 'scripts/lib/*.sh'
   workflow_dispatch:
     inputs:
       screenshots:
@@ -40,9 +27,9 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: The version tag to build again for TestFlight
+        description: A version tag to build again and upload to TestFlight (testflight-refresh.yml)
         type: string
-        required: true
+        default: ''
 
 concurrency:
   # github.workflow: the caller's name with workflow_call, so a push to main does not cancel a TestFlight refresh.
@@ -60,77 +47,57 @@ env:
   # runner image that has it; scripts/check-ios.sh compiles against the same reference pack. Move all of them together.
   IOS_WORKLOAD_SET: '10.0.116.1'  # the NuGet package Microsoft.NET.Workloads.10.0.100 10.116.1: Microsoft.NET.Sdk.iOS 27.2.10029
   XCODE: '/Applications/Xcode_27.2.app'
-  # A version to publish (a tag, or the tag to refresh), not a check.
-  RELEASE: ${{ (github.ref_type == 'tag' || inputs.ref != '') && '1' || '' }}
+  # A released version built again for TestFlight.
+  REFRESH: ${{ inputs.ref != '' && '1' || '' }}
 
 jobs:
-  # Whether this push needs the Mac: always for ios-ci/**, tags, pull requests (already path-filtered) and manual runs; for
-  # main only when the iOS head or its build changed.
+  # Which of the Mac jobs these sources still need.
   decide:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
-      # A merge to main of sources that passed on their ios-ci/** branch needs no Mac again.
-      mac: ${{ steps.decide.outputs.mac == 'true' && !(github.ref == 'refs/heads/main' && inputs.ref == '' && steps.smoke.outputs.needed == 'false') }}
       smoke: ${{ steps.smoke.outputs.needed }}
+      device: ${{ steps.smoke.outputs.device }}
       only: ${{ steps.smoke.outputs.only }}
       app: ${{ steps.smoke.outputs.app }}
       app_run: ${{ steps.smoke.outputs.app_run }}
-      sources: ${{ steps.smoke.outputs.sources }}
       screenshots: ${{ steps.smoke.outputs.screenshots }}
+      # No proof or package is kept from a run of some parts (ci/<task>-only-ios too).
+      keep: ${{ steps.smoke.outputs.only == '' && steps.plan.outputs.only == '' }}
+      proof: ${{ steps.plan.outputs.artifacts && fromJSON(steps.plan.outputs.artifacts)['ios-sim'] }}
+      package: ${{ steps.plan.outputs.artifacts && fromJSON(steps.plan.outputs.artifacts).ios }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
 
-      - id: decide
+      - id: plan
+        name: What was done before
+        if: env.REFRESH == ''
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          mac=true
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
-            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
-              echo "A new main: running."
-            else
-              changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --paginate --jq '.files[].filename')
-              relevant=$(printf '%s\n' "$changed" | grep -E '^(src/ASync\.App\.iOS(\.FileProvider)?/|scripts/([^/]*ios[^/]*|lib/[^/]*)\.sh$|\.github/workflows/ios\.yml$|Directory\.(Packages|Build)\.props$)' || true)
-              if [ -z "$relevant" ]; then
-                mac=false
-                echo "Nothing of the iOS head or its build changed: no Mac (the check job compiles the head and runs its tests)."
-              else
-                printf 'iOS changes:\n%s\n' "$relevant"
-              fi
-            fi
-          fi
-          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+        run: node .github/scripts/ci-parts.mjs plan --quiet
 
-      # Everything the smoke test runs: the sources (without the tests and the other heads) and its own scripts, not VERSION.
       - id: smoke
-        name: Whether these sources passed the smoke test before
+        name: What to do
         env:
           GH_TOKEN: ${{ github.token }}
-          REFRESH: ${{ inputs.ref }}
-          SCREENSHOTS: ${{ inputs.screenshots == true || contains(github.ref_name, 'screenshots') }}
+          SIM: ${{ steps.plan.outputs.ios_sim }}
+          IPA: ${{ steps.plan.outputs.ios_ipa }}
+          SCREENSHOTS: ${{ inputs.screenshots == true || (startsWith(github.ref, 'refs/heads/ios-ci/') && contains(github.ref_name, 'screenshots')) }}
         run: |
-          sources=$(git ls-tree -r HEAD -- src scripts Directory.Build.props Directory.Packages.props \
-            | grep -vE $'\t(src/ASync\\.(Tests|App\\.Tests|App\\.Desktop|App\\.Android)/|scripts/)' \
-            | cat - <(git ls-tree -r HEAD -- scripts | grep -E $'\tscripts/(smoke-ios|package-ios|lib/|web-shot)') <(grep -E '^  (IOS_WORKLOAD_SET|XCODE):' .github/workflows/ios.yml) | sha256sum | cut -c1-16)
-          needed=true
+          needed=$SIM
+          device=$IPA
           # ios-ci/<name>-only-background-files: just those parts of the smoke test.
           only=""
           if [[ "$GITHUB_REF" == refs/heads/ios-ci/*-only-* ]]; then only=$(tr '-' ' ' <<<"${GITHUB_REF##*-only-}"); fi
-          # Only proofs of this repository's own runs count, not a fork's pull request.
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ios-smoke-$sources" \
-            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
           if [ -n "$REFRESH" ]; then
-            needed=false; echo "A release built again: it was tested when it was released."
+            needed=false; device=true; echo "A release built again: it was tested when it was released."
           elif [ -n "$only" ]; then
-            echo "Only these parts: $only."
+            needed=true; device=false; echo "Only these parts: $only."
           elif [ "$SCREENSHOTS" = true ]; then
-            echo "Screenshots asked for: running the smoke test."
-          elif [ -n "$passed" ]; then
-            needed=false; echo "The same sources ($sources) passed the smoke test in run $passed."
+            needed=true; echo "Screenshots asked for: running the smoke test."
           fi
           # What the simulator's app is built from, and a run that built just that and kept it.
           app=$(git ls-tree -r HEAD -- src/ASync.App.iOS src/ASync.App.iOS.FileProvider src/ASync.App src/ASync.Agent src/ASync.Agent.Control \
@@ -140,11 +107,13 @@ jobs:
             --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
           echo "The simulator's app $app: $([ -n "$app_run" ] && echo "built in run $app_run" || echo "to be built")"
           { echo "only=$only"; echo "app=$app"; echo "app_run=$app_run"; } >> "$GITHUB_OUTPUT"
-          { echo "needed=$needed"; echo "sources=$sources"; echo "screenshots=$SCREENSHOTS"; } >> "$GITHUB_OUTPUT"
+          { echo "needed=$needed"; echo "device=$device"; echo "screenshots=$SCREENSHOTS"; } >> "$GITHUB_OUTPUT"
+          echo "Smoke test: $needed. The .ipa files: $device."
 
-  # On Linux, every time: the iOS head compiled against the iOS reference assemblies, and its shared code's tests.
+  # On Linux, before any Mac: the iOS head compiled against the iOS reference assemblies, and its shared code's tests.
   check:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       HAS_APPSTORE_API: ${{ secrets.APPSTORE_API_KEY_P8 != '' }}
     outputs:
@@ -161,11 +130,11 @@ jobs:
           dotnet-version: '10.0.1xx'
 
       - name: NuGet cache
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5 # docker-publish.yml's, written on main only
         with:
           path: ~/.nuget/packages
-          key: nuget-ios-check-${{ hashFiles('Directory.Packages.props', '**/*.csproj') }}
-          restore-keys: nuget-ios-check-
+          key: nuget-Linux-newest
+          restore-keys: nuget-Linux-
 
       - name: Compile the iOS head (scripts/check-ios.sh)
         run: scripts/check-ios.sh
@@ -185,16 +154,16 @@ jobs:
           if [ "$HAS_APPSTORE_API" = true ]; then
             version=$(dotnet run scripts/testflight.cs -- next --version "$version")
             dotnet run scripts/testflight.cs -- status
-            if [ -z "$RELEASE" ]; then dotnet run scripts/testflight.cs -- release --version "$version" --dry-run; fi
+            if [ -z "$REFRESH" ]; then dotnet run scripts/testflight.cs -- release --version "$version" --dry-run; fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   # The app on a simulator against a real server.
   simulator:
     needs: [decide, check]
-    if: needs.decide.outputs.mac == 'true' && needs.decide.outputs.smoke == 'true'
+    if: needs.decide.outputs.smoke == 'true'
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -218,13 +187,6 @@ jobs:
         run: |
           dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch --force
           dotnet --version
-
-      - name: NuGet cache
-        if: needs.decide.outputs.app_run == ''
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: nuget-ios-${{ hashFiles('Directory.Packages.props') }}-${{ env.IOS_WORKLOAD_SET }}
 
       - name: The ios workload
         if: needs.decide.outputs.app_run == ''
@@ -272,7 +234,7 @@ jobs:
           name: ios-app-${{ needs.decide.outputs.app }}
           path: ASync.app.tar.gz
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
 
       - name: PostgreSQL for the smoke test's server
         run: brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
@@ -292,17 +254,16 @@ jobs:
         run: scripts/smoke-ios.sh
 
       - name: Note that these sources passed
-        if: needs.decide.outputs.only == ''
-        env:
-          SOURCES: ${{ needs.decide.outputs.sources }}
-        run: echo "$SOURCES passed scripts/smoke-ios.sh in run $GITHUB_RUN_ID" > ios-smoke.txt
+        if: needs.decide.outputs.keep == 'true'
+        run: echo "passed in run $GITHUB_RUN_ID" > passed.txt
 
       - name: Keep the note
-        if: needs.decide.outputs.only == ''
+        if: needs.decide.outputs.keep == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: ios-smoke-${{ needs.decide.outputs.sources }}
-          path: ios-smoke.txt
+          name: ${{ needs.decide.outputs.proof }}
+          path: passed.txt
+          overwrite: true
 
       - name: Upload the build log (failures)
         if: failure()
@@ -328,17 +289,14 @@ jobs:
           path: artifacts/ios-smoke/logs/
           if-no-files-found: warn
 
-  # The .ipa files for devices, and App Store Connect. A release is compiled with LLVM; a check without, which takes less time.
+  # The .ipa files for devices, compiled once for both, and App Store Connect's check.
   device:
     needs: [decide, check]
-    if: needs.decide.outputs.mac == 'true' && needs.decide.outputs.only == ''
+    if: needs.decide.outputs.device == 'true'
     runs-on: xcode-27
     outputs:
       uploaded: ${{ steps.upload.outputs.uploaded }}
-    timeout-minutes: 150   # a release may wait for the smoke test and for docker-publish.yml
-    permissions:
-      contents: write   # attaching the .ipa to a release
-      actions: read     # the simulator job's result
+    timeout-minutes: 60
     env:
       # `if:` cannot read secrets: the signing and TestFlight steps look at these.
       # The app's profile and the File Provider extension's (ua.pp.chds.async.fileprovider): both with the app group
@@ -350,14 +308,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
-
-      - name: Check the tag against VERSION
-        run: |
-          version=$(tr -d '[:space:]' < VERSION)
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION ($version)."
-            exit 1
-          fi
 
       - name: Xcode
         run: |
@@ -377,12 +327,6 @@ jobs:
           dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch --force
           dotnet --version
 
-      - name: NuGet cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: nuget-ios-${{ hashFiles('Directory.Packages.props') }}-${{ env.IOS_WORKLOAD_SET }}
-
       - name: The ios workload
         run: |
           # nuget.org answers 500 now and then, and the install does not retry by itself.
@@ -393,13 +337,9 @@ jobs:
           done
           exit 1
 
-      - name: Compile quickly (a check, not a release)
-        if: env.RELEASE == ''
-        run: echo ASYNC_IOS_FAST=1 >> "$GITHUB_ENV"
-
-      # Unsigned first: it must not pick up anything of the signed build. Only a tag needs both.
+      # Unsigned first: it must not pick up anything of the signed build, which then only signs what this compiled.
       - name: The unsigned .ipa (SideStore / AltStore)
-        if: github.ref_type == 'tag' || env.HAS_IOS_SIGNING != 'true'
+        if: env.REFRESH == ''
         run: scripts/package-ios.sh
 
       - name: Signing identity and profile
@@ -443,9 +383,9 @@ jobs:
           echo "$UPLOAD_VERSION" > VERSION   # raises Z when TestFlight has this build already
           scripts/package-ios.sh --signed
 
-      # Not a tag: App Store Connect checks the .ipa (signing, entitlements, privacy manifest, icons) without taking it.
+      # App Store Connect checks the .ipa (signing, entitlements, privacy manifest, icons) without taking it.
       - name: Validate with App Store Connect
-        if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && env.RELEASE == ''
+        if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && env.REFRESH == ''
         env:
           APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
@@ -456,26 +396,35 @@ jobs:
           xcrun altool --validate-app -t ios -f "artifacts/packages/ios/ASync-$(tr -d '[:space:]' < VERSION).ipa" \
             --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_API_ISSUER_ID"
 
-      # Nothing is published before the smoke test passed, here or in an earlier run of the same sources.
-      - name: Wait for the smoke test
-        if: env.RELEASE == '1' && needs.decide.outputs.smoke == 'true'
+      # Its profile names the account's holder, and artifacts of a public repository are public: only encrypted, for the tag's
+      # TestFlight upload. A version TestFlight has already (check raised Z) is never uploaded again.
+      - name: Encrypt the signed .ipa
+        if: env.HAS_IOS_SIGNING == 'true' && env.REFRESH == ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          IOS_ARTIFACT_KEY: ${{ secrets.IOS_ARTIFACT_KEY }}
+          BUILT: ${{ needs.check.outputs.version }}
         run: |
-          for _ in $(seq 1 180); do
-            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.name | endswith("simulator")) | .conclusion // ""][0] // ""' || true)
-            case "$result" in
-              success) exit 0 ;;
-              '') sleep 30 ;;
-              *) echo "::error::The smoke test did not pass ($result): nothing is published."; exit 1 ;;
-            esac
-          done
-          echo "::error::The smoke test did not finish."
-          exit 1
+          mkdir -p artifacts/packages/ios/signed
+          if [ "$BUILT" != "$(git show HEAD:VERSION | tr -d '[:space:]')" ]; then echo "TestFlight has this version already: not kept."; exit 0; fi
+          scripts/ios-ipa-crypt.sh encrypt "artifacts/packages/ios/ASync-$BUILT.ipa" "artifacts/packages/ios/signed/ASync-$BUILT.ipa.enc"
+
+      # Named one by one: the signed .ipa itself lies next to them.
+      - name: Keep the .ipa files
+        if: env.REFRESH == '' && needs.decide.outputs.keep == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.decide.outputs.package }}
+          path: |
+            artifacts/packages/ios/*-unsigned.ipa
+            artifacts/packages/ios/signed/*.enc
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+          compression-level: 0
 
       - id: upload
         name: Upload to TestFlight
-        if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && env.RELEASE == '1'
+        if: env.HAS_IOS_SIGNING == 'true' && env.HAS_APPSTORE_API == 'true' && env.REFRESH == '1'
         env:
           APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
@@ -487,35 +436,8 @@ jobs:
             --apiKey "$APPSTORE_API_KEY_ID" --apiIssuer "$APPSTORE_API_ISSUER_ID"
           echo uploaded=true >> "$GITHUB_OUTPUT"
 
-      # Not the signed one: its profile names the account's holder, and artifacts of a public repository are public.
-      - name: Upload the .ipa
-        if: github.ref_type == 'tag' || env.HAS_IOS_SIGNING != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: packages-ios
-          path: artifacts/packages/ios/*-unsigned.ipa
-          if-no-files-found: error
-
-      # docker-publish.yml makes the Release once its own jobs pass; this waits for it (up to 90 minutes) and adds the
-      # unsigned .ipa, so neither workflow waits for the other's runners to start.
-      - name: Attach the .ipa to the release
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ipa="artifacts/packages/ios/ASync-${GITHUB_REF_NAME#v}-unsigned.ipa"
-          for _ in $(seq 1 180); do
-            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-              gh release upload "$GITHUB_REF_NAME" "$ipa" --clobber
-              exit 0
-            fi
-            sleep 30
-          done
-          echo "::error::The release $GITHUB_REF_NAME did not appear within 90 minutes; the .ipa is in this run's packages-ios artifact."
-          exit 1
-
   # The uploaded build to the public testers: Apple's processing takes a while, so this waits on Linux. Private (internal) testers
-  # get every build by themselves. Also when attaching the .ipa to the GitHub Release failed.
+  # get every build by themselves. (A tag's upload and its testers: docker-publish.yml.)
   testers:
     needs: [check, device]
     if: ${{ !cancelled() && needs.device.outputs.uploaded == 'true' }}

@@ -98,9 +98,11 @@ public sealed class OpenMedia
     /// <summary>
     /// After the sync: writes the sidecar of every selected asset whose sidecar changed (albums, favourite…) and whose original is
     /// on the storage, and deletes the sidecars of assets that left the selection. Replaced and deleted sidecars that a snapshot
-    /// refers to move into the history store first, like any file.
+    /// refers to move into the history store first, like any file. Not for originals still on their way (<paramref name="pending"/>):
+    /// a snapshot has both or neither.
     /// </summary>
-    public async Task WriteSidecarsAsync(MediaTree tree, OpenFolder open, IReadOnlyDictionary<string, TreeNode> referenced, CancellationToken ct = default)
+    public async Task WriteSidecarsAsync(MediaTree tree, OpenFolder open, IReadOnlyDictionary<string, TreeNode> referenced,
+        IReadOnlySet<string> pending, CancellationToken ct = default)
     {
         var selected = tree.Selected.ToDictionary(a => a.Id, StringComparer.Ordinal);
         try
@@ -116,7 +118,7 @@ public sealed class OpenMedia
                     _assets.Remove(id);
                     continue;
                 }
-                if (tree.IsAssetPostponed(id)) continue;
+                if (tree.IsAssetPostponed(id) || pending.Contains(placed.Path)) continue;
                 var json = tree.Sidecar(asset);
                 var hash = Convert.ToHexStringLower(SHA256.HashData(json));
                 if (hash == placed.Sidecar || await open.Live.StatAsync(placed.Path, ct) is not { IsDirectory: false }) continue;

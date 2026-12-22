@@ -567,7 +567,8 @@ export interface FolderConversion {
 /**
  * A folder's size on its storage from the last usage scan, plus uploads accepted since (`pendingBytes`). Plain folders:
  * `historyBytes` of it is versions, trash and unfinished uploads. Standard-encryption Backup folders: `dataBytes` is the
- * deduplicated content, `snapshots` how many there are.
+ * deduplicated content, `snapshots` how many there are. Open-layout Backup folders: `files` without `.async/`, `snapshots`,
+ * no `dataBytes`.
  */
 export interface FolderUsage {
   folderId: number

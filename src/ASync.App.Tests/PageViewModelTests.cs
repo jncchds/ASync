@@ -226,14 +226,15 @@ public class PageViewModelTests
         Assert.Null(f.Agent.LastIgnore);
         Assert.Null(f.Shell.CurrentDialog);
 
-        // With conditions: a dialog with each one's state now (from the agent's status), all ticked.
+        // With conditions: a dialog with each one's state now (from the agent's status); only the one that does not hold is ticked.
         f.Agent.Status = f.Agent.Status with { Conditions = new DeviceStatusDto(NetworkKind.Cellular, Metered: true, Charging: true, BatteryPercent: 80, BatteryLow: false) };
         f.Agent.PushFolder(Statuses.Folder() with { Conditions = new RunConditionsDto(UnmeteredOnly: true, ChargingOnly: true) });
         await ShellFixture.Until(() => folder.ConditionsText is not null);
         await folder.AskSyncNowCommand.ExecuteAsync(null);
         var choice = Assert.IsType<SyncChoiceViewModel>(f.Shell.CurrentDialog);
         Assert.Equal(2, choice.Choices.Count);
-        Assert.All(choice.Choices, c => Assert.True(c.Ignore));
+        Assert.Equal([true, false], choice.Choices.Select(c => c.Ignore));
+        Assert.Equal(new RunConditionsDto(true, false, false), choice.Ignored);
         Assert.Equal("Not now: on mobile data (metered)", choice.Choices[0].StateText);
         Assert.True(choice.Choices[0].IsUnmet);
         Assert.Equal("Holds now: charging", choice.Choices[1].StateText);
@@ -247,7 +248,7 @@ public class PageViewModelTests
             DateTimeOffset.UtcNow, Deferred: true)];
         await choice.ConfirmCommand.ExecuteAsync(null);
         Assert.Null(f.Shell.CurrentDialog);
-        Assert.Equal(new RunConditionsDto(false, true, false), f.Agent.LastIgnore);
+        Assert.Equal(RunConditionsDto.None, f.Agent.LastIgnore);
         Assert.StartsWith("Docs did not sync: Waiting for Wi-Fi", f.Shell.Message);
         Assert.Equal("Docs did not sync", f.Platform.Notifications[^1].Title);
     }
@@ -276,7 +277,12 @@ public class PageViewModelTests
         await ShellFixture.Until(() => f.Shell.AllConditions is not null);
         await f.Shell.AskSyncAllCommand.ExecuteAsync(null);
         var choice = Assert.IsType<SyncChoiceViewModel>(f.Shell.CurrentDialog);
-        Assert.Single(choice.Choices);
+        // The agent reported no network and battery: nothing is suggested, and the dialog says it does not know.
+        Assert.Equal((false, "Not known on this device"), (Assert.Single(choice.Choices).Ignore, choice.Choices[0].StateText));
+        // A person's own tick stays when the state arrives.
+        choice.Choices[0].Ignore = true;
+        choice.Apply(new DeviceStatusDto(NetworkKind.WiFi, Metered: false, Charging: true, BatteryPercent: 80, BatteryLow: false));
+        Assert.True(choice.Choices[0].Ignore);
         choice.Choices[0].Ignore = false;
         f.Agent.SyncResult = id => [new FolderRunDto(1, "Docs", true, "Waiting: the battery is low", true, DateTimeOffset.UtcNow, Deferred: true)];
         await choice.ConfirmCommand.ExecuteAsync(null);

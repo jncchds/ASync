@@ -136,19 +136,24 @@ public sealed class ApnsSender(IHttpClientFactory clients, PushSettings settings
     }
 
     /// <summary>The JSON body for a wake-up of this reason (<see cref="PushWake"/>).</summary>
-    public static string Payload(string reason) => reason == PushWake.Overdue
-        ? $$"""{"aps":{"alert":{"title-loc-key":"{{OverdueTitleKey}}","loc-key":"{{OverdueBodyKey}}"},"sound":"default","content-available":1},"async":"wake","reason":"{{reason}}"}"""
-        : $$"""{"aps":{"content-available":1},"async":"wake","reason":"{{reason}}"}""";
+    public static string Payload(string reason, SyncNowWake? sync = null) => reason == PushWake.Overdue
+        ? $$"""{"aps":{"alert":{"title-loc-key":"{{OverdueTitleKey}}","loc-key":"{{OverdueBodyKey}}"},"sound":"default","content-available":1},{{WakeFields(reason)}}}"""
+        : $$"""{"aps":{"content-available":1},{{WakeFields(reason, sync)}}}""";
+
+    /// <summary>The app's part of every wake-up's body (also UnifiedPush's); nothing in it needs escaping.</summary>
+    public static string WakeFields(string reason, SyncNowWake? sync = null) =>
+        $"\"async\":\"wake\",\"reason\":\"{reason}\"" + (sync is null ? ""
+            : string.Create(CultureInfo.InvariantCulture, $",\"{SyncNowWake.FolderField}\":{sync.FolderId},\"{SyncNowWake.IgnoreField}\":\"{sync.IgnoreText}\""));
 
     /// <summary>The HTTP/2 request for one wake-up.</summary>
-    public HttpRequestMessage Build(ApnsOptions options, string token, bool sandbox, string reason)
+    public HttpRequestMessage Build(ApnsOptions options, string token, bool sandbox, string reason, SyncNowWake? sync = null)
     {
         var alert = reason == PushWake.Overdue;
         var request = new HttpRequestMessage(HttpMethod.Post, $"https://{(sandbox ? SandboxHost : ProductionHost)}/3/device/{token}")
         {
             Version = HttpVersion.Version20,
             VersionPolicy = HttpVersionPolicy.RequestVersionExact,
-            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(Payload(reason))),
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(Payload(reason, sync))),
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Authorization = new AuthenticationHeaderValue("bearer", ProviderToken(options));
@@ -159,7 +164,8 @@ public sealed class ApnsSender(IHttpClientFactory clients, PushSettings settings
         // Kept a day at most while the phone is off; a newer wake of the same kind replaces an undelivered one.
         request.Headers.TryAddWithoutValidation("apns-expiration",
             (clock.GetUtcNow() + TimeSpan.FromDays(1)).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
-        request.Headers.TryAddWithoutValidation("apns-collapse-id", $"async-{reason}");
+        request.Headers.TryAddWithoutValidation("apns-collapse-id", sync is null ? $"async-{reason}"
+            : string.Create(CultureInfo.InvariantCulture, $"async-{reason}-{sync.FolderId}")); // one per folder: another folder's must not replace it
         return request;
     }
 
@@ -168,10 +174,10 @@ public sealed class ApnsSender(IHttpClientFactory clients, PushSettings settings
     /// longer valid (410 Unregistered: the app was removed or the token changed), so the server drops it; the app sends its
     /// new token on its next start.
     /// </summary>
-    public async Task<(string? Error, bool Gone)> SendAsync(string token, bool sandbox, string reason, CancellationToken ct)
+    public async Task<(string? Error, bool Gone)> SendAsync(string token, bool sandbox, string reason, CancellationToken ct, SyncNowWake? sync = null)
     {
         if (settings.Apns is not { } options) return ("APNs is not set up on this server.", false);
-        using var request = Build(options, token, sandbox, reason);
+        using var request = Build(options, token, sandbox, reason, sync);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(settings.Timeout);
         try

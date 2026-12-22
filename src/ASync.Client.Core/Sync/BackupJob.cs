@@ -91,12 +91,15 @@ public static class RepositoryAccess
 
 /// <summary>
 /// What a backup run did. <paramref name="Unchanged"/>: the folder was the same as its newest snapshot, so no snapshot was
-/// made and nothing was forgotten (<paramref name="Snapshot"/> is that newest one).
+/// made and nothing was forgotten (<paramref name="Snapshot"/> is that newest one; with an empty id there is none yet, the system still uploads the first files).
 /// </summary>
 public sealed record BackupJobResult(Snapshot Snapshot, int Forgotten, bool Unchanged)
 {
     /// <summary>How the folder was walked ("full scan (why)", "N changed paths").</summary>
     public string Scan { get; init; } = "full scan";
+
+    /// <summary>A Photos run before the whole library was read (no snapshot): how many assets were known, and how many there are.</summary>
+    public (int Known, int All)? Reading { get; init; }
 
     public void Deconstruct(out Snapshot snapshot, out int forgotten)
     {
@@ -119,6 +122,9 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
     /// </summary>
     public LocalChanges? Changes { get; init; }
 
+    /// <summary>The run may be ended within seconds (a phone in the background): what is stored is put on record every few seconds.</summary>
+    public bool ShortRuns { get; init; }
+
     /// <summary>How the last run walked the folder ("full scan (why)", "N changed paths"), for the log.</summary>
     public string Scan { get; private set; } = "full scan";
 
@@ -131,6 +137,7 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
         RefuseMissing(tree, folder);
 
         var steps = progress as RunProgress;
+        (tree as Media.MediaTree)?.ReadLibrary(steps, ct); // before anything lists it: this can be stopped, and goes on next time
         steps?.Step("Reading the snapshots");
         var parent = (await repository.ListSnapshotsAsync(ct)).LastOrDefault(s => s.Source == Source);
         RefuseEmptySource(tree, parent is not null);
@@ -142,6 +149,8 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
             Excludes = folder.AllExcludes,
             Parent = parent,
             SkipIfUnchanged = true,
+            CheckpointEvery = ShortRuns ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(2),
+            CheckpointPartialPacks = ShortRuns,
             ChangedPaths = Changes is { Incremental: true } c && parent is not null && c.BaseSnapshot == parent.Id
                 ? c.All.ToHashSet(StringComparer.Ordinal) : null,
         };

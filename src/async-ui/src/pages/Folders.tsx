@@ -28,7 +28,7 @@ import {
 import { formatBytes, formatDate, formatMinutes, plural, relativeTime } from '../utils/format'
 
 /** What a folder takes on its storage, as last counted: "1.2 GB on storage (3,412 files)", or deduplicated data for backups. */
-function FolderSize({ usage, backup }: { usage: FolderUsage | null; backup: boolean }) {
+function FolderSize({ usage, backup, open }: { usage: FolderUsage | null; backup: boolean; open: boolean }) {
   if (usage === null || usage.scannedAt === null)
     return <span className="muted" title={usage?.scanError ?? 'The server counts folders in the background every few hours.'}>size not counted yet</span>
   const pending = usage.pendingBytes > 0 ? `, plus ${formatBytes(usage.pendingBytes)} uploaded since` : ''
@@ -36,7 +36,9 @@ function FolderSize({ usage, backup }: { usage: FolderUsage | null; backup: bool
   return (
     <span title={title}>
       {formatBytes(usage.bytes + usage.pendingBytes)} on storage
-      {backup
+      {backup && open
+        ? <> ({plural(usage.files, 'file')}{usage.snapshots === null ? '' : usage.snapshots === 0 ? ', no snapshot yet' : `, ${plural(usage.snapshots, 'snapshot')}`})</>
+        : backup
         ? usage.dataBytes !== null && <> ({formatBytes(usage.dataBytes)} of data in {plural(usage.snapshots ?? 0, 'snapshot')})</>
         : <> ({plural(usage.files, 'file')}{usage.historyBytes ? `, ${formatBytes(usage.historyBytes)} versions and trash` : ''})</>}
       {usage.scanError && <span className="error-text"> ⚠</span>}
@@ -201,7 +203,7 @@ export default function Folders() {
                       <span>{f.storageBackendName}</span>
                       <code>{f.rootPath}</code>
                       <span>every {formatMinutes(f.intervalMinutes)}</span>
-                      <FolderSize usage={f.usage} backup={f.mode === 'Backup'} />
+                      <FolderSize usage={f.usage} backup={f.mode === 'Backup'} open={f.layout === 'Open'} />
                     </div>
                   </div>
                   <div className="row-actions">

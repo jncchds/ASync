@@ -117,6 +117,10 @@ internal static class Automation
                 if (NSUrl.FromString(arg) is not { } url) return "not a URL";
                 UIApplication.SharedApplication.OpenUrl(url, new UIApplicationOpenUrlOptions(), opened => Console.WriteLine($"ASync: openURL {opened}"));
                 return "ok";
+            case "blank": // Settings → Blank screen: "blank", "blank state", "blank close"
+                if (arg == "close") BlankScreen.Close();
+                else if (arg != "state") new SettingsViewModel(shell).BlankScreenCommand.Execute(null);
+                return $"{(BlankScreen.IsOpen ? "shown" : "closed")}, {(UIApplication.SharedApplication.IdleTimerDisabled ? "awake" : "may lock")}";
             case "devicecode":
                 shell.Enroll.UseDeviceCode = true;
                 if (arg.Length > 0) shell.Enroll.Server = arg;
@@ -276,6 +280,12 @@ internal static class Automation
             // ── Background work ──
             case "bg":
                 return await BackgroundState();
+            case "uploads":
+            {
+                // What iOS still has to upload, and what that takes on disk (nothing may stay once it is done).
+                var (waiting, files, bytes) = IosUploadWork.State();
+                return $"{{\"waiting\":{waiting},\"files\":{files},\"bytes\":{bytes}}}";
+            }
             case "bg-simulate":
                 // What iOS does for a pending task: works only where iOS took the request (not on the simulator, which refuses them).
                 return await IosBackground.SimulateLaunchAsync(ParseKind(arg));
@@ -367,7 +377,7 @@ internal static class Automation
     }
 
     private static IosTaskKind ParseKind(string text) =>
-        Enum.TryParse<IosTaskKind>(text, ignoreCase: true, out var kind) ? kind : throw new InvalidOperationException($"No task kind \"{text}\" (refresh, processing).");
+        Enum.TryParse<IosTaskKind>(text, ignoreCase: true, out var kind) ? kind : throw new InvalidOperationException($"No task kind \"{text}\" (refresh, processing, charging).");
 
     /// <summary>
     /// The background side as iOS has it: BGTaskScheduler's pending requests, the pending notification requests (the reminders),

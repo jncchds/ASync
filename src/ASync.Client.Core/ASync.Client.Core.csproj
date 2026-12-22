@@ -17,6 +17,8 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <!-- DPAPI (Windows) for the device key and folder keys; throws PlatformNotSupported elsewhere and is not used there. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <!-- Linux: NetworkManager's and UPower's signals (LinuxConditionsEvents); Avalonia's desktop packages bring it anyway. -->
+    <PackageReference Include="Tmds.DBus.Protocol" />
   </ItemGroup>
 
   <ItemGroup>

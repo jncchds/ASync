@@ -168,9 +168,9 @@ public class PushService(
     /// <summary>
     /// Sends one wake-up unless it is not wanted now: push off, no target, a revoked device, a change wake for a device
     /// with a live connection (the hub event reaches it), or one sent too recently (unless <paramref name="force"/>).
-    /// Returns what happened, for logs and the "Send test" button.
+    /// Returns what happened, for logs and the "Send test" button. <paramref name="sync"/>: with <see cref="PushWake.SyncNow"/>, what to run.
     /// </summary>
-    public async Task<WakeOutcome> WakeAsync(Guid deviceId, string reason, bool force = false, CancellationToken ct = default)
+    public async Task<WakeOutcome> WakeAsync(Guid deviceId, string reason, bool force = false, CancellationToken ct = default, SyncNowWake? sync = null)
     {
         if (!settings.UnifiedPush) return WakeOutcome.Skipped("Push__Mode is None: this server sends no wake-ups.");
         var device = await devices.GetAsync(deviceId);
@@ -188,8 +188,8 @@ public class PushService(
         if (!force && !throttle.TryTake(deviceId, reason, interval, clock.GetUtcNow())) return WakeOutcome.Skipped("Woken a moment ago.");
 
         var (error, gone) = type == PushTargetType.Apns
-            ? ApnsSender.ParseTarget(target) is { } apns ? await _apns.SendAsync(apns.Token, apns.Sandbox, reason, ct) : ("Not an APNs token.", true)
-            : await PostAsync(target, reason, ct);
+            ? ApnsSender.ParseTarget(target) is { } apns ? await _apns.SendAsync(apns.Token, apns.Sandbox, reason, ct, sync) : ("Not an APNs token.", true)
+            : await PostAsync(target, reason, ct, sync);
         device.LastPushAt = Now;
         device.LastPushOk = error is null;
         device.LastPushError = error is { Length: > 500 } ? error[..500] : error;
@@ -206,12 +206,12 @@ public class PushService(
         return error is null ? WakeOutcome.Delivered() : WakeOutcome.Failed(error);
     }
 
-    private async Task<(string? Error, bool Gone)> PostAsync(string endpoint, string reason, CancellationToken ct)
+    private async Task<(string? Error, bool Gone)> PostAsync(string endpoint, string reason, CancellationToken ct, SyncNowWake? sync)
     {
         if (ValidateEndpoint(endpoint) is { } invalid) return (invalid, true);
         var http = httpClients.CreateClient(HttpClientName);
         // A buffered body with a Content-Length (some push servers refuse chunked bodies); no user data in it.
-        using var body = new ByteArrayContent(Encoding.UTF8.GetBytes($$"""{"async":"wake","reason":"{{reason}}"}"""));
+        using var body = new ByteArrayContent(Encoding.UTF8.GetBytes($$"""{{{ApnsSender.WakeFields(reason, sync)}}}"""));
         body.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = body };
         // Web Push headers that UnifiedPush servers understand: keep it a day, deliver it now.

@@ -5,6 +5,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
+### Testing: on GitHub, not on this machine
+
+The development machine is very short on RAM. Locally, build only what you changed (`dotnet build <project>`) and at most run
+the few tests of the code at hand (`--filter`); don't start Docker stacks or whole suites there. Commit, then:
+
+```bash
+scripts/ci.sh <task>                  # on GitHub: everything the change affects; waits and prints the failures. Keeps the packages for the release
+scripts/ci.sh <task> --only test      # a quick try of one part (test, e2e, desktop, packages, apk, android = the emulator, ios = the simulator; "test-e2e" for two)
+scripts/ci.sh <task> --done           # delete the ci/ branches once merged
+```
+
+A part that passed for the same sources is not run again, on any branch, so run the full `scripts/ci.sh <task>` before a merge:
+`main` and the release then reuse it. A new project or script must be listed in `.github/scripts/ci-parts.mjs` (a file it
+does not know makes every part run). Changes to the phone apps, the shared client code or the server's phone parts also run
+the emulator and, on Macs, the iPhone simulator: more than an hour. Use `--only` while working and the full run at the end.
+
 ### Backend (.NET 10 — run from repo root)
 
 ```bash
@@ -48,7 +64,9 @@ XVFB=/path/to/Xvfb scripts/smoke-desktop.sh   # the real desktop app on Xvfb + a
 Docker images and the desktop/CLI packages are published only for version tags. After `VERSION` and
 `RELEASE_NOTES.md` are on `main`: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`. The tag publishes the
 Docker images and, once every test and package job has passed, a **published** GitHub Release with every installer,
-archive, .deb/.rpm, the Android APK and the Velopack update feed (installed apps offer it at once). Pushing a tag,
+archive, .deb/.rpm, the Android APK, the unsigned .ipa and the Velopack update feed (installed apps offer it at once), and
+sends the iPhone app to TestFlight. Packages kept from
+`scripts/ci.sh <task>` or `main` are published as they are; only missing ones are built. Pushing a tag,
 editing a release and `workflow_dispatch` need the user's command for that release: an agent does them when told to
 ("release", "push the tag"), never on its own initiative or because an earlier release was approved.
 
@@ -58,10 +76,8 @@ scripts/smoke-packages.sh                    # .deb/.rpm installed and removed i
 XVFB=/path/to/Xvfb scripts/smoke-update.sh   # AppImage A → B self-update with the agent service, under Xvfb
 scripts/check-ios.sh                         # the iOS head's C# compiled on Linux (iOS reference assemblies; no app built)
 scripts/check-android.sh                     # the Android head's C# compiled on Linux (Android reference assemblies; no app built)
-git push origin HEAD:ios-ci/<task>           # asks ios.yml for a macOS run (simulator smoke test, .ipa); delete the branch after
-                                             # (ios-ci/<task>-screenshots also takes the screenshots, ~10 minutes more;
-                                             # ios-ci/<task>-only-background: just that part, or photos, contacts, files)
-git push origin HEAD:android-ci/<task>       # asks android.yml for an emulator run (scripts/smoke-android.sh); delete the branch after
+git push origin HEAD:ios-ci/<task>-screenshots      # the iPhone smoke test with every screenshot (~10 minutes more); delete the branch after
+git push origin HEAD:ios-ci/<task>-only-background  # one part of it: background, photos, contacts, files
 dotnet run scripts/render-icons.cs           # packaging/icons from the logo (only when it changes)
 ```
 
@@ -108,7 +124,7 @@ Key patterns:
 ## Mandatory workflow rules
 
 1. **After every code change**, check for compilation errors and warnings:
-   - Backend: `dotnet build ASync.slnx`.
+   - Backend: `dotnet build ASync.slnx` (or the changed projects when RAM is short; `scripts/ci.sh` builds everything).
    - Frontend: `npx tsc --noEmit -p tsconfig.app.json` and `npx eslint .` in `src/async-ui`.
    - Fix all errors. Fix warnings whenever that is safe without changing behaviour.
 2. **After every committed change**, run the version check-bump flow. Versions are X.Y.Z: X for major changes, Y for fixes and

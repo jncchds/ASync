@@ -27,7 +27,8 @@ public sealed class ControlClient : IAsyncDisposable
 
     /// <summary>Connects to the agent of <paramref name="configDirectory"/> (see <see cref="ControlEndpoint.Discover"/>), or null.</summary>
     public static Task<ControlClient?> TryConnectAsync(string configDirectory, CancellationToken ct = default) =>
-        TryConnectAsync(ControlEndpoint.Discover(configDirectory), TimeSpan.FromSeconds(2), ct);
+        // Nothing listening is known at once; the time is for an agent on a busy computer.
+        TryConnectAsync(ControlEndpoint.Discover(configDirectory), TimeSpan.FromSeconds(10), ct);
 
     public static async Task<ControlClient?> TryConnectAsync(ControlEndpoint endpoint, TimeSpan timeout, CancellationToken ct = default)
     {

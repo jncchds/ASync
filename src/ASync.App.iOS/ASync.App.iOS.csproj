@@ -16,7 +16,7 @@
     Entitlements.plist: only used when signed (simulator builds ad hoc, TestFlight); the Keychain group of the device key and
     the store's key. The app group shared with the File Provider extension (task 25) is added there.
     Background work (task 22): Info.plist's UIBackgroundModes (fetch, processing: BGTaskScheduler; remote-notification: silent
-    pushes), BGTaskSchedulerPermittedIdentifiers (ua.pp.chds.async.refresh, .processing) and the "Back up now" quick action
+    pushes), BGTaskSchedulerPermittedIdentifiers (ua.pp.chds.async.refresh, .processing, .charging) and the "Back up now" quick action
     (UIApplicationShortcutItems). Entitlements.Push.plist is Entitlements.plist plus aps-environment: only the signed build path
     uses it (-p:AsyncPush=true, the signed mode of scripts/package-ios.sh), since a profile without the push capability refuses it; the
     unsigned .ipa and the simulator build have no push entitlement and the app then does not register (see BackgroundWork.cs).

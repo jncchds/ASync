@@ -283,6 +283,31 @@ public class BackgroundTests
     }
 
     [AvaloniaFact]
+    public async Task WakingOnMovement_IsOfferedOnAnIphoneOnly_OffAtFirst_AndSaysWhatIsMissing()
+    {
+        var services = Iphone(notifications: iOS.IosNotificationStatus.Allowed);
+        services.WakeOnMove = false;
+        var (window, f) = await PhoneAsync(services, Statuses.Folder());
+        await using var _ = f;
+        f.Shell.OpenSettingsCommand.Execute(null);
+        await Pump(() => Shows(window, "WakeOnMovePanel"));
+        var box = Named<CheckBox>(window, "WakeOnMove");
+        Assert.False(box.IsChecked);
+        Assert.Empty(services.Calls); // showing it turns nothing on
+
+        box.IsChecked = true;
+        Assert.Equal(["move True"], services.Calls);
+        services.WakeOnMoveProblem = iOS.IosBackgroundTexts.MoveProblem(iOS.IosLocationStatus.WhileUsing);
+        services.RaiseChanged();
+        await Pump(() => Shows(window, "WakeOnMoveProblem"));
+        Assert.Contains("\"Always\"", Named<TextBlock>(window, "WakeOnMoveProblem").Text);
+        Assert.Single(services.Calls); // reading the state again is no choice
+
+        services.WakeOnMove = null; // Android
+        Assert.False(new BackgroundViewModel(f.Shell, services).OffersWakeOnMove);
+    }
+
+    [AvaloniaFact]
     public async Task OnAnIphone_ThePromptAsksForNotifications_AndTheCardHasNoDistributorPicker()
     {
         var services = Iphone();

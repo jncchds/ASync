@@ -82,7 +82,8 @@ public sealed class DeviceActivityService(IDeviceRepository devices, IFolderRepo
             context += $" (at {at.ToUniversalTime():yyyy-MM-dd HH:mm} UTC, sent later)";
         var level = req.Outcome == RunAttemptOutcome.Failed ? LogLevel.Warning : LogLevel.Information;
         if (req.FolderId is { } folderId)
-            logger.Log(level, "Device {DeviceId}, folder {FolderId}: {Outcome}: {Message}{Context}", deviceId, folderId, Verb(req.Outcome), message, context);
+            logger.Log(level, "Device {DeviceId}, folder {FolderId}: {Outcome}: {Message}{Context}", deviceId, folderId, Verb(req.Outcome),
+                WithoutVerb(message, Verb(req.Outcome)), context);
         else
             logger.Log(level, "Device {DeviceId}: {Message}{Context}", deviceId, message, context);
     }
@@ -96,6 +97,15 @@ public sealed class DeviceActivityService(IDeviceRepository devices, IFolderRepo
         RunAttemptOutcome.Stopped => "stopped",
         _ => "woken",
     };
+
+    /// <summary>"Stopped: no longer charging…" after "stopped: " becomes "no longer charging…" (not "stopped: Stopped: …").</summary>
+    public static string WithoutVerb(string message, string verb)
+    {
+        if (message.Length <= verb.Length + 1 || !message.StartsWith(verb, StringComparison.OrdinalIgnoreCase)
+            || message[verb.Length] is not (':' or ';')) return message;
+        var rest = message[(verb.Length + 1)..].TrimStart();
+        return rest.Length == 0 ? message : rest;
+    }
 
     /// <summary>"Wi-Fi, charging, 82 %" for the log line.</summary>
     public static string Describe(DeviceStatusDto s)

@@ -33,30 +33,35 @@ function holds(key: ConditionKey, s: DeviceStatus | null): { ok: boolean | null;
   const percent = s.batteryPercent !== null ? ` (${s.batteryPercent} %)` : ''
   switch (key) {
     case 'unmeteredOnly':
-      return s.metered === null ? { ok: null, text: 'The device cannot tell: it does not hold runs back' }
+      return s.metered === null ? { ok: null, text: 'Not known on this device' }
         : s.metered ? { ok: false, text: `Not met: on ${NETWORKS[s.network]} (metered)` }
         : { ok: true, text: `Met: on ${NETWORKS[s.network]}` }
     case 'chargingOnly':
-      return s.charging === null ? { ok: null, text: 'The device cannot tell: it does not hold runs back' }
+      return s.charging === null ? { ok: null, text: 'Not known on this device' }
         : s.charging ? { ok: true, text: 'Met: charging' } : { ok: false, text: `Not met: on battery${percent}` }
     case 'batteryNotLow':
-      return s.batteryLow === null ? { ok: null, text: 'The device cannot tell: it does not hold runs back' }
+      return s.batteryLow === null ? { ok: null, text: 'Not known on this device' }
         : s.batteryLow ? { ok: false, text: s.lowPowerMode ? 'Not met: Low Power Mode is on' : `Not met: the battery is low${percent}` }
         : { ok: true, text: `Met${percent}` }
   }
 }
 
 /**
- * Sync now for a device whose run conditions are set: which of them this run ignores (all ticked: it runs at once, as Sync now
- * always did), each with whether it held at the device's last report. A condition kept that does not hold makes the device wait;
- * the row then says why.
+ * Sync now for a device whose run conditions are set: which of them this run ignores, each with whether it held at the device's
+ * last report. Only those that did not hold are ticked (ignored) at first, so the run starts at once and keeps the others. A
+ * condition kept that does not hold makes the device wait; the row then says why.
  */
 export default function SyncNowDialog({ folder, member, device, onSent, onCancel }: Props) {
   const keys = (Object.keys(LABELS) as ConditionKey[]).filter(k => member.conditions[k])
-  const [ignored, setIgnored] = useState<RunConditions>({ unmeteredOnly: true, chargingOnly: true, batteryNotLow: true })
   const action = useAction()
   const status = device?.status ?? null
   const states = Object.fromEntries(keys.map(k => [k, holds(k, status)])) as Record<ConditionKey, ReturnType<typeof holds>>
+  // What the person ticked or unticked; the rest follows the device's state, also when a newer report arrives.
+  const [chosen, setChosen] = useState<Partial<RunConditions>>({})
+  const ignores = (k: ConditionKey) => keys.includes(k) && (chosen[k] ?? states[k].ok === false)
+  const ignored: RunConditions = {
+    unmeteredOnly: ignores('unmeteredOnly'), chargingOnly: ignores('chargingOnly'), batteryNotLow: ignores('batteryNotLow'),
+  }
   const kept = keys.filter(k => !ignored[k])
   const blocking = kept.filter(k => states[k].ok === false)
 
@@ -67,12 +72,13 @@ export default function SyncNowDialog({ folder, member, device, onSent, onCancel
     <Dialog title={`Sync ${folder.name} on ${member.deviceName}`} onSubmit={submit} onClose={onCancel}
       actions={<button type="submit" disabled={action.busy}>{action.busy ? 'Asking…' : blocking.length > 0 ? 'Sync when they hold' : 'Sync now'}</button>}>
       <fieldset className="fieldset">
-        <legend>Ignore for this run</legend>
+        <legend>Conditions to ignore</legend>
+        <p>Tick what to <strong>ignore</strong> this time. Conditions without a tick still apply.</p>
         {keys.map(k => (
           <label key={k} className="checkbox two-line">
-            <input type="checkbox" checked={ignored[k]} onChange={e => setIgnored({ ...ignored, [k]: e.target.checked })} />
+            <input type="checkbox" checked={ignored[k]} onChange={e => setChosen({ ...chosen, [k]: e.target.checked })} />
             <span>
-              {LABELS[k]}
+              <span><strong>Ignore:</strong> {LABELS[k]}</span>
               <span className={`hint ${states[k].ok === true ? 'success-text' : states[k].ok === false ? 'error-text' : ''}`}>{states[k].text}</span>
             </span>
           </label>
@@ -83,7 +89,9 @@ export default function SyncNowDialog({ folder, member, device, onSent, onCancel
         ? <p className="notice">
             It does not start now: it waits for {blocking.map(k => LABELS[k].toLowerCase()).join(', ')}, and syncs by itself once that holds.
           </p>
-        : <p className="hint">{kept.length === 0 ? 'It runs now, whatever the network and battery.' : 'It runs now: the conditions it keeps hold (or the device cannot tell).'}</p>}
+        : <p className="hint">{kept.length === 0 ? 'It runs now, whatever the network and battery.'
+            : kept.some(k => states[k].ok === null) ? `It runs now unless  finds that a condition without a tick does not hold.`
+            : 'It runs now. Conditions without a tick still apply.'}</p>}
       <ErrorMessage error={action.error} />
     </Dialog>
   )

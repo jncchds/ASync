@@ -56,6 +56,61 @@ public sealed class AndroidConditions(Context context) : IDeviceConditionsProbe
         }
         return new DeviceConditions(metered, charging, low) { BatteryPercent = percent, Network = network };
     }
+
+    /// <summary>The default network's callback, and the power and battery broadcasts.</summary>
+    public IDisposable? Watch(Action changed)
+    {
+        // Android may answer for a moment as before its own event, so look once more shortly after.
+        void Changed()
+        {
+            changed();
+            _ = Task.Delay(TimeSpan.FromSeconds(2)).ContinueWith(_ => changed(), TaskScheduler.Default);
+        }
+        var power = new PowerReceiver(Changed);
+        var filter = new IntentFilter(Intent.ActionPowerConnected);
+        filter.AddAction(Intent.ActionPowerDisconnected);
+        filter.AddAction(Intent.ActionBatteryLow);
+        filter.AddAction(Intent.ActionBatteryOkay);
+        context.RegisterReceiver(power, filter); // the system's own broadcasts only: no exported flag needed
+        var connectivity = context.GetSystemService(Context.ConnectivityService) as ConnectivityManager;
+        var network = new NetworkCallback(Changed);
+        try { connectivity?.RegisterDefaultNetworkCallback(network); }
+        catch (Java.Lang.RuntimeException e) // too many callbacks, or a maker's refusal: the agent still looks by itself during a run
+        {
+            Log.Warn("ASync", $"Network changes cannot be followed: {e.Message}");
+            connectivity = null;
+        }
+        return new Unwatch(() =>
+        {
+            context.UnregisterReceiver(power);
+            connectivity?.UnregisterNetworkCallback(network);
+        });
+    }
+
+    private sealed class PowerReceiver(Action changed) : BroadcastReceiver
+    {
+        public override void OnReceive(Context? context, Intent? intent) => changed();
+    }
+
+    /// <summary>Another default network, or the same one metered differently (capabilities also change with every signal strength).</summary>
+    private sealed class NetworkCallback(Action changed) : ConnectivityManager.NetworkCallback
+    {
+        private (long Network, bool Unmetered)? _last;
+
+        public override void OnCapabilitiesChanged(Network network, NetworkCapabilities networkCapabilities)
+        {
+            var now = (network.NetworkHandle, networkCapabilities.HasCapability(NetCapability.NotMetered));
+            if (_last == now) return;
+            _last = now;
+            changed();
+        }
+
+        public override void OnLost(Network network)
+        {
+            _last = null;
+            changed();
+        }
+    }
 }
 
 /// <summary>What the background side keeps between process starts (files/async/android-background.json).</summary>
@@ -270,8 +325,9 @@ internal static class BackgroundWork
         });
     }
 
-    /// <summary>A wake-up from the server: an expedited job runs the folders it concerns (<see cref="BackgroundPlanner.FoldersToWake"/>).</summary>
-    public static void Wake(Context context, string reason)
+    /// <summary>A wake-up from the server: an expedited job runs the folders it concerns (<see cref="BackgroundPlanner.FoldersToWake"/>);
+    /// a Sync now from the web UI (<paramref name="sync"/>) only its folder, without the conditions the person ignored.</summary>
+    public static void Wake(Context context, string reason, SyncNowWake? sync = null)
     {
         if (reason == PushWake.Browse)
         {
@@ -282,8 +338,10 @@ internal static class BackgroundWork
             Log.Info("ASync", "Background: woken by the server for browsing.");
             return;
         }
+        var data = new Data.Builder().PutInt(FolderRunWorker.FolderKey, sync?.FolderId ?? -1).PutString(FolderRunWorker.ReasonKey, reason);
+        if (sync is not null) data.PutString(FolderRunWorker.IgnoreKey, sync.IgnoreText);
         var request = new OneTimeWorkRequest.Builder(typeof(FolderRunWorker))
-            .SetInputData(new Data.Builder().PutInt(FolderRunWorker.FolderKey, -1).PutString(FolderRunWorker.ReasonKey, reason).Build())
+            .SetInputData(data.Build())
             .SetConstraints(new Constraints.Builder().SetRequiredNetworkType(NetworkType.Connected!).Build())
             .AddTag(Tag)
             .AddTag(WakeName);
@@ -401,6 +459,8 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
 {
     public const string FolderKey = "folder";
     public const string ReasonKey = "reason";
+    /// <summary>A person's Sync now: the conditions it ignores (<see cref="SyncNowWake.IgnoreText"/>); absent for automatic runs.</summary>
+    public const string IgnoreKey = "ignore";
     private readonly CancellationTokenSource _stop = new();
 
     public override Result DoWork()
@@ -437,12 +497,13 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
 
     private async Task<FolderRunResult> RunAsync(AgentRuntime runtime, int folderId, string reason)
     {
-        var result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(90), _stop.Token, $"background ({reason})");
+        var ignore = InputData!.GetString(IgnoreKey) is { } names ? SyncNowWake.Parse("0", names)!.Ignore : null;
+        var result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(90), _stop.Token, $"background ({reason})", ignore);
         if (result.Unsettled > 0 && !_stop.IsCancellationRequested)
         {
             // Files written moments ago: wait for them to settle and run once more, while the job still holds the network.
             await Task.Delay(AndroidAgent.SettleTime + TimeSpan.FromSeconds(1), _stop.Token);
-            result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(10), _stop.Token, $"background ({reason}), settled");
+            result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(10), _stop.Token, $"background ({reason}), settled", ignore);
         }
         Log.Info("ASync", $"Background run of \"{result.Name}\" ({reason}): {result.Message}");
         return result;
@@ -452,10 +513,11 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
     {
         _stop.Cancel();
         var folderId = InputData!.GetInt(FolderKey, -1);
-        // The keeper's foreground service holds the network for runs still going; otherwise stop them cleanly now.
-        if (!TransferKeeperWorker.InForeground || StopReason is WorkInfo.StopReasonConstraintConnectivity or WorkInfo.StopReasonConstraintCharging
-                or WorkInfo.StopReasonConstraintBatteryNotLow)
-            AndroidAgent.Runtime.CancelRuns(folderId >= 0 ? folderId : null);
+        // The keeper's foreground service holds the network for runs still going; otherwise stop them cleanly now. With it, a lost
+        // charger or a low battery is left to the run's own guard, which waits a minute (a loose cable).
+        if (!TransferKeeperWorker.InForeground || StopReason == WorkInfo.StopReasonConstraintConnectivity)
+            AndroidAgent.Runtime.CancelRuns(folderId >= 0 ? folderId : null,
+                StopReason == WorkInfo.StopReasonConstraintConnectivity ? StopCause.Network : StopCause.System);
         Log.Info("ASync", $"Background run stopped by the system (reason {StopReason}).");
         base.OnStopped();
     }
@@ -517,7 +579,8 @@ public sealed class TransferKeeperWorker(Context context, WorkerParameters param
     public override void OnStopped()
     {
         // Cancel in the notification, or the system ending the service (Android 15's daily limit): stop the runs cleanly.
-        var stopped = AndroidAgent.Runtime.CancelRuns() + AndroidDocuments.CancelTransfers();
+        var byPerson = StopReason == WorkInfo.StopReasonCancelledByApp;
+        var stopped = AndroidAgent.Runtime.CancelRuns(cause: byPerson ? StopCause.Person : StopCause.System) + AndroidDocuments.CancelTransfers();
         Log.Info("ASync", $"Transfers stopped (reason {StopReason}); {stopped} run(s) stopped, they continue when next due.");
         _inForeground = false;
         base.OnStopped();

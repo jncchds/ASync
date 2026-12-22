@@ -43,6 +43,11 @@ public sealed class AppDelegate : AvaloniaAppDelegate<IosShellApp>
         return true;
     }
 
+    /// <summary>iOS finished uploads it carried out for the app (<see cref="IosUploadWork"/>).</summary>
+    [Export("application:handleEventsForBackgroundURLSession:completionHandler:")]
+    public void HandleEventsForBackgroundUrl(UIApplication application, string sessionIdentifier, Action completionHandler) =>
+        IosUploadWork.HandleEvents(sessionIdentifier, completionHandler);
+
     [Export("application:didRegisterForRemoteNotificationsWithDeviceToken:")]
     public void RegisteredForRemoteNotifications(UIApplication application, NSData deviceToken) => IosBackground.PushToken(deviceToken.ToArray());
 

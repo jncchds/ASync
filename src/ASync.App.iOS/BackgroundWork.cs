@@ -15,7 +15,7 @@ namespace ASync.App.iOS;
 /// The iPhone's background work (AGENTS.md "iOS background work (task 22)"): the iOS calls behind the plain-C# decisions of
 /// Shared/IosBackground.cs. Process-wide, attached to the one agent (<see cref="IosAgent"/>):
 /// <list type="bullet">
-/// <item>BGTaskScheduler: the refresh and processing tasks, registered before launch ends (<see cref="RegisterTasks"/>), kept in
+/// <item>BGTaskScheduler: the refresh, processing and charging tasks, registered before launch ends (<see cref="RegisterTasks"/>), kept in
 ///   line with the folder list, run through <see cref="IosBackgroundCoordinator.RunTaskAsync"/>;</item>
 /// <item>background time around every run (<see cref="RunKeeper"/>), so leaving the app does not freeze a run at once;</item>
 /// <item>the reminders (UNUserNotificationCenter) and the notification permission;</item>
@@ -41,14 +41,14 @@ public static class IosBackground
     private static void Log(string message) => Console.WriteLine($"ASync: {message}");
 
     /// <summary>
-    /// The launch handlers of both tasks: iOS requires them before the app finishes launching (also when it launches the app in
+    /// The launch handlers of the tasks: iOS requires them before the app finishes launching (also when it launches the app in
     /// the background for a task), so this runs in <c>application:willFinishLaunchingWithOptions:</c>.
     /// </summary>
     public static void RegisterTasks()
     {
         if (_registered) return;
         _registered = true;
-        foreach (var id in new[] { IosTaskRequest.RefreshId, IosTaskRequest.ProcessingId })
+        foreach (var id in new[] { IosTaskRequest.RefreshId, IosTaskRequest.ProcessingId, IosTaskRequest.ChargingId })
             if (!BGTaskScheduler.Shared.Register(id, null, Handle)) Log($"Background: iOS refused to register {id} (missing from BGTaskSchedulerPermittedIdentifiers?).");
         UNUserNotificationCenter.Current.Delegate = Presenter; // iOS holds it weakly: kept in a static field
         QuickActions.Install();
@@ -63,7 +63,7 @@ public static class IosBackground
             _runtime = runtime;
             Coordinator = new IosBackgroundCoordinator(Tasks, new NotificationReminders(), new IosBackgroundStore(Path.Combine(configDirectory, "ios-background.json")),
                 TimeProvider.System, Log);
-            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => runtime.CancelRuns(), Log);
+            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => StopRuns(runtime), Log);
             Push = ApnsEntitlement.Decide(Runtime.Arch == Arch.SIMULATOR, ReadProfile());
             Log($"Push: {(Push.Register ? $"registering ({Push.Environment})" : "not registering")}: {Push.Why}");
         }
@@ -71,6 +71,48 @@ public static class IosBackground
         runtime.FolderChanged += _ => Safely(() => _keeper!.Update());
         runtime.FolderRan += r => Safely(() => Coordinator.FolderRan(r));
         Services.Start();
+        MoveWake.Instance.Apply(Coordinator.Store.Load().WakeOnMove, ask: false);
+    }
+
+    /// <summary>iOS's time is up: stops the runs, and has the next slot asked for soon for the folders that were cut off.</summary>
+    internal static int StopRuns(AgentRuntime runtime)
+    {
+        var running = runtime.Folders.Where(f => f.Activity is WorkerActivity.BackingUp or WorkerActivity.Syncing).Select(f => f.Folder.FolderId).ToList();
+        var stopped = runtime.CancelRuns(cause: StopCause.System);
+        Safely(() => Coordinator.Interrupted(running));
+        return stopped;
+    }
+
+    /// <summary>The phone moved (<see cref="MoveWake"/>): the folders that are due run, as in a refresh task, for the time iOS gives.</summary>
+    internal static void Moved()
+    {
+        IosAgent.EnsureStarted();
+        if (!Coordinator.TakeMove()) return;
+        Log("Background: woken because the iPhone moved.");
+        var expired = new CancellationTokenSource();
+        // Held until the folder list is there; the runs then hold their own (RunKeeper).
+        nint assertion = 0;
+        var ended = 0;
+        void End()
+        {
+            if (Interlocked.Exchange(ref ended, 1) == 0 && assertion != UIApplication.BackgroundTaskInvalid) UIApplication.SharedApplication.EndBackgroundTask(assertion);
+        }
+        assertion = UIApplication.SharedApplication.BeginBackgroundTask("async-moved", () =>
+        {
+            try { expired.Cancel(); }
+            catch (Exception e) { Log($"Background: expiration: {e.Message}"); }
+            End();
+        });
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await RunTaskAsync(IosTaskKind.Refresh, expired.Token, "Woken because the iPhone moved");
+                await FlushReportAsync();
+            }
+            catch (Exception e) { Log($"Background: the movement wake-up failed: {e.Message}"); }
+            finally { End(); }
+        });
     }
 
     private static void Safely(Action action)
@@ -91,6 +133,7 @@ public static class IosBackground
         if (_runtime is not { } runtime) return;
         var signedOut = !runtime.DeviceRunning && runtime.Store.LoadIdentity() is null;
         var folders = runtime.Folders.Select(f => f.Folder).ToList();
+        IosUploadWork.FoldersChanged(folders, runtime.FoldersLoaded, signedOut);
         if (Tasks.Unavailable)
         {
             Coordinator.FoldersChanged(folders, runtime.FoldersLoaded, signedOut);
@@ -121,7 +164,11 @@ public static class IosBackground
         _ = Task.Run(async () =>
         {
             var ok = false;
-            try { ok = await RunTaskAsync(kind, expired.Token); }
+            try
+            {
+                ok = await RunTaskAsync(kind, expired.Token);
+                if (kind != IosTaskKind.Refresh) await KeepReadingPhotosAsync(expired.Token);
+            }
             catch (Exception e) { Log($"Background: the {kind} task failed: {e}"); }
             finally
             {
@@ -131,15 +178,28 @@ public static class IosBackground
         });
     }
 
+    /// <summary>
+    /// A processing task's minutes go on reading the photo library while it is not all known, and on the uploads the indexer starts
+    /// as it reads (the Photos folders run again by themselves); until iOS ends the task.
+    /// </summary>
+    private static async Task KeepReadingPhotosAsync(CancellationToken expired)
+    {
+        if (_runtime is not { } runtime || !runtime.ReadingPhotos) return;
+        Log("Background: reading the photo library while the task lasts.");
+        while (!expired.IsCancellationRequested && (runtime.ReadingPhotos || runtime.AnyActive))
+            await Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None);
+        if (expired.IsCancellationRequested && runtime.AnyActive) StopRuns(runtime); // cleanly, before iOS suspends the app
+    }
+
     /// <summary>One task's runs (the real BGTask, or the automation's stand-in for the simulator).</summary>
-    internal static Task<bool> RunTaskAsync(IosTaskKind kind, CancellationToken expired)
+    internal static Task<bool> RunTaskAsync(IosTaskKind kind, CancellationToken expired, string? occasion = null)
     {
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
-        var trigger = $"background {kind.ToString().ToLowerInvariant()}";
-        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => runtime.CancelRuns(),
+        var trigger = occasion is null ? $"background {kind.ToString().ToLowerInvariant()}" : "phone moved";
+        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => StopRuns(runtime),
             ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(60), ct), IosDeviceConditions.Instance.Read().Charging, expired,
-            line => _reporting = runtime.ReportWake(line, trigger));
+            line => _reporting = runtime.ReportWake(line, trigger), occasion);
     }
 
     /// <summary>The last wake-up line being sent: waited for (a few seconds) before telling iOS the work is done, which suspends the app.</summary>
@@ -152,7 +212,7 @@ public static class IosBackground
     }
 
     /// <summary>The agent iOS just started signs in and loads its folders (the coordinator then has them).</summary>
-    private static async Task<bool> WaitForFoldersAsync(AgentRuntime runtime, TimeSpan longest, CancellationToken ct)
+    internal static async Task<bool> WaitForFoldersAsync(AgentRuntime runtime, TimeSpan longest, CancellationToken ct)
     {
         var until = DateTime.UtcNow + longest;
         while (!runtime.FoldersLoaded && DateTime.UtcNow < until && !ct.IsCancellationRequested) await Task.Delay(250, CancellationToken.None);
@@ -167,7 +227,7 @@ public static class IosBackground
     /// </summary>
     internal static async Task<string> SimulateLaunchAsync(IosTaskKind kind)
     {
-        var identifier = kind == IosTaskKind.Refresh ? IosTaskRequest.RefreshId : IosTaskRequest.ProcessingId;
+        var identifier = IosTaskRequest.IdOf(kind);
         var pending = await BGTaskScheduler.Shared.GetPendingAsync();
         if (pending.All(p => p.Identifier != identifier)) return "no pending request";
         var selector = new Selector("_simulateLaunchForTaskWithIdentifier:");
@@ -275,6 +335,7 @@ public static class IosBackground
             completion(UIBackgroundFetchResult.NoData);
             return;
         }
+        var sync = IosWake.Sync(values);
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
         Log($"Push: woken ({reason}).");
@@ -304,9 +365,9 @@ public static class IosBackground
                     var online = reason == PushWake.Test
                         ? runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(15), CancellationToken.None)
                         : Task.FromResult(false);
-                    result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger),
-                        () => runtime.CancelRuns(), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
-                        report: line => _reporting = runtime.ReportWake(line, trigger));
+                    result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger, sync?.Ignore),
+                        () => StopRuns(runtime), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
+                        report: line => _reporting = runtime.ReportWake(line, trigger), sync: sync);
                     if (reason == PushWake.Test)
                     {
                         try { await online.WaitAsync(TimeSpan.FromSeconds(5)); }
@@ -371,7 +432,7 @@ internal sealed class BgTaskScheduler : IIosTaskScheduler
     }
 
     public void Cancel(IosTaskKind kind) =>
-        BGTaskScheduler.Shared.Cancel(kind == IosTaskKind.Refresh ? IosTaskRequest.RefreshId : IosTaskRequest.ProcessingId);
+        BGTaskScheduler.Shared.Cancel(IosTaskRequest.IdOf(kind));
 
     public void CancelAll() => BGTaskScheduler.Shared.CancelAll();
 }
@@ -417,21 +478,41 @@ public sealed class IosDeviceConditions : IDeviceConditionsProbe
     private IosBatteryState _battery = IosBatteryState.Unknown;
     private float _level = -1;
     private bool _started;
+    private event Action? Changed;
+
+    /// <summary>The path monitor, UIDevice's battery notifications and Low Power Mode, followed since <see cref="Start"/>.</summary>
+    public IDisposable? Watch(Action changed)
+    {
+        Changed += changed;
+        return new Unwatch(() => Changed -= changed);
+    }
 
     public void Start()
     {
         if (_started) return;
         _started = true;
-        _monitor.SnapshotHandler = path => _path = path;
+        _monitor.SnapshotHandler = path =>
+        {
+            _path = path;
+            Changed?.Invoke();
+        };
         _monitor.SetQueue(CoreFoundation.DispatchQueue.DefaultGlobalQueue);
         _monitor.Start();
         new NSObject().BeginInvokeOnMainThread(() =>
         {
             UIDevice.CurrentDevice.BatteryMonitoringEnabled = true;
             ReadBattery();
-            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryStateDidChangeNotification, _ => ReadBattery());
-            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryLevelDidChangeNotification, _ => ReadBattery());
+            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryStateDidChangeNotification, _ => BatteryChanged());
+            NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.BatteryLevelDidChangeNotification, _ => BatteryChanged());
+            NSNotificationCenter.DefaultCenter.AddObserver(NSProcessInfo.PowerStateDidChangeNotification, _ => Changed?.Invoke());
+            Changed?.Invoke(); // the first reading
         });
+    }
+
+    private void BatteryChanged()
+    {
+        ReadBattery();
+        Changed?.Invoke();
     }
 
     private static NetworkKind Network(NWPath? path) =>
@@ -565,6 +646,18 @@ public sealed class IosBackgroundServices : IBackgroundServices
             if (value > 0 && IosBackgroundTexts.MayAsk(_notifications)) AskForNotifications();
         }
     }
+
+    public bool? WakeOnMove => IosBackground.Coordinator?.Store.Load().WakeOnMove ?? false;
+
+    public void SetWakeOnMove(bool on)
+    {
+        if (IosBackground.Coordinator is not { } coordinator) return;
+        coordinator.Store.Update(s => s.WakeOnMove = on);
+        MoveWake.Instance.Apply(on, ask: on);
+        RaiseChanged();
+    }
+
+    public string? WakeOnMoveProblem => WakeOnMove == true ? IosBackgroundTexts.MoveProblem(MoveWake.Instance.Status) : null;
 
     public BackgroundTexts Texts => IosBackgroundTexts.Texts;
     public string? RestrictionText => IosBackgroundTexts.Restriction(_refresh, NSProcessInfo.ProcessInfo.LowPowerModeEnabled, _notifications);

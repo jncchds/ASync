@@ -98,9 +98,9 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     [Choosing a device's folder from the web](#choosing-a-devices-folder-from-the-web).
   - **Sync now** next to a device in a folder asks that device to sync the folder at once. If the device has *Run by
     itself only* conditions for it, *Sync now…* first asks which of them to ignore this time, each with whether it held
-    when the device last reported its network and battery; all are ignored unless you untick them. One you keep that does
+    when the device last reported its network and battery; a tick means *ignore*, and only those that do not hold are ticked. One you keep that does
     not hold makes the device wait, and the row says so ("Did not start: Waiting for Wi-Fi…"); it syncs by itself once it
-    holds. An offline phone with wake-ups is woken; otherwise it syncs when it next connects.
+    holds. An offline phone with wake-ups is woken and ignores the same ones (the app needs 1.8 for that); otherwise it syncs when it next connects.
   - **Syncing / Backing up** shows next to a device while it runs the folder, with **Stop** in place of *Sync now*: what
     was transferred stays, and the folder continues when it is next due. *Waiting* says the device's conditions hold its
     runs back (hover for why).
@@ -396,6 +396,10 @@ with it off, the web UI shows the last album list the phone reported and you can
   downloads only on Wi-Fi, also when you tap *Back up now*. *Download originals from iCloud* on the Photos screen (on by default,
   for this iPhone) turns that off: such photos then wait until they are on the iPhone. A photo that cannot come down now is simply
   backed up on a later run; the backup says how many wait, and nothing already backed up is lost or taken for deleted.
+- **A large library, the first time:** iOS lists a photo's files only one photo at a time, minutes for tens of thousands. ASync
+  reads the library by itself whenever it runs (also while a *Wi-Fi only* folder waits for Wi-Fi) and uploads what it has read so
+  far at once, again every 20 seconds as it reads more; the folder's log says how far the reading is. The first snapshot is made
+  once the whole library is read; until then nothing is deleted from the storage, and the web UI shows *no snapshot yet*.
 - **New photos** start a backup within seconds while ASync is open; otherwise they are backed up in iOS's background slots and
   whenever you open ASync (see [Background sync on iOS](#background-sync-on-ios)).
 - **Restore into the library** puts each photo back with its date, location and favourite mark, a Live Photo as a Live Photo again
@@ -730,8 +734,9 @@ same one as `async-cli service install`), so it carries on with the window close
   here…*. A long path shows on one line: tap it to see it whole. *Sync all* and *Pause all* (in the top bar) for everything.
 - **Sync now with conditions:** when a folder has conditions on this device (*Conditions…*), *Sync now* (and *Sync all*, and
   the tray's *Sync now*) asks which to ignore this time, each with whether it holds right now ("Not now: on mobile data").
-  All are ignored unless you untick them. If a condition you kept does not hold, the folder does not start: the app says why
-  at the top and in a notification, and it syncs by itself once the condition holds.
+  A tick means *ignore this time*, and only the conditions that do not hold right now are ticked. If a condition you kept does not hold, the folder does not start: the app says why
+  at the top and in a notification, and it syncs by itself once the condition holds. The same happens when a condition you kept is
+  lost during the sync.
 - **Stop:** while a folder syncs or backs up, its card shows *Stop* instead of *Sync now*. What was transferred stays; the
   rest follows on its next run. `async-cli stop [--folder N]` does the same from a terminal.
 - **End-to-end folders** set up on another device show *Unlock…*: enter the passphrase or the recovery key. It goes to
@@ -908,11 +913,19 @@ would not allow it):
   once, ignoring the conditions you leave ticked (all, unless you untick some).
 - **Conditions:** *Conditions…* on a folder (or the folder's device form in the web UI) chooses *On Wi-Fi* (not on
   mobile data or a metered hotspot), *While charging* and *When the battery is not low*. Scheduled runs and wake-ups wait
-  for them; the folder shows why it waits ("Waiting for Wi-Fi"). Computers honour the charging and battery rules, and the
-  Wi-Fi rule where the system says a network is metered (Linux with NetworkManager); elsewhere it is ignored.
+  for them; the folder shows why it waits ("Waiting for Wi-Fi"). If a condition is lost during a sync, the sync stops: when the
+  phone is still off Wi-Fi after a few seconds (it pauses meanwhile, so nothing goes over mobile data), after about a minute when it is unplugged or the battery gets low. Nothing is lost: the folder
+  goes on by itself once the condition holds again, and large files continue where they stopped. On a network that keeps changing
+  it waits a little longer each time. Conditions you ignored in *Sync now* do not stop that sync, and
+  what is left of it when it is interrupted ignores them too (for 12 hours at most, until you stop it or the app is closed). Computers honour the charging and
+  battery rules, and the Wi-Fi rule where the system says a network is metered (Windows, and Linux with NetworkManager); on a Mac
+  it is ignored.
 - **Long transfers:** while a folder runs, a notification shows its progress with a *Cancel* button, and Android keeps the
   network for it. A transfer that is cut off (Cancel, the phone going to sleep, Android 15's limit of six hours of such
   transfers a day) continues where it stopped at the next run.
+- **Blank screen:** where the phone still stops long syncs, *Settings → Blank screen* keeps the app open and the phone awake behind an
+  all-black screen (an OLED shows nothing that could wear it). The first time, Android explains the full screen itself: tap
+  *Got it*. Tap twice to come back.
 - **Battery:** the first time, the app explains and offers *Allow*: Android then asks whether ASync may run in the
   background without battery optimisation. Without it, Android may hold background runs back for hours when the phone
   is idle. The *Battery* row of *Settings → Permissions* shows the state, opens Android's battery list, and says what else
@@ -1067,6 +1080,14 @@ As on Android, your ASync folders show in the iPhone's **Files** app and in ever
 iOS, not the app, decides when an app may run in the background. ASync asks for what iOS offers and makes the most of it:
 - **Opening the app syncs every folder**, and while it stays open, folders run when their interval is due. This is the one way
   that always works: when a folder matters, open ASync.
+- **iOS uploads for ASync:** new files of Backup folders (photos, for example) are handed to iOS, which uploads them by itself, also
+  while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files, up to 100 files and
+  500 MB at a time. *Wi-Fi only* holds for these uploads too; charging and battery are checked when they are handed over. The app
+  itself uploads files over 256 MB, changes to files that are on the server already, two-way and mirror folders, and Backup folders in
+  the older layout. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
+- **Wake ASync when this iPhone moves** (*Settings → Background sync*, off at first): iOS then also wakes ASync when the iPhone has moved
+  a few hundred metres, and the folders that are due sync. It needs the location permission *Always*. ASync only uses that the phone
+  moved: it does not read, keep or send where you are.
 - **Background slots:** a short one (about 30 seconds: enough for small changes and downloads) and a longer one (minutes,
   usually at night while the iPhone charges). ASync asks for them at the folders' shortest interval (at least 15 minutes), but
   iOS chooses: a few times a day for apps you use, less for apps you rarely open, **none in Low Power Mode**, none when
@@ -1074,9 +1095,12 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   (until you open it again). A run that does not finish in its slot stops cleanly; large files continue where they stopped.
 - **Leaving the app during a sync:** the run carries on for the time iOS grants (usually half a minute, sometimes more),
   then stops cleanly and continues at the next run.
+- **Blank screen:** for a long first backup, *Settings → Blank screen* keeps the app open behind an all-black screen: iOS then sets no
+  time limit, the iPhone does not lock, and an OLED screen shows nothing that could wear it. Keep it on the charger; tap twice to come back.
 - **Conditions** (*Conditions…* on a folder, or the web UI): *Wi-Fi only* waits on cellular, on a phone's hotspot and in Low
-  Data Mode; *while charging* waits off the charger (such a folder then asks iOS for a slot on external power); *battery not
-  low* waits at 15 % or less and in Low Power Mode. They hold back only the automatic runs; *Sync now* always runs.
+  Data Mode; *while charging* waits off the charger (such a folder asks iOS for a slot of its own on external power); *battery not
+  low* waits at 15 % or less and in Low Power Mode. They hold back the automatic runs; *Sync now* asks which to ignore. A sync
+  during which one is lost stops (leaving Wi-Fi: after a 5-second recheck; power: after about a minute) and goes on when it holds again.
 - **Reminder:** *Settings → Background sync → Remind me when nothing synced for* (3 days by default, *Never* to turn it off):
   the iPhone itself tells you when a folder has had no successful run for that long, even when nothing else works. The
   reminders arrive quietly in Notification Center until you tap *Allow* on the dashboard (once) for alerts on the Lock Screen;
@@ -1289,11 +1313,12 @@ for the .deb/.rpm); `scripts/smoke-packages.sh` installs and removes the .deb an
 and `scripts/smoke-update.sh` runs an AppImage under Xvfb and updates it from one local build to the next, agent
 service included.
 `scripts/check-android.sh` compiles the Android app's code on Linux without the Android workload, and
-`scripts/smoke-android.sh` runs the app on an emulator (`.github/workflows/android.yml` runs it on GitHub for version tags
-or when a branch `android-ci/<name>` is pushed).
+`scripts/smoke-android.sh` runs the app on an emulator.
+`scripts/ci.sh <task>` runs the tests on GitHub instead of your machine: it pushes the commit to the branch `ci/<task>`, waits
+and prints what failed. Parts whose sources passed before are not run again, and a release publishes the packages built there.
 The iOS app builds only on a Mac: `scripts/check-ios.sh` compiles its code on Linux against the iOS reference assemblies,
-and `.github/workflows/ios.yml` builds it, runs `scripts/smoke-ios.sh` on a simulator and makes the .ipa on GitHub's macOS
-runners, when the iOS app changes on `main` (unless the same sources passed before), for version tags, or when a branch `ios-ci/<name>` is pushed to ask for a run.
+and `.github/workflows/ios.yml` builds it, runs `scripts/smoke-ios.sh` on a simulator and makes the .ipa files on GitHub's
+macOS runners, once for each state of its sources.
 
 ## License
 

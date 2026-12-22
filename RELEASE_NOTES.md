@@ -1,5 +1,62 @@
 # Release notes
 
+## v1.10.0 — 2026-12-22
+
+- **Clearer stop lines and folder sizes:** a run stopped for its Wi-Fi-only condition now says what the device saw at that moment (mobile
+  data, a Wi-Fi that counts as metered, or a metered network), so it no longer seems to contradict the device's status at the end of the
+  line, and the log no longer reads "stopped: Stopped: …". Open-layout Backup folders (photos) show their files and snapshots ("no
+  snapshot yet" until the first one) instead of a deduplicated data figure, which is always about 0 B for them.
+- **No stop for a moment off Wi-Fi:** a Wi-Fi-only run that sees a metered network pauses and checks again for 5 seconds before it
+  stops; nothing goes over mobile data meanwhile. A phone switching networks, or a reading iOS has not updated yet, no longer stops it.
+- **iPhone: the photo library is read apart from the uploads:** reading a large library (minutes) no longer holds the uploads back or
+  takes a run's few seconds. The app reads it by itself whenever it runs, even while a Wi-Fi-only folder waits for Wi-Fi, and the
+  Photos folder uploads what is known so far straight away, again every 20 s as more is read; the first snapshot is made once the
+  whole library is known. Nothing is deleted from the storage while it is being read.
+
+## v1.9.0 — 2026-12-20
+
+- **iPhone uploads go on while the app is closed or the phone is locked:** new files of Backup folders, photos above all, are now handed
+  to iOS, which uploads them by itself, the way other photo backup apps do it. Whenever ASync is open or woken it hands over the next
+  files. This needs 1.9 on both the server and the iPhone, and a folder in the current layout; files over 256 MB are still uploaded by
+  the app itself. The temporary files are limited to 500 MB, are not made when less than 1 GB is free, and are deleted as soon as an
+  upload ends. (Tried on the iOS simulator so far, not on an iPhone.)
+- **The first photos are uploaded within seconds:** on an iPhone ASync used to read the whole photo library before it sent anything, and
+  started from the beginning when iOS stopped it, so a large library might never get going. Now it uploads while it is still reading, the
+  oldest photos first, and remembers what it has read. Backup folders in the older layout keep what a stopped run had uploaded, too.
+- **More chances to sync on an iPhone:** a folder that syncs only *while charging* no longer makes the other folders wait for the
+  charger; a folder that was stopped before it was through asks iOS for the next slot soon; and with the new setting *Wake ASync when
+  this iPhone moves* (off unless you turn it on) iOS also wakes ASync when the phone has moved a few hundred metres. It needs the
+  location permission *Always*; ASync does not read, keep or send where you are.
+- **Sync now only suggests ignoring what is in the way:** in the apps and the web UI, only the conditions that do not hold right now are
+  ticked, and the text says that a tick means *ignore*.
+- **Photos that are only in iCloud are no errors:** with folders in the current layout, originals that could not be downloaded yet were
+  reported as errors. They wait for a later run.
+
+## v1.8.0 — 2026-12-18
+
+- **A sync stops when the folder's conditions are lost:** *Wi-Fi only*, *while charging* and *battery not low* were only checked
+  before a sync started, so a Wi-Fi-only folder could carry on over mobile data. Now the sync stops at once when the device
+  leaves Wi-Fi (no retry goes out over mobile data either), and after about a minute when it is unplugged or the battery gets low.
+  The folder says why it waits and goes on as soon as the condition holds again, with large files continuing where they stopped;
+  on a network that keeps changing it waits a little longer each time. Conditions you ignored in *Sync now* stay ignored.
+- **Sync now for an offline phone keeps your choice:** when the web UI had to wake the phone with a push, the conditions you chose to
+  ignore got lost, so the phone answered for example "Waiting for the charger", and it ran every folder. The push now says which folder
+  and which conditions to ignore. Needs 1.8 on both the server and the phone.
+- **An interrupted Sync now keeps your choice too:** on an iPhone a sync stops about 30 seconds after you leave the app. The rest then
+  waited for the conditions you had chosen to ignore ("Waiting for the charger" on opening the app again). What is left of a *Sync now*
+  now ignores the same conditions until it is through, you stop it, or 12 hours have passed (or the app was closed).
+- **Blank screen on phones:** *Settings → Blank screen* keeps the app open behind an all-black screen, for long syncs that the phone
+  keeps stopping in the background (an iPhone gives them about 30 seconds). The phone stays awake and an OLED screen does not wear. Tap
+  twice to come back.
+- **Wi-Fi only works on Windows:** ASync now sees connections that Windows treats as metered. (On a Mac the rule is still ignored.)
+- **Releases no longer build everything again:** CI builds and tests each part once for the same sources, on a `ci/` branch,
+  on `main` or for a pull request, and a version tag publishes those packages. Macs and Windows runners are only used when
+  something they build has changed. The Docker images and the GitHub Release now come out together, with the .ipa in the
+  release (and in `SHA256SUMS`) from the start, and the iPhone app goes to TestFlight without waiting for a Mac.
+- **Older clients are tested against a new server:** CI runs the last released `async-cli` against each server change, so a
+  change that would break installed clients shows before a release.
+- **`async-cli` and the app wait longer for a busy agent:** up to 10 seconds instead of 2 before they say that it does not answer.
+
 ## v1.7.0 — 2026-12-18
 
 - **iPhone wake-ups find their folders:** when iOS started the app fresh for a push or a background task, the app opened its

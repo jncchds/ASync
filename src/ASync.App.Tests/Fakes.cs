@@ -373,6 +373,9 @@ internal sealed class FakePlatform : IPlatformServices
     /// <summary>A phone-like platform: a camera to scan with, and content URIs shown by name.</summary>
     public bool Phone { get; set; }
     public string? NextScan { get; set; }
+    public bool SupportsBlankScreen => Phone;
+    public CallLog<string> BlankScreens { get; } = new();
+    public void ShowBlankScreen(string hint) => BlankScreens.Add(hint);
     public bool CanScanQrCode => Phone;
     public Task<string?> ScanQrCodeAsync() => Task.FromResult(NextScan);
     public string DisplayPath(string location) => Phone && location.StartsWith("content://", StringComparison.Ordinal) ? "Internal storage › " + location.Split("%3A")[^1] : location;
@@ -442,6 +445,14 @@ internal sealed class FakeBackground : IBackgroundServices
     public string? RestrictionText { get; set; }
     public bool UsesDistributors { get; set; } = true;
     public string? PushStatusText { get; set; }
+    public bool? WakeOnMove { get; set; }
+    public string? WakeOnMoveProblem { get; set; }
+
+    public void SetWakeOnMove(bool on)
+    {
+        Calls.Add("move " + on);
+        WakeOnMove = on;
+    }
 
     public void RequestIgnoreBatteryOptimizations() => Calls.Add("battery");
     public void OpenBatterySettings() => Calls.Add("battery-settings");

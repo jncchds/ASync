@@ -18,9 +18,23 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
 
     private static string Q(string value) => Uri.EscapeDataString(value);
 
+    /// <summary>
+    /// Called before every request, retries included; may throw <see cref="OperationCanceledException"/> to send nothing more (a
+    /// Wi-Fi-only folder once the device is on mobile data: <see cref="RunGuard.CheckNetwork"/>).
+    /// </summary>
+    public Action? BeforeRequest { get; init; }
+
+    private Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> build, CancellationToken ct,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead) =>
+        api.SendRawAsync(() =>
+        {
+            BeforeRequest?.Invoke();
+            return build();
+        }, ct, completion);
+
     public async Task<byte[]?> Sha256Async(string path, CancellationToken ct = default)
     {
-        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Base}/hash?path={Q(StoragePath.Normalize(path))}"), ct);
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Base}/hash?path={Q(StoragePath.Normalize(path))}"), ct);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         await CheckAsync(response, path, ct);
         return Convert.FromHexString((await response.Content.ReadFromJsonAsync<StorageHashDto>(AsyncApiClient.Json, ct))!.Sha256);
@@ -28,7 +42,7 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
 
     public async Task<StorageEntry?> StatAsync(string path, CancellationToken ct = default)
     {
-        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Base}/stat?path={Q(StoragePath.Normalize(path))}"), ct);
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Base}/stat?path={Q(StoragePath.Normalize(path))}"), ct);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         await CheckAsync(response, path, ct);
         return ToEntry((await response.Content.ReadFromJsonAsync<StorageEntryDto>(AsyncApiClient.Json, ct))!);
@@ -36,7 +50,7 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
 
     public async IAsyncEnumerable<StorageEntry> ListAsync(string directory, bool recursive = false, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Get,
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get,
             $"{Base}/list?dir={Q(StoragePath.Normalize(directory))}&recursive={(recursive ? "true" : "false")}"), ct);
         await CheckAsync(response, directory, ct);
         foreach (var e in (await response.Content.ReadFromJsonAsync<List<StorageEntryDto>>(AsyncApiClient.Json, ct))!)
@@ -45,7 +59,7 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
 
     public async Task<Stream> OpenReadAsync(string path, long offset = 0, long? length = null, CancellationToken ct = default)
     {
-        var response = await api.SendRawAsync(() =>
+        var response = await SendAsync(() =>
         {
             var request = new HttpRequestMessage(HttpMethod.Get, $"{Base}/file?path={Q(StoragePath.Normalize(path))}");
             if (offset > 0 || length is not null) request.Headers.Range = new RangeHeaderValue(offset, length is long l ? offset + l - 1 : null);
@@ -99,7 +113,7 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
             }
             var url = $"{Base}/file?path={Q(StoragePath.Normalize(path))}"
                       + (lastModified is { } m ? $"&mtime={m.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)}" : "");
-            using var response = await api.SendRawAsync(() =>
+            using var response = await SendAsync(() =>
             {
                 body.Position = start;
                 var streamContent = new StreamContent(new NonClosingStream(body));
@@ -127,7 +141,7 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
         var request = new StartUploadRequest(normalized, size, lastModified?.ToUnixTimeMilliseconds());
         for (var attempt = 0; ; attempt++)
         {
-            using var started = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Post, $"{Base}/uploads")
+            using var started = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, $"{Base}/uploads")
             {
                 Content = JsonContent.Create(request, options: AsyncApiClient.Json),
             }, ct);
@@ -143,7 +157,7 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
             try
             {
                 await SendPartsAsync(path, normalized, body, start, size, session, received, stored, ct);
-                using var completed = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Post, $"{Base}/uploads/{session.Id}/complete"), ct);
+                using var completed = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, $"{Base}/uploads/{session.Id}/complete"), ct);
                 await CheckAsync(completed, path, ct);
                 return;
             }
@@ -217,7 +231,7 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
         {
             try
             {
-                using var response = await api.SendRawAsync(() =>
+                using var response = await SendAsync(() =>
                 {
                     var content = new ByteArrayContent(buffer, 0, length);
                     content.Headers.ContentLength = length;
@@ -238,19 +252,19 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
 
     public async Task DeleteAsync(string path, CancellationToken ct = default)
     {
-        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Delete, $"{Base}/file?path={Q(StoragePath.Normalize(path))}"), ct);
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, $"{Base}/file?path={Q(StoragePath.Normalize(path))}"), ct);
         await CheckAsync(response, path, ct);
     }
 
     public async Task DeleteDirectoryIfEmptyAsync(string path, CancellationToken ct = default)
     {
-        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Delete, $"{Base}/directory?path={Q(StoragePath.Normalize(path))}"), ct);
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, $"{Base}/directory?path={Q(StoragePath.Normalize(path))}"), ct);
         await CheckAsync(response, path, ct);
     }
 
     public async Task MoveAsync(string from, string to, CancellationToken ct = default)
     {
-        using var response = await api.SendRawAsync(() => new HttpRequestMessage(HttpMethod.Post, $"{Base}/move")
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, $"{Base}/move")
         {
             Content = JsonContent.Create(new StorageMoveRequest(StoragePath.Normalize(from), StoragePath.Normalize(to)), options: AsyncApiClient.Json),
         }, ct);

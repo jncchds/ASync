@@ -242,7 +242,15 @@ public sealed partial class Repository
         BlobType[] pending;
         lock (_gate) pending = [.. _writers.Keys];
         foreach (var type in pending) await WritePackAsync(type, ct);
+        await IndexFinishedPacksAsync(ct);
+    }
 
+    /// <summary>
+    /// Writes an index file for the packs stored so far, not the ones being filled: an interrupted backup's blobs in them are then
+    /// known to the next one.
+    /// </summary>
+    public async Task IndexFinishedPacksAsync(CancellationToken ct = default)
+    {
         List<PackEntry> toIndex;
         lock (_gate)
         {

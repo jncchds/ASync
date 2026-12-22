@@ -37,13 +37,65 @@ public sealed class IosPhotosTests : IDisposable
     }
 
     private IosMediaLibrary Library(IosPhotoSettings? settings = null) =>
-        new(_kit, settings ?? new IosPhotoSettings(Path.Combine(_dir, "ios-photos.json")), Path.Combine(_dir, "tmp"), Path.Combine(_dir, "sizes.json"));
+        new(_kit, settings ?? new IosPhotoSettings(Path.Combine(_dir, "ios-photos.json")), Path.Combine(_dir, "tmp"), Path.Combine(_dir, "sizes.json"), Path.Combine(_dir, "index.json"));
 
     private static byte[] Bytes(int seed, int size = 20_000)
     {
         var b = new byte[size];
         new Random(seed).NextBytes(b);
         return b;
+    }
+
+    private void Photos(int count)
+    {
+        for (var i = 1; i <= count; i++)
+            _kit.Add(new PhotoKitAsset($"P{i:000}/L0/001", PhotoKitMediaType.Image, 0, March.AddMinutes(i), March.AddMinutes(i), 10, 10, 0, null, null, false),
+                (PhotoKitResourceType.Photo, $"IMG_{i:000}.JPG", "public.jpeg", [1, 2, 3], false));
+    }
+
+    [Fact]
+    public void AScanThatIsStopped_GoesOnAtTheNextStart_OldestFirst_AndLaterLooksOnlyAtWhatIsNew()
+    {
+        Photos(120);
+        using var stop = new CancellationTokenSource();
+        Assert.ThrowsAny<OperationCanceledException>(() => Library().Scan(TimeSpan.FromMinutes(1), (known, all) =>
+        {
+            Assert.Equal((50, 120), (known, all));
+            stop.Cancel(); // iOS ends the time
+        }, stop.Token));
+        Assert.Equal(50, _kit.ResourceCalls);
+
+        IMediaLibrary library = Library(); // the app started again
+        Assert.Equal(Enumerable.Range(1, 50).Select(i => $"IMG_{i:000}.JPG"), library.Read(scannedOnly: true).Assets.Select(a => a.FileName));
+        Assert.False(library.Scan(TimeSpan.Zero, ct: TestContext.Current.CancellationToken)); // no time left: one batch all the same
+        Assert.True(library.Scan(TimeSpan.FromMinutes(1), ct: TestContext.Current.CancellationToken));
+        Assert.Equal(120, _kit.ResourceCalls);
+
+        _kit.Update("P007/L0/001", a => a with { Modified = March.AddDays(1) });
+        Assert.Equal(120, Library().Assets().Count);
+        Assert.Equal(121, _kit.ResourceCalls); // only the changed one
+    }
+
+    [Fact]
+    public void WhatIsKeptOfDeletedPhotos_Goes_ButNotBecauseTheLibraryLooksEmptyForAMoment()
+    {
+        Photos(3);
+        Library().Assets();
+        var index = Path.Combine(_dir, "index.json");
+        Assert.Contains("P002", File.ReadAllText(index));
+        var removed = _kit.AssetList.Single(a => a.Id.StartsWith("P002", StringComparison.Ordinal));
+        _kit.AssetList.Remove(removed);
+        Assert.True(Library().Scan(TimeSpan.FromMinutes(1), ct: TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("P002", File.ReadAllText(index));
+        Assert.Contains("P003", File.ReadAllText(index));
+
+        var all = _kit.AssetList.ToList();
+        _kit.AssetList.Clear();
+        Library().Scan(TimeSpan.FromMinutes(1), ct: TestContext.Current.CancellationToken);
+        _kit.AssetList.AddRange(all);
+        var calls = _kit.ResourceCalls;
+        Assert.Equal(2, Library().Assets().Count);
+        Assert.Equal(calls, _kit.ResourceCalls);
     }
 
     private async Task<Repo> RepoAsync()
@@ -614,6 +666,7 @@ internal sealed class FakePhotoKit : IPhotoKit
     public bool SizesKnown { get; set; } = true;
     public bool NetworkUp { get; set; } = true;
     public int AssetCalls { get; private set; }
+    public int ResourceCalls { get; private set; }
     public ConcurrentDictionary<string, int> Reads { get; } = new(); // "asset|file" → reads
     public List<(PhotoKitCreation Creation, List<byte[]> Bytes)> Created { get; } = [];
     public List<(string AssetId, IReadOnlyList<string> AlbumIds, IReadOnlyList<string> NewAlbums)> AlbumAdds { get; } = [];
@@ -686,6 +739,7 @@ internal sealed class FakePhotoKit : IPhotoKit
 
     public IReadOnlyList<PhotoKitResource> Resources(string assetId)
     {
+        lock (_gate) ResourceCalls++;
         lock (_gate)
             return _resources.TryGetValue(assetId, out var list)
                 ? [.. list.Select(r => SizesKnown ? r.Resource : r.Resource with { Size = null })]

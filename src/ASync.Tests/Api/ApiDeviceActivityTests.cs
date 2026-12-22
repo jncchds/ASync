@@ -88,4 +88,14 @@ public class ApiDeviceActivityTests(ApiWorld world) : IClassFixture<ApiWorld>
         Assert.Equal("network unknown", DeviceActivityService.Describe(new DeviceStatusDto()));
         Assert.Equal("", DeviceActivityService.Context(null, null));
     }
+
+    [Fact]
+    public void ALogLine_DoesNotRepeatItsVerb()
+    {
+        Assert.Equal("no longer charging (…)", DeviceActivityService.WithoutVerb("Stopped: no longer charging (…)", "stopped"));
+        Assert.Equal("it continues on the next run", DeviceActivityService.WithoutVerb("Stopped; it continues on the next run", "stopped"));
+        Assert.Equal("Stopped", DeviceActivityService.WithoutVerb("Stopped", "stopped"));
+        Assert.Equal("Stopping soon", DeviceActivityService.WithoutVerb("Stopping soon", "stopped"));
+        Assert.Equal("Waiting for Wi-Fi", DeviceActivityService.WithoutVerb("Waiting for Wi-Fi", "not started"));
+    }
 }

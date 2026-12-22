@@ -244,6 +244,10 @@ public sealed class AsyncApiClient : IDisposable
         catch (ApiException e) when (e.Status == HttpStatusCode.Conflict) { return null; }
     }
 
+    /// <summary>Permissions for uploads the system carries out while the app is suspended (Backup folders of the open layout).</summary>
+    public Task<UploadTicketsDto> GetUploadTicketsAsync(int folderId, UploadTicketsRequest req, CancellationToken ct = default) =>
+        SendAsync<UploadTicketsDto>(HttpMethod.Post, $"api/sync/folders/{folderId}/storage/upload-tickets", req, true, ct);
+
     public Task ReleaseLeaseAsync(int folderId, string leaseId, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Delete, $"api/sync/folders/{folderId}/lease/{leaseId}", null, ct);
 

@@ -157,10 +157,15 @@ wait_run() { # TICKET [seconds]: the requested run's result
   done
   echo timeout; return 1
 }
-sync_phone() { # FOLDER [seconds]: Sync now; again when another device held the folder
+uploads_over() { ctl uploads | jq -e '.waiting == 0' >/dev/null; }
+sync_phone() { # FOLDER [seconds]: Sync now; again when another device held the folder, or when iOS uploads files for the app
   local r
-  for _ in 1 2 3; do
+  for _ in 1 2 3 4; do
     r=$(wait_run "$(ctl "sync $1")" "${2:-120}")
+    if jq -e '.message | test("left to the system to upload")' <<<"$r" >/dev/null 2>&1; then
+      wait_for 90 uploads_over || true # the run after it records them
+      continue
+    fi
     jq -e '.skipped' <<<"$r" >/dev/null 2>&1 || break
     sleep 3
   done
@@ -412,6 +417,10 @@ elif removal_asked; then
 else
   fail "domain after sign-out" "$(ctl fp-state)"
 fi
+ctl blank >/dev/null; sleep 2
+[[ "$(ctl "blank state")" == "shown, awake" ]] && pass "Settings → Blank screen covers the app and keeps the phone awake" || fail "blank screen" "$(ctl "blank state")"
+ctl "blank close" >/dev/null; sleep 2
+[[ "$(ctl "blank state")" == "closed, may lock" ]] && pass "and gives both back" || fail "blank screen closed" "$(ctl "blank state")"
 code3=$(api POST /api/devices/enrollments '{"reusable":false,"label":"ios link"}' | jq -r .code)
 link="async://pair?s=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$server")&c=$code3"
 ctl "openurl $link" >/dev/null

@@ -96,6 +96,7 @@ src/
   ASync.PushRelay/        (later) ASync.Push behind POST /v1/wake, Docker image async-push-relay
 relay/cloudflare-worker/  (later) the same relay in TypeScript for free Cloudflare Workers (our hosted relay)
 scripts/
+  ci.sh                   tests on GitHub instead of this machine: pushes to ci/<task>, waits, prints what failed
   lib/smoke-common.sh     helpers the smoke-*.sh scripts source (pass/fail, wait_for, api, the app's state)
   e2e-sync.sh / .cs       end-to-end sync test: throw-away server stack + real async-cli agents (local and Docker)
   smoke-agent-service.sh  the agent as a real systemd user service: install, sync, restart, uninstall (Linux)
@@ -224,7 +225,7 @@ Implemented (gap item 7, usage, quotas and health), see "Storage usage, quotas a
 - **FolderUsage** (key FolderId, cascade with the folder; `src/ASync.Core/Models/FolderUsage.cs`): Bytes, Files (the
   last usage scan: everything under the folder's root), HistoryBytes (plain folders: the part under `.async/`),
   DataBytes and Snapshots (standard-encryption Backup folders: distinct chunk content before compression, from the
-  index), PendingBytes (uploads the gateway accepted since the scan), ScannedAt (null = never counted), ScanError,
+  index; open-layout Backup folders: Snapshots only, and Files without `.async/`), PendingBytes (uploads the gateway accepted since the scan), ScannedAt (null = never counted), ScanError,
   UpdatedAt. Used = Bytes + PendingBytes.
 - **AppUser.QuotaBytes**: the most the person may store over all their folders (null = no limit).
 - **AlertIncident**: FolderId is now nullable (quota and storage problems are not about one folder), plus
@@ -744,7 +745,7 @@ the folder's root on its back-end, inside the owner's area when the back-end is 
   conditions; to one device: its owner pressed *Sync now* for it on the Folders page,
   `POST /api/folders/{id}/devices/{deviceId}/sync` with `SyncNowRequest.Ignore`, no body = all ignored; the agent runs the
   folder as a person's request keeping the conditions not ignored, and without the second argument (older servers) none;
-  an offline device is woken by push when it can be, else 409; a paused or removed one is 409; rate-limited with
+  an offline device is woken by push when it can be (the push carries the folder and the ignored conditions, `SyncNowWake`), else 409; a paused or removed one is 409; rate-limited with
   browsing), `folder.cancel` (folderId, to one device: *Stop* on the Folders page, `POST .../devices/{deviceId}/cancel`,
   409 when it is offline; the agent's `CancelRuns`), `device.revoked` (to the
   device being removed), `alerts.changed` (to people, when incidents open, change or close) and `device.status`
@@ -1778,7 +1779,7 @@ Gap item 5. Code: `PlainFilesController`, `Services/PlainFileService.cs` (`Plain
   `ASYNC_SERVER`, `ASYNC_ENROLL_CODE` and `ASYNC_DEVICE_NAME` when there is no identity yet.
 - `FileClientStore` doesn't fail when it can't chmod the root of `/config` (a mount owned by someone else);
   the files in it are still 0600.
-- CI builds it next to `async-server`, as a matrix in `docker-publish.yml`.
+- CI builds it next to `async-server` (job `images` in `docker-publish.yml`).
 - `Directory.Build.props` reads `VERSION` into `<Version>`, which is what `async-cli --version` and the
   `AppVersion` that devices report show. Before this they showed 1.0.0.
 
@@ -2497,7 +2498,8 @@ download folders, since events were missed while the process was frozen), and th
 - **`FolderRunWorker`** (a `Worker`, stable Java name `ua.pp.chds.async.FolderRunWorker`): starts the agent if the
   process was started for it, then `AgentRuntime.RunAutomaticAsync(folder)` (waits up to 90 s for the device to sign in and
   load the folder). Files still settling (below) are run once more after the settle time, inside the same job. Stopped by
-  the system (constraint lost, the job's time used up): the run is cancelled cleanly (`SyncAgent.CancelRuns`: the run ends
+  the system (constraint lost, the job's time used up; with the keeper's foreground service a lost charger or low battery is left to
+  the run's own guard, see "Run conditions"): the run is cancelled cleanly (`SyncAgent.CancelRuns`: the run ends
   *Deferred*, "Stopped; it continues on the next run", not reported as a failure) and the work answers Retry; busy
   (another device holds the lease) answers Retry too; a deferred run (conditions) or a failure answers Success (the
   failure is reported to the server, which alerts; the next period tries again).
@@ -2545,15 +2547,35 @@ revision, so the devices reload.
   `SyncAgent.Conditions` (an `IDeviceConditionsProbe`) and `RunConditions.Blocked(conditions.Without(ignored))` before each
   run; a blocked run is a *Deferred* result ("Waiting for Wi-Fi (this folder syncs only on unmetered networks)"), shown as
   the folder's `Waiting` (the apps show it instead of the next run, with a *Waiting* pill; the server gets it through
-  `ReportFolderState`, and the web UI shows a *Waiting* pill and the reason); with `RunOnInterval` the agent looks again
-  after `ConditionsRecheck` (5 min), so a Sync now that waits runs once they hold. Overdue detection still counts: a
+  `ReportFolderState`, and the web UI shows a *Waiting* pill and the reason). Overdue detection still counts: a
   Wi-Fi-only phone that never sees Wi-Fi becomes overdue.
+- **During a run** (`RunGuard.cs`): each run that keeps conditions has a `RunGuard`, which cancels it when one is lost. It looks
+  when the system reports a change (`IDeviceConditionsProbe.Watch`), every 30 s by itself, and for the network also **before every
+  request to the folder's storage** (`RemoteStorageBackend.BeforeRequest`: each file, upload part, listing and retry), because the
+  event can come just after the switch and a retry must not go out over mobile data. A metered network stops a run once it is still
+  metered after 5 s (`RunGuard.NetworkRecheck`, read again every second: a phone between two networks, or iOS's reading not yet
+  updated); requests block in `CheckNetwork` meanwhile, so nothing goes out over mobile data, and the stop line describes what the
+  device sees after the wait (`SyncAgent.NetworkRecheck`; zero in the agent's tests). The charger and the battery only after they were lost for a minute (`PowerGrace`: a loose cable). The run ends *Deferred* ("Stopped: no longer on
+  Wi-Fi …"), is no failure (also when the broken transfer is noticed first), its transfers resume, and the folder shows
+  *Waiting*. Conditions ignored by *Sync now* are not in the guard, so losing them changes nothing. A Sync now that
+  does not get through (iOS's background time is over: `CancelRuns` with `StopCause.System`; a kept condition is lost or not there yet; failed;
+  busy) keeps its ignored conditions for the runs that finish it, whatever starts them ("app opened"), until one goes through, a person
+  stops it or asks anew, or 12 hours after it was asked (`SyncAgent.IgnoreKept`); in memory only, so not after the app was ended. A device's prune or check after the run keeps the same guard. The small requests around a run
+  (releasing the lease, reports) still go out. The documents provider and the iOS File Provider have no guard: a person opened that file.
+- **Holding again:** a waiting folder starts at once on the system's event; with `RunOnInterval` the agent also looks every
+  `ConditionsRecheck` (30 s). **No flipping** (`SteadyWait`): the first stop is followed by a start as soon as the conditions hold;
+  after each further one without a run that went through they must first hold without a break for 30 s, 1, 2, 4, then 5 min
+  ("Waiting for a steady network and power"). That holds back every start by the folder itself, also `folder.changed` and the
+  "reconnected" trigger that comes with each change of network; a request (a person, WorkManager, a background slot) runs at once.
+- **Blank screen** (phones, `IPlatformServices.ShowBlankScreen`, Settings): the last resort for long runs, the app kept in front behind a
+  native all-black full-screen view (Android a `Dialog` with `KeepScreenOn` and the bars hidden, iOS a `UIViewController` with the idle
+  timer off), not an Avalonia page, because that leaves the system bars and insets lit. It starts and stops no runs.
 - **Sync now asks which to ignore** when the device has conditions for the folder (otherwise it runs at once): the apps'
   `SyncChoiceViewModel` (card's *Sync now*, the top bar's *Sync all* and the tray's *Sync now* with the union of the
   folders' conditions; the tray then shows the window) and the web UI's `SyncNowDialog`. Each condition shows whether it
   holds: the apps from the agent's status (`AgentStatusDto.Conditions`, read on the `status` request only, not with every
-  event), the web UI from the device's last reported `DeviceStatusDto` (with its age). All are ticked (ignored) at first,
-  as Sync now always was. A run that then waits says so: the apps at the top and as a notification ("Docs did not sync:
+  event), the web UI from the device's last reported `DeviceStatusDto` (with its age). Only those that do not
+  hold are ticked (ignored) at first; one that holds or is not known stays unticked and applies. A run that then waits says so: the apps at the top and as a notification ("Docs did not sync:
   Waiting for Wi-Fi…"), the web UI in the device's row ("Did not start: …"). The automation's `SyncNowCommand` and
   `SyncAllCommand` still ignore everything.
 - **Stop:** a running sync or backup (not maintenance) can be stopped: the apps' card shows *Stop* instead of *Sync now*
@@ -2564,8 +2586,13 @@ revision, so the devices reload.
   intent: plugged, level ≤ 15 % and not charging = low); WorkManager's constraints express the same three. Desktops and
   the CLI (`DesktopConditions`): Linux power from `/sys/class/power_supply` (mains/USB online, battery capacity; devices'
   own batteries such as a mouse's ignored; no battery = on mains), metered from NetworkManager's `Metered` property
-  (`busctl`; yes/guess-yes = metered; no NetworkManager = unknown); Windows power from `GetSystemPowerStatus`, metered
-  unknown (it needs WinRT); macOS power from `pmset -g batt`, metered unknown. **Unknown never blocks:** a rule the
+  (`busctl`; yes/guess-yes = metered; no NetworkManager = unknown); Windows power from `GetSystemPowerStatus`, metered from the
+  Network List Manager's `INetworkCostManager` (plain COM, no WinRT: fixed, variable, roaming or over the limit = metered);
+  macOS power from `pmset -g batt`, metered unknown (`NWPathMonitor` takes Objective-C blocks; not done). **Events:** Android the
+  default network's callback and the power and battery broadcasts (and one more look 2 s later: its answers can lag behind its own
+  event); iOS `NWPathMonitor`, UIDevice's battery notifications and Low Power Mode; Linux `PropertiesChanged` of NetworkManager and
+  UPower on the system bus (`LinuxConditionsEvents`, Tmds.DBus.Protocol; nothing without a bus or the services); Windows and macOS
+  none, so the 30-second looks. **Unknown never blocks:** a rule the
   platform cannot check is ignored there, and the apps say so under the editor (`IPlatformServices.ConditionsNote`).
 
 ### UnifiedPush on the phone
@@ -2596,7 +2623,8 @@ ids, states and stop reasons, the keeper, push, battery, the conditions now, fol
 `bg-wake <reason>`, `bg-conditions`, `bg-reminder <days>`, `bg-remind-now <folder>`, `bg-battery`; and `editconditions
 <folder>`, `refresh` on the UI.
 
-**Tests:** `ASync.Tests`: `BackgroundPlannerTests` (the plan, its diff, which folders a wake runs, the reminder's
+**Tests:** `ASync.Tests`: `RunGuardTests` (conditions lost and holding again during runs, with a fake probe and clock; no retry over
+mobile data; the D-Bus signals on a private `dbus-daemon`), `BackgroundPlannerTests` (the plan, its diff, which folders a wake runs, the reminder's
 delay and text), `RunConditionsTests` (the rules, sysfs/NetworkManager/pmset readings, the agent's gate against a fake
 server: automatic runs wait and *Sync now* does not, `RunAtStart`, `CancelRuns` ending a run as deferred; the settle
 time with a fake clock, also against a file of the same name on the other side), `PushTests`, `ApiPushTests`, `AlertTests`
@@ -2930,16 +2958,17 @@ changes in `IosAgent.cs`.
   for the folder list, then runs every folder; at most once a minute), while the app stays open when a folder is due (a
   five-minute check of `IosBackgroundPlan.IsDue`: background tasks never run while the app is in the foreground), from the
   background tasks and from pushes. Task 21's Avalonia `ActivationKind.Background` trigger is gone.
-- **BGTaskScheduler** (`UIBackgroundModes` fetch + processing, `BGTaskSchedulerPermittedIdentifiers`): two tasks, registered in
+- **BGTaskScheduler** (`UIBackgroundModes` fetch + processing, `BGTaskSchedulerPermittedIdentifiers`): three tasks, registered in
   `application:willFinishLaunchingWithOptions:` (iOS requires it before launch ends, also for a background launch):
   `ua.pp.chds.async.refresh` (`BGAppRefreshTaskRequest`: about 30 s; download folders, small changes) and
   `ua.pp.chds.async.processing` (`BGProcessingTaskRequest`, `RequiresNetworkConnectivity`: minutes, typically at night on the
-  charger). `IosBackgroundPlan.Requests` maps `BackgroundPlanner.Plan`: no folders, no tasks; refresh at the shortest interval of
-  the folders that need no charger (at least 15 min); processing at the shortest interval of all, with `RequiresExternalPower` when
-  any folder is charging-only (its only slot; the others have the refresh task too). The earliest begin is a lower bound only:
+  charger) and `ua.pp.chds.async.charging` (the same with `RequiresExternalPower`). `IosBackgroundPlan.Requests` maps
+  `BackgroundPlanner.Plan`: no folders, no tasks; refresh and processing at the shortest interval of the folders that need no charger
+  (at least 15 min); charging at that of the charging-only folders, so they do not hold the others back. A folder whose run was cut
+  off (`Interrupted`, until a run goes through) asks for 15 min instead of its interval. The earliest begin is a lower bound only:
   iOS runs tasks when it chooses (usage, battery, Low Power Mode, Background App Refresh), typically hours apart, one pending
   request per identifier. A task runs the folders that are due (`FoldersFor`: no success here yet, or the interval is over, less
-  five minutes; the refresh task leaves out charging-only folders unless the phone charges) through `RunAutomaticAsync`, so the
+  five minutes; or its last run was cut off; only the charging task takes charging-only folders unless the phone charges) through `RunAutomaticAsync`, so the
   run conditions apply. Requests are submitted again **after every task of that kind** (a new earliest begin) and **when the
   folder list changes the plan** (`Diff` against the keys kept in `ios-background.json` and BGTaskScheduler's pending requests: an
   unchanged plan submits nothing, so a folder-list change never moves the next slot further out; a request iOS dropped, after a
@@ -2958,14 +2987,11 @@ changes in `IosAgent.cs`.
 - **Transfers that outlive a run:** `RunKeeper` holds `UIApplication.beginBackgroundTask` while any folder runs (whoever started
   it), so leaving the app does not freeze a run at once; when iOS says the time is up, the runs are cancelled cleanly and the
   assertion ends (iOS kills apps that do not). Resumable uploads and downloads ("Large files") continue at the next run.
-  **Background `NSURLSession` was evaluated and not used:** the engine's transfers are many short requests through
-  `AsyncApiClient` (chunk and pack PUTs of an upload session, ranged GETs, each with the device's short-lived access token)
-  whose results the engine needs in-process to go on; a background session hands file-based tasks to `nsurlsessiond`, which runs
-  them when iOS likes, discourages many small tasks (rate-limited, discretionary), cannot refresh a token mid-way, and reports to
-  an app that may be relaunched later. Using it would need a server protocol of a few large self-authorizing transfers (e.g.
-  pre-signed URLs for whole packs, valid for hours) and an engine that can finish an upload from a completion event; neither
-  exists, and the protocol must not change here. iOS 26's `BGContinuedProcessingTask` (a run the person starts, with progress
-  in the system UI) is the better fit for large backups later.
+  What iOS may go on with while the app is suspended is in "iOS uploads by the system" below. iOS 26's `BGContinuedProcessingTask` (a
+  run the person starts, with progress in the system UI) and iOS 27's PhotoKit upload extension are not used yet.
+- **Waking on movement** (`MoveWake`, *Settings → Background sync*, off by default): CoreLocation's significant-change service, which also
+  starts a closed app. `Moved` runs what a refresh task would, at most every 10 minutes (`TakeMove`), under a background assertion. The
+  location handed over is never read, stored or sent. It needs "Always"; the card says when that is missing.
 - **The reminder** (`IosReminder`, `NotificationReminders`): a pending `UNNotificationRequest` per folder (`reminder-<id>`,
   `UNTimeIntervalNotificationTrigger`) N days (Settings, default 3, 0 = off: the same setting and default as Android) after its
   last successful run here (or from now for a new folder; `LastSuccess` in the store), replaced by every success
@@ -3048,6 +3074,45 @@ covered in-process (`bg-wake`), real delivery needs a signed build on a device. 
 hub connection alive, so a server change can arrive by the hub event before the task runs (`bg-run … <folder>` marks the
 folder due right before its run). Not exercised: a real iPhone, real BGTask slots, APNs against Apple (no account), the quick
 action (needs a touch on the home screen), Low Power Mode.
+
+### iOS uploads by the system
+
+A run lasts as long as iOS lets the app run: seconds. So that a first backup gets through, new files of open-layout Backup folders are
+given to a **background `NSURLSession`**: iOS uploads them while the app is suspended and wakes it when they are through.
+
+- **The permission (server):** a background task cannot refresh the device's short-lived token, so each file gets a **ticket**.
+  `POST /api/sync/folders/{id}/storage/upload-tickets` (device, at most 100 files: stored path, size, mtime, SHA-256) returns them;
+  `PUT /api/ticket-uploads` (anonymous, header `X-Upload-Ticket`) takes one file. A ticket is Data Protection sealed, holds for 7 days
+  (`UploadTickets`) and allows exactly that path, size and content. Every use checks again that the device is not revoked and has the
+  folder, unpaused, not being converted. `.async/` is refused; an existing other file is never replaced (409); the same file again is
+  204, as iOS may repeat a request. Nothing is stored about tickets. A server without the endpoint (404/405) means the app uploads as before.
+- **The hand-off (client):** `FolderSyncer` offers the **new** files of its plan to `SyncOptions.HandOff` (`GatewayHandOff`) and uploads
+  the rest itself. A file handed over is neither sent again nor counted as backed up until it has arrived; the next run records it in the
+  sync state (or deletes it again when it was deleted on the phone meanwhile). It may arrive in the middle of a run: whatever was pending
+  in a run (`SyncResult.Pending`) stays out of that run's snapshot, sidecars and photo counts, so a snapshot has a photo with its sidecar
+  or not at all; a run with nothing but pending files saves no snapshot. Contacts and Calendars folders are not handed over (small files). The body is written
+  to a file first, encrypted for Transport/EndToEnd folders; files over 256 MB stay with the run. The tickets come in batches of 1, 2, 4,
+  8 files, so that the first upload starts at once.
+- **Bookkeeping (`Shared/IosUploads.cs`, plain C#, tested) and the space it may take:** `ios-uploads.json` lists what is queued; bodies are in
+  `Library/Caches/async-uploads`. At most 100 files and 500 MB, none when less than 1 GB is free. A body is deleted when its upload ends,
+  however it ends, when it is cancelled (Stop by a person, folder paused or removed, sign-out) and after 7 days; `SweepAsync`, 10 s after
+  every start, deletes files nothing refers to and forgets uploads iOS no longer has. Three failures in a row: the app uploads by itself
+  for an hour.
+- **The session (`Uploads.cs`):** identifier `ua.pp.chds.async.uploads`, not discretionary; *Wi-Fi only* = neither expensive nor
+  constrained networks; charging and battery are checked when files are handed over. `handleEventsForBackgroundURLSession` runs the folders
+  concerned for at most 18 s: they record what arrived and hand over the next files. A force-quit makes iOS drop the uploads.
+- **Photos: the library is read apart from the runs:** PhotoKit tells an asset's files only asset by asset, minutes for a large library.
+  `IMediaLibrary.Scan` reads them in batches, the oldest first, and keeps them in `ios-photo-index.json` (less what left the library).
+  The agent's `PhotoIndexer` (`SyncAgent.Indexer`) does the reading by itself, in slices of 3 s doubling to 30 s, whenever the app runs:
+  after the folder list loads and when a run finds the library incomplete. It needs no network and keeps no run condition (it touches
+  nothing on the server). An open-layout Photos run (`OpenBackupJob.LibraryReadElsewhere`) reads at most one batch itself
+  (`MediaTree.IsRead`): while the library is not all known it only uploads what is (`SyncOptions.Partial`: deletes and forgets nothing),
+  makes no snapshot and reports how far the reading is ("No snapshot yet, the photo library is being read (n of m …)"). The indexer
+  runs those folders again as it reads (at most every 20 s) and once it is done; then the run makes the snapshot. A processing task
+  stays while the library is being read or a folder runs, until iOS ends it. Without the agent (tests, `OpenBackupJob` alone) the
+  run reads in slices itself, as before. Repository-layout folders read the library to its end first, and store an
+  index of the finished packs every 10 s (`BackupOptions.CheckpointEvery`), so that a stopped run's data is not sent again.
+- **Not proven yet:** the simulator runs the session (CI), but how iOS treats it on a locked iPhone has to be seen on a real one.
 
 ## iOS File Provider (task 25)
 
@@ -3247,11 +3312,10 @@ wake-ups ("Push"), and the PhotoKit, Contacts and EventKit change observers whil
 - **Desktop:** the agent runs as a systemd unit, a launchd agent, or a logon task / Windows Service (implemented).
   The desktop app talks to it over the named pipe or Unix socket. The CLI container runs the same agent.
 - **iOS** (silent push alone is not reliable, so several mechanisms are layered; task 22):
-  - `BGAppRefreshTask` and `BGProcessingTask` run the due folders; the processing task requires the network, and external
-    power when a folder is charging-only (iOS has no Wi-Fi requirement: the run checks it and waits).
+  - `BGAppRefreshTask` and `BGProcessingTask` run the due folders; both require the network; charging-only
+    folders have a processing task of their own on external power (iOS has no Wi-Fi requirement: the run checks it and waits).
   - `beginBackgroundTask` keeps a run going for a while after the app leaves the screen; resumable transfers continue at the
-    next run. A background `URLSession` is not used (see "iOS background work": it does not fit the engine's transfers
-    without a protocol change).
+    next run. New files of Backup folders go to a background `URLSession` (see "iOS uploads by the system").
   - Silent pushes wake the app when the server sends APNs itself (`Push__Mode=Direct`, a signed build); through the relay
     later. Apple throttles them and drops them if the app was force-quit.
   - A visible notification: the local reminder, and the server's overdue alert push (`loc-key`).
@@ -3274,8 +3338,8 @@ Push is an optimisation, never a requirement. Every platform must back up on its
 - **iOS** (task 22, all implemented as listed):
   - `BGProcessingTask` (network, and power for charging-only folders) and `BGAppRefreshTask` for the due folders,
     re-submitted after every run. An unsigned/sideloaded build has no APNs at all and relies on exactly these.
-  - Background time (`beginBackgroundTask`) around runs, instead of a background `URLSession` (not used: see "iOS background
-    work").
+  - Background time (`beginBackgroundTask`) around runs, and a background `URLSession` for new files of Backup folders ("iOS uploads by
+    the system").
   - A local "nothing synced for N days" notification, rescheduled after each successful run. It fires only when runs have
     stopped, and needs neither the server nor a push.
   - "Back up now" from Shortcuts automations (when charging, on arriving home, at a time of day) through the `async://sync`
@@ -3416,7 +3480,9 @@ device's distributor endpoint (for example ntfy). Implemented in `ASync.Api/Serv
   device per `Push__ChangedSeconds` (60), one overdue wake per `Push__OverdueHours` (6), one browse wake per 20 seconds,
   the test always.
 - **How:** requests only queue (`PushQueue`, bounded, drops the oldest); `PushDispatcher` (hosted) sends one at a time
-  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse|sync"}` (no user data; `TTL` and
+  with `PushService.WakeAsync`: a POST of `{"async":"wake","reason":"changed|overdue|test|browse|sync"}`, for `sync` also `"folder":7,"ignore":"wifi,charging"`
+  (`SyncNowWake`, since 1.8: the app runs that folder as a person's request; without it, from older servers, or in older apps, every
+  folder runs as its conditions allow) (no user data; `TTL` and
   `Urgency: high` headers that Web Push servers understand), Content-Length, through the `push` HTTP client: no
   redirects, `Push__TimeoutSeconds` (10). The outcome is stored on the device; 404/410 (the distributor dropped the
   registration) removes the target. **SSRF:** the same stance as alert webhooks: the address comes from the person's own
@@ -4020,11 +4086,37 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
 
 ## Packaging and CI
 
+- **Build once, reuse, publish** (`.github/workflows/docker-publish.yml`, "Build, test and release"). Macs and Windows
+  runners are few and slow, so nothing is built or tested twice for the same sources, and a release builds nothing.
+  - **Parts and hashes.** `.github/scripts/ci-parts.mjs` lists the parts (`test`, `e2e`, `compat`, `desktop-win`, `desktop-osx`,
+    the five desktop targets, `android`, `emulator`, `ios-sim`, `ios`, `images`) and the files each is made from. A part's hash covers git's blob ids of
+    those files, its definition, the text of its job in the workflow, and `VERSION` where it is baked in (packages, APK,
+    images). A delta update also depends on the release it starts from. It is a hash of contents, not the commit: a merge, a
+    rebase or a docs change keeps it. **A file no part names counts for every part** (unless it is in `IGNORED`): when it
+    cannot be told what a change affects, everything runs. A new project or script has to be listed there.
+  - **Proofs and packages** are artifacts, which every branch can find (caches cannot be shared between branches):
+    `ok-<part>-<hash>` says the job passed, `pkg-<part>-<version>-<hash>` holds packages, built only after the tests of the
+    same commit passed. Only artifacts of the repository's own runs count, never a fork's. Packages are kept 30 days.
+  - **`plan`** (the first job) looks them up and turns the other jobs on or off; its table (part, hash, why) is in the run's
+    summary. `node .github/scripts/ci-parts.mjs show` prints the hashes of a local commit. Skipped jobs would skip everything
+    after them, so each later job's `if` says itself that nothing before it may have failed or been cancelled.
+  - **Branches `ci/<task>`** (`scripts/ci.sh <task>`: pushes the commit, waits, prints the failures) run what a change affects
+    and keep its packages. `ci/<task>-only-<parts>` (`test`, `e2e`, `desktop`, `packages`, `apk`, `android`, `ios`, joined with "-") runs
+    just those and leaves no proof, for a quick try. `--done` deletes the branches after the merge.
+  - **`main`** normally finds everything done by the branch and only builds the Docker layers for the cache.
+  - **A version tag** downloads the packages of its sources from the runs that built them, builds what is missing or expired,
+    pushes the Docker images, then publishes the GitHub Release and sends the iPhone app to TestFlight. The release notes in the Velopack feed are written then:
+    the packages may be older than the last words in `RELEASE_NOTES.md`.
+  - **`compat`**: `scripts/e2e-sync.sh` with the last release's own `async-cli` (`ASYNC_E2E_RELEASED_CLI`) against this server. `e2e`
+    builds both sides from one commit and cannot see a server change that breaks installed clients.
+  - **`cleanup`** (after a successful push to a branch) deletes the artifacts whose sources neither `main`, a `ci/` branch nor the newest tag has any more (an earlier
+    build of the same version above all), and logs older than a week. On a branch that defines the parts
+    differently than `main` it only lists them: it could not tell what `main` is made of.
 - **Docker** `async-server` and `async-cli` (`Dockerfile.cli`): built for linux/amd64 and arm64
   (`.github/workflows/docker-publish.yml`).
   - **Publishing is triggered by pushing a version tag:** `git tag v<VERSION> && git push origin v<VERSION>`.
     The tag must equal `v` + the `VERSION` file, or the build fails. The same tag makes the GitHub Release with
-    the desktop, CLI and Android packages (below), published as soon as every test and package job has passed.
+    the desktop, CLI and Android packages (below), published as soon as every part has passed or was passed before.
   - Image tags are `latest`, the `VERSION` value and `sha-…`.
   - **Docker Hub descriptions** (tags only): each image's description is the README adapted for Docker Hub by
     `.github/scripts/dockerhub-readme.mjs` (the same converter as the owner's other repositories, plus `--sections` and
@@ -4034,21 +4126,19 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     bytes; plus a short description, through `peter-evans/dockerhub-description`. `DOCKERHUB_TOKEN` needs the "Read, Write,
     Delete" scope for it (a "Read & Write" token pushes images but cannot edit descriptions). Renaming one of those README
     sections fails the step until the matrix names it again.
-  - Pushes to branches publish nothing. Pull requests run the tests and the end-to-end test, and a manual run
-    (`workflow_dispatch`) builds the chosen ref.
-  - **Caches and reuse.** A run reads only the caches of its own ref and of `main`, so pushes to `main` (not docs-only
-    ones) run the whole workflow without publishing, to leave caches for tag and pull request runs; a newer push cancels
-    the run before it (`concurrency`; tag runs are never cancelled).
-    - NuGet: `actions/cache` of `~/.nuget/packages`, one key per job (and package target), hashed over
-      `Directory.Packages.props`, the project files and the tool manifest; npm: `setup-node`'s cache.
-    - Docker layers: `type=gha`, one scope per image, written by `build-and-push` on `main` (and manual runs), not on
-      tags, whose caches nothing else could read. `e2e` builds both images from those scopes (read only: it builds amd64
-      alone and would drop the arm64 layers) and runs `scripts/e2e-sync.sh` with `ASYNC_E2E_PREBUILT=1`.
+  - Only tags publish. A manual run (`workflow_dispatch`) pushes the images of the chosen ref under `sha-…` only, so it cannot
+    replace a released version.
+  - **Caches** (10 GB for the repository; a run reads only its own ref's and `main`'s) are written on `main` alone.
+    - NuGet: one per system (job `nuget`, only when the packages changed), `~/.nuget/packages`, keyed over
+      `Directory.Packages.props`, the project files and the tool manifest. macOS has none and downloads.
+    - Docker layers: `type=gha`, one scope per image, written by `images`. `e2e` and `compat` build from those scopes (read
+      only: they build amd64 alone and would drop the arm64 layers), then run with `ASYNC_E2E_PREBUILT=1`.
     - Both Dockerfiles compile on `$BUILDPLATFORM` (a portable publish without apphost for the server, `-a $TARGETARCH`
       for the CLI), so arm64 never compiles under QEMU; only the server's runtime `apt-get` is emulated. `VERSION` is
       copied after the restore, so a version bump keeps the restore layer.
-  - **Job order:** `test`, `e2e` and `agent-desktop` (Windows, macOS) run first. `package`, `android` and
-    `build-and-push` need all three, so a failing commit builds no packages, APK or images; `release` needs everything.
+  - **Job order:** `plan`; `test`, `e2e`, `compat` and `agent-desktop` (Windows, macOS); `package`, `android` and `ios`;
+    `emulator`; `images`; `release` and `testflight`. A failing commit builds no packages, APK or images, and a tag publishes images only when every package is there.
+    Every job has a time limit (GitHub's own is 6 hours).
     Tests of Android-only logic that use real Unix paths (`/storage/emulated/0`) return early on Windows.
   - The `test` job builds Release with `-warnaserror`, starts `docker-compose.test.yml` with `up -d --wait` (every
     server healthy) and runs `dotnet test --no-build` with the GitHubActionsTestLogger: failed tests appear as
@@ -4071,7 +4161,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   (or their device) → 404 on every endpoint with an id of someone else's folder, back-end, device, code, channel,
   purge, snapshot or upload. A new route parameter fails the test until it is mapped to another user's resource, a
   new anonymous endpoint until it is listed. `ApiQuotaTests` covers quotas over HTTP.
-- **Agent and desktop app on Windows and macOS** (job `agent-desktop`, `windows-latest` and `macos-latest`): builds
+- **Agent and desktop app on Windows and macOS** (job `agent-desktop`, `windows-2025` and `macos-15`): builds
   async-cli, the agent, the desktop app and the tests with `-warnaserror` and runs `src/ASync.Tests/Agent` (no Docker
   there): the control protocol over a named pipe or a socket, the lock, routing, service files, DPAPI on Windows; and
   `src/ASync.App.Tests` (view models, headless views). Releases wait for it. Installing a real service and running the
@@ -4081,52 +4171,46 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
   `ASync.Tests` (xunit v2); the `test` job runs them too, with a TRX (the GitHubActions logger clashes with v3's test
   platform).
 - **Desktop packages and the GitHub Release** (jobs `package` and `release`; details in "Installers and updates (M3-3)"):
-  - `package` (pull requests, tags and manual runs): a matrix of the five targets on their own OS (linux-x64 on
+  - `package` (the targets whose sources changed): a matrix of the five targets on their own OS (linux-x64 on
     `ubuntu-24.04`, linux-arm64 on `ubuntu-24.04-arm`, win-x64 and win-arm64 on `windows-2025`, osx-arm64 on
     `macos-15`) runs `scripts/package.sh <rid>` (vpk from `dotnet tool restore`, nfpm downloaded on Linux) and uploads
-    `packages-<rid>`. On a tag it first downloads the channel's latest published release (`vpk download github`) so
+    `pkg-<rid>-<version>-<hash>`. It first downloads the channel's latest published release (`vpk download github`) so
     vpk makes a delta package. Signing steps run only when their secrets exist (`HAS_*` job variables, since `if:`
     cannot read secrets): Windows imports a .pfx and passes signtool parameters, macOS builds a temporary keychain
     with the Developer ID identities and a `notarytool` profile. linux-x64 also runs `scripts/smoke-packages.sh`.
-  - `release` (tags only; needs `test`, `e2e`, `agent-desktop` and `package`): collects every target's files, only this
+  - `release` (tags only; needs every job before it): collects every target's files, only this
     release's Velopack files (by `assets.<rid>.json`, with `releases.<rid>.json` and `RELEASES-<rid>` filtered to them),
     writes `SHA256SUMS`, and creates the GitHub Release for the tag, **published**, with the version's release notes plus a
     download table (`gh release create --verify-tag`; a re-run uploads with `--clobber` and publishes a draft with
     `gh release edit --draft=false`). Installed apps see it at once (their update check reads published releases). Until
     v0.1.6 it was a draft that a person published.
   - Docker images are published as before; the workflow is validated with `actionlint` (and shellcheck).
-- **Android** (job `android`, `ubuntu-24.04`, pull requests, tags and manual runs): .NET 10 with the `android` workload,
+- **Android** (job `android`, `ubuntu-24.04`, when its sources changed): .NET 10 with the `android` workload,
   Temurin 17, the SDK parts from the project's `InstallAndroidDependencies`, then `scripts/package-android.sh --aab`;
-  uploads `packages-android` (the APK and AAB). The release keystore comes from the secrets `ANDROID_KEYSTORE` (base64),
+  uploads `pkg-android-<version>-<hash>` (the APK and AAB). The release keystore comes from the secrets `ANDROID_KEYSTORE` (base64),
   `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD` (optional: defaults to the store password, as in a
   PKCS12 keystore) when they exist (`HAS_ANDROID_KEYSTORE`); without
   them the APK is signed with the runner's debug keystore, so each build has another signature and cannot update an
   installed one. `release` waits for it and attaches the APK and AAB (no Velopack feed: the loop skips them).
-- **Android smoke test** (`.github/workflows/android.yml`, task P1): `scripts/smoke-android.sh` on an emulator
+- **Android smoke test** (job `emulator` in `docker-publish.yml`, task P1): `scripts/smoke-android.sh` on an emulator
   (`reactivecircus/android-emulator-runner`, API 35 `default` x86_64, Pixel 6, KVM on `ubuntu-24.04`) with the server stack
-  in Docker, async-cli and the ntfy app from F-Droid; the x86_64 APK (debug keystore) and async-cli are built before the
-  emulator starts. Uploads `android-screenshots` and `android-logs` (logcat, the server, the script's logs). Runs only when
-  asked for, like iOS: a push to `android-ci/**` (`git push origin HEAD:android-ci/<task>`, deleted afterwards), version
-  tags, and `workflow_dispatch`.
+  in Docker, async-cli and the ntfy app from F-Droid. It installs the very APK the release publishes (the `android` part, from
+  whichever run built it). Uploads `android-screenshots` and `android-logs` (logcat, the server, the script's logs). Runs when
+  the Android app, the shared client code or the server's phone parts (below) changed; `ci/<task>-only-android` for a quick try.
+- **The server's phone parts** (`PHONE_SERVER` in `ci-parts.mjs`): pairing and signing in, the live connection, push, browsing a
+  device, the photo, contact and calendar lists. Only these server files start the emulator and the simulator; `test`, `e2e`
+  and `compat` cover the rest with the same client library. A new endpoint only the phones use has to be added there.
 - **iOS** (`.github/workflows/ios.yml`, task 21): GitHub's macOS runners are the only Mac; they cost nothing for a public
-  repository (a private one pays per minute), but they are slow and few, so the Mac jobs run **only when asked for**, never on a schedule, and a newer push to the same ref cancels the run before it
-  (`concurrency: ios-<ref>`):
-  - **`ios-ci/**` branches: the explicit request.** Agents may not use `workflow_dispatch`, so a worker whose iOS part is
-    ready pushes its commit to such a branch (`git push origin HEAD:ios-ci/<task>`), watches the run (`gh run watch`, `gh run
-    view --log-failed`, `gh run download`), batches its fixes, pushes again to the same branch, and deletes the branch
-    afterwards (`git push origin --delete ios-ci/<task>`). Chosen over a label or a commit-message marker: it needs nothing but
-    git, cannot start by accident (no other branch matches), states which commit is tested, and pushing `task/**` branches
-    stays free.
-  - **`main`:** a push runs the Mac job only when it changes the iOS head or how it is built (`src/ASync.App.iOS/`,
-    `scripts/*ios*.sh`, `ios.yml`, `Directory.Packages.props`, `Directory.Build.props`) and its sources have not passed the smoke test before, decided by the `decide` job from the
-    push's compare (a path filter on the trigger would also filter `ios-ci/**` and tags). Shared code (ASync.App, the client
-    library, the engine) changes in nearly every task and is covered on every push by the Linux `check` job instead:
-    `scripts/check-ios.sh` and `IosTests` on `ubuntu-24.04`, a few minutes.
-  - **Version tags:** the device job (and the smoke test, unless the same sources passed it), then the unsigned .ipa is **attached to that tag's GitHub Release** once
-    `docker-publish.yml` has published it (polling up to 90 minutes, `gh release upload --clobber`): the desktop and Android
-    release never waits for a macOS runner, and a slow or failed iOS build leaves the rest of the release alone (the .ipa is
-    then in the run's `packages-ios` artifact). `docker-publish.yml` is unchanged.
-  - Pull requests touching the iOS head or its scripts (path-filtered), and `workflow_dispatch` for a person.
+  repository (a private one pays per minute), but they are slow and few, so each state of the sources is built and tested once:
+  - **Called by `docker-publish.yml`** (job `ios`; `ci/<task>` branches, `main`, pull requests, tags) after the Linux tests, when
+    the part `ios-sim` (the smoke test) or `ios` (the .ipa files) has new sources. Its Linux `check` job comes first:
+    `scripts/check-ios.sh` and `IosTests`. `ci/<task>-only-ios` runs the smoke test alone, without a proof.
+  - **`ios-ci/**` branches** run the same by themselves, for what only the smoke test has: `ios-ci/<task>-screenshots` and
+    `ios-ci/<task>-only-background` (below). Delete the branch afterwards. `workflow_dispatch` is for a person.
+  - **Version tags** start no Mac when the branch or `main` did the work: the release takes the unsigned .ipa like every other
+    package, and the job `testflight` (Linux) decrypts the signed one and uploads it (`scripts/testflight.cs upload`, App Store
+    Connect's build uploads API). If that fails, `testflight-mac` sends the same file with `altool`. Both first ask whether
+    TestFlight has the build, so a tag's run can be run again. `testers` follows (below). The release waits for none of the three.
   - **Two Mac jobs side by side** (`xcode-27`, pinned with its Xcode, `/Applications/Xcode_27.2.app`, and the ios workload through
     the workload set `10.0.116.1` (the CLI's spelling of the NuGet package version 10.116.1) = Microsoft.NET.Sdk.iOS 27.2.10029,
     which needs Xcode 27.2; `check-ios.sh` uses the same reference pack: move the four together; the image also has a .NET 11 SDK
@@ -4139,19 +4223,17 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
       `ios-screenshots` only for a branch with "screenshots" in its name or a manual run that asks for them.
       The simulator's app is compiled ahead of time like the device's, which is most of the build's time. Interpreted
       (`MtouchInterpreter=all`) it builds faster, but froze in the background, where iOS gives it little CPU time, and iOS ended it.
-    - **`device`:** the **unsigned .ipa** (tags: `scripts/package-ios.sh`, Release for `ios-arm64` with `EnableCodeSigning=false`,
-      zipped as `Payload/ASync.app`, artifact `packages-ios`) and the signed one, then App Store Connect. A run that is no release
-      builds without LLVM (`ASYNC_IOS_FAST=1`). A release waits for the `simulator` job before it uploads anything.
+    - **`device`:** one compile for both files: the **unsigned .ipa** (`scripts/package-ios.sh`, Release for `ios-arm64` with
+      `EnableCodeSigning=false`, zipped as `Payload/ASync.app`), then the signed one, which only signs what was compiled (seconds), then
+      `altool --validate-app`. Both are kept as `pkg-ios-<version>-<hash>`, the signed one only encrypted
+      (`scripts/ios-ipa-crypt.sh`, the secret `IOS_ARTIFACT_KEY`): artifacts of a public repository are public, and its profile
+      names the account's holder. Replacing the key only means building the .ipa files again.
   - **One part of the smoke test:** a branch `ios-ci/<task>-only-background` (also `photos`, `contacts`, `files`, several joined with
     "-") runs the base (server, enrolling, the first folders) and just those parts (`ONLY` of `scripts/smoke-ios.sh`), without the unit
     tests and the device job. For trying a fix; it leaves no proof, so a release still needs the whole test.
-  - **Built once:** the simulator's app is kept as the artifact `ios-app-<hash>` (7 days; the hash of only what the app is built
+  - **Built once:** the simulator's app is kept as the artifact `ios-app-<hash>` (30 days; the hash of only what the app is built
     from), before the test runs. A run with the same hash takes it and skips the workload and the build: changes to the test, the
     workflow or the server do not wait for one.
-  - **Tested once:** a passed smoke test leaves the artifact `ios-smoke-<hash>`, the hash of the sources it ran (`git ls-tree` of
-    `src` without tests and other heads, the iOS scripts, the props files and the pinned Xcode and workload; not `VERSION`). The `decide` job skips the
-    smoke test when that artifact exists, so a release tested on `ios-ci/**` is only built for its tag. Artifacts can be found
-    from every ref (caches cannot); only those of the repository's own runs count.
   - **Versions:** `VERSION` is X.Y.Z. CFBundleShortVersionString is X.Y and CFBundleVersion X.Y.Z (Apple takes at most three
     numbers), so builds that differ in Z are one version in TestFlight. `scripts/testflight.cs next` gives the first Z that
     TestFlight does not have; it is written into VERSION only in the job.
@@ -4161,7 +4243,7 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     approved. Runs that are no release do it with `--dry-run`, which only reads.
   - **TestFlight refresh** (`.github/workflows/testflight-refresh.yml`): builds expire after 90 days. On the 1st, 11th, 21st and 31st
     it asks App Store Connect for the newest build's age (`scripts/testflight.cs due --days 79`, on Linux) and when due calls
-    `ios.yml` with the last tag: device job only, upload with Z raised, no tag, commit or GitHub Release. Pushes to `ios-ci/**` only
+    `ios.yml` with the last tag: device job only, upload (`altool`, it is on a Mac anyway) with Z raised, no tag, commit or GitHub Release. Pushes to `ios-ci/**` only
     run the look. Each scheduled run enables its own workflow again, because GitHub switches schedules of a public repository off
     after 60 days without activity (whether this counts is not documented by GitHub: if it ever is switched off, GitHub writes an
     e-mail and *Actions → TestFlight refresh → Enable* brings it back).
@@ -4175,10 +4257,10 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
     variables, since `if:` cannot read secrets). `scripts/apple-signing.cs` makes them with the App Store Connect API (Admin key):
     it checks the App IDs, capabilities and app record, creates the certificate and both profiles (checking that they hold the app
     group and push; the API cannot create groups or the app record) and runs `gh secret set`; files in `.secrets/`, ignored.
-    Runs that are not tags end with `altool --validate-app`. `PrivacyInfo.xcprivacy` (app and extension) is the privacy manifest.
+    `PrivacyInfo.xcprivacy` (app and extension) is the privacy manifest.
     The secrets: `IOS_DISTRIBUTION_P12` (base64) and `IOS_DISTRIBUTION_P12_PASSWORD` go into a
     temporary keychain, `IOS_PROVISIONING_PROFILE` (base64) is installed by its UUID, `scripts/package-ios.sh --signed` publishes a
-    signed .ipa, and on tags `xcrun altool --upload-app` sends it to TestFlight with an App Store Connect API key
+    signed .ipa, and the tag's upload uses an App Store Connect API key
     (`APPSTORE_API_KEY_ID`, `APPSTORE_API_ISSUER_ID`, `APPSTORE_API_KEY_P8`). Until then APNs and the File Provider extension
     must work signed and degrade cleanly unsigned. The File Provider extension (task 25) needs its own profile
     (`IOS_FILEPROVIDER_PROVISIONING_PROFILE`, for `ua.pp.chds.async.fileprovider`; `HAS_IOS_SIGNING` needs it too), and both App
@@ -4327,12 +4409,12 @@ name or a chosen one, read-only refused, RDATE reported; the change triggers' pl
      NWPathMonitor/UIDevice/Low Power Mode, the reminder (provisional notification authorization), the shared background card in
      iOS's words, *Back up now* (quick action, `async://sync`), APNs registration only with the entitlement and silent pushes in
      the app; the server sends APNs itself in `Push__Mode=Direct`. Verified in CI run 44187660063 (simulator); background
-     `NSURLSession` evaluated and not used; the hosted relay still needs our hosting and Apple account.
+     `NSURLSession` uploads came with v1.9.0 ("iOS uploads by the system"); the hosted relay still needs our hosting and Apple account.
    - **M4-9 iOS foundation (task 21, done):** `ASync.App.iOS` (see "iOS app (task 21)"): the agent in-process, the device
      key in the Secure Enclave, the Keychain-sealed store, folders in the app's Documents and picked folders as
      security-scoped bookmarks, enrollment by code, link, QR scan and device code, adding folders from the app, the web UI
      browsing the app's Documents; `scripts/check-ios.sh` (Linux), `scripts/package-ios.sh`, `scripts/smoke-ios.sh` and
-     `.github/workflows/ios.yml` (only on request: `ios-ci/**`, iOS changes on `main`, tags). Verified on an iOS 26.5
+     `.github/workflows/ios.yml`. Verified on an iOS 26.5
      simulator (iPhone 17) in CI against a native server: every check of `smoke-ios.sh` (runs 44160695773 and 44167814039, about 40 each): a pairing link
      filling the form (also one opened through iOS's own URL routing), the device-code flow, sign-out deleting the Keychain
      key, enrolling by code with a **Secure Enclave** key (the simulator on Apple silicon has one) whose converted

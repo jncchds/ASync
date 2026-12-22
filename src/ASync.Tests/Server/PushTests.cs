@@ -165,6 +165,33 @@ public class PushTests
     }
 
     [Fact]
+    public async Task A_sync_now_wake_names_its_folder_and_the_ignored_conditions()
+    {
+        var h = new Harness();
+        await h.RegisterAsync();
+        var sync = new SyncNowWake(7, new RunConditionsDto(UnmeteredOnly: true, ChargingOnly: true));
+        Assert.True((await h.Service.WakeAsync(h.Phone.Id, PushWake.SyncNow, force: true, sync: sync)).Ok);
+        Assert.Equal("""{"async":"wake","reason":"sync","folder":7,"ignore":"wifi,charging"}""", Assert.Single(h.Server.Requests).Body);
+        Assert.Equal("""{"aps":{"content-available":1},"async":"wake","reason":"sync","folder":7,"ignore":""}""",
+            ApnsSender.Payload(PushWake.SyncNow, new SyncNowWake(7, RunConditionsDto.None)));
+    }
+
+    [Theory]
+    [InlineData("7", "wifi,charging,battery", true, true, true)]
+    [InlineData("7", "charging", false, true, false)]
+    [InlineData("7", "", false, false, false)]
+    [InlineData("7", null, false, false, false)]
+    [InlineData("7", "battery,something-new", false, false, true)]
+    public void A_sync_now_wake_is_read_back(string folder, string? ignore, bool wifi, bool charging, bool battery)
+    {
+        var sync = SyncNowWake.Parse(folder, ignore)!;
+        Assert.Equal(new SyncNowWake(7, new RunConditionsDto(wifi, charging, battery)), sync);
+        Assert.Equal(sync, SyncNowWake.Parse("7", sync.IgnoreText));
+        Assert.Null(SyncNowWake.Parse(null, ignore)); // a server before 1.8
+        Assert.Null(SyncNowWake.Parse("x", ignore));
+    }
+
+    [Fact]
     public async Task Change_wakes_are_throttled_per_device_and_overdue_ones_separately()
     {
         var h = new Harness();

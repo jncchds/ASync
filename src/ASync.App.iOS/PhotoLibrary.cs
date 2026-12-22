@@ -55,9 +55,22 @@ public sealed class PhotoKitBridge : IPhotoKit
     /// <summary>The resources; the size through KVC's <c>fileSize</c> (no public property; null when it is not there).</summary>
     public IReadOnlyList<PhotoKitResource> Resources(string assetId)
     {
-        if (Asset(assetId) is not { } asset) return [];
-        return [.. PHAssetResource.GetAssetResources(asset).Select(r => new PhotoKitResource((PhotoKitResourceType)(int)r.ResourceType,
+        return Asset(assetId) is { } asset ? ResourcesOf(asset) : [];
+    }
+
+    private static PhotoKitResource[] ResourcesOf(PHAsset asset) =>
+        [.. PHAssetResource.GetAssetResources(asset).Select(r => new PhotoKitResource((PhotoKitResourceType)(int)r.ResourceType,
             Name(r) ?? "asset", Uti(r), FileSize(r)))];
+
+    /// <summary>One fetch for all of them: a fetch per asset made the first scan of a large library take longer than iOS allows.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<PhotoKitResource>> Resources(IReadOnlyList<string> assetIds)
+    {
+        var all = new Dictionary<string, IReadOnlyList<PhotoKitResource>>(StringComparer.Ordinal);
+        using var pool = new NSAutoreleasePool();
+        using var result = PHAsset.FetchAssetsUsingLocalIdentifiers([.. assetIds], null);
+        for (nint i = 0; i < result.Count; i++)
+            if (result[i] is PHAsset a) all[a.LocalIdentifier] = ResourcesOf(a);
+        return all;
     }
 
     /// <summary>The name the photo came with. iOS 27 wants <c>Filename</c> instead, but existing backups are named by this one, which still
@@ -275,7 +288,7 @@ public static class IosPhotos
     {
         Settings = new IosPhotoSettings(Path.Combine(configDirectory, "ios-photos.json"));
         Library = new IosMediaLibrary(new PhotoKitBridge(), Settings, Path.Combine(home, "tmp", "async-restore"),
-            Path.Combine(configDirectory, "ios-photo-sizes.json"));
+            Path.Combine(configDirectory, "ios-photo-sizes.json"), Path.Combine(configDirectory, "ios-photo-index.json"));
         Access = new IosPhotoAccess(Settings);
         return Library;
     }

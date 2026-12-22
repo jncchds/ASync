@@ -192,14 +192,19 @@ public class UsageService(
         try
         {
             await using var backend = await backendCache.OpenDedicatedAsync(folder);
-            long bytes = 0, files = 0, history = 0;
+            long bytes = 0, files = 0, history = 0, historyFiles = 0;
             await foreach (var e in backend.ListAsync("", recursive: true, ct))
             {
                 if (e.IsDirectory) continue;
                 bytes += e.Size;
                 files++;
-                if (e.Path.StartsWith(PlainStore.MetaDirectory + "/", StringComparison.Ordinal)) history += e.Size;
+                if (!e.Path.StartsWith(PlainStore.MetaDirectory + "/", StringComparison.Ordinal)) continue;
+                history += e.Size;
+                historyFiles++;
             }
+            // An open-layout backup's history store holds only the snapshots' lists, not the files: its "data" would read 0 B.
+            // Such a folder shows its files (without .async/) and its snapshots instead.
+            var open = folder.Mode == SyncMode.Backup && folder.Layout == FolderLayout.Open;
             long? dataBytes = null;
             int? snapshots = null;
             if (folder.Mode == SyncMode.Backup && BackupRepositoryService.ServerReadable(folder) && files > 0)
@@ -207,7 +212,7 @@ public class UsageService(
                 try
                 {
                     var repository = await repositories.OpenHistoryAsync(folder, backend, ct);
-                    dataBytes = (await repository.StatsAsync(ct)).DataBytes;
+                    if (!open) dataBytes = (await repository.StatsAsync(ct)).DataBytes;
                     snapshots = (await repository.ListSnapshotsAsync(ct)).Count;
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
@@ -217,7 +222,7 @@ public class UsageService(
                 }
             }
             await usage.SaveScanAsync(folder.Id,
-                new FolderScanResult(bytes, files, folder.Mode == SyncMode.Backup ? null : history, dataBytes, snapshots), pendingAtStart, Now);
+                new FolderScanResult(bytes, open ? files - historyFiles : files, folder.Mode == SyncMode.Backup ? null : history, dataBytes, snapshots), pendingAtStart, Now);
             logger.LogDebug("Usage scan of folder {FolderId}: {Files} files, {Bytes} bytes in {Ms} ms.", folder.Id, files, bytes,
                 (int)clock.GetElapsedTime(started).TotalMilliseconds);
             return true;

@@ -114,6 +114,23 @@ public sealed partial class BackgroundViewModel : ObservableObject
         _services.ReminderDays = ReminderChoices[value];
     }
 
+    // ── Waking on movement (iOS) ──────────────────────────────────────────────
+
+    public bool OffersWakeOnMove => _services.WakeOnMove is not null;
+
+    [ObservableProperty] public partial bool WakeOnMove { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWakeOnMoveProblem))]
+    public partial string? WakeOnMoveProblem { get; private set; }
+
+    public bool HasWakeOnMoveProblem => WakeOnMoveProblem is not null;
+
+    partial void OnWakeOnMoveChanged(bool value)
+    {
+        if (!_loading) _services.SetWakeOnMove(value);
+    }
+
     /// <summary>Reads everything again (after the system's battery question, a distributor's answer, the app coming back).</summary>
     public void Refresh()
     {
@@ -138,6 +155,8 @@ public sealed partial class BackgroundViewModel : ObservableObject
                 _ when Distributors.Count == 0 => "No UnifiedPush distributor is installed. Install ntfy (F-Droid or GitHub) to let the server wake this phone.",
                 _ => "Off: folders sync on their schedule only.",
             };
+            WakeOnMove = _services.WakeOnMove == true;
+            WakeOnMoveProblem = _services.WakeOnMoveProblem;
             var days = _services.ReminderDays;
             ReminderIndex = Array.IndexOf(ReminderChoices, days) is >= 0 and var i ? i : Array.IndexOf(ReminderChoices, 3);
         }
