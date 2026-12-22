@@ -1,6 +1,6 @@
 # Release notes
 
-## v1.10.0 — 2026-12-21
+## v1.10.0 — 2026-12-22
 
 - **Clearer stop lines and folder sizes:** a run stopped for its Wi-Fi-only condition now says what the device saw at that moment (mobile
   data, a Wi-Fi that counts as metered, or a metered network), so it no longer seems to contradict the device's status at the end of the
