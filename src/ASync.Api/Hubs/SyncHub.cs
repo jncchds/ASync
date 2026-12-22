@@ -206,8 +206,9 @@ public sealed class HubDeviceLiveness(IHubContext<SyncHub> hub, DeviceConnection
         limit.CancelAfter(Limit);
         try { return await hub.Clients.Client(connection.ConnectionId).InvokeAsync<bool>("ping", limit.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
-        // Apps before 1.10 have no "ping", but their connection says so at once: that is an answer too.
-        catch (HubException) { return connections.IsConnected(deviceId); }
+        // Apps before 1.10 have no "ping", but their connection says so at once: that is an answer too. SignalR reports the time limit
+        // as this exception as well.
+        catch (HubException) when (!ct.IsCancellationRequested) { return !limit.IsCancellationRequested && connections.IsConnected(deviceId); }
         catch (IOException) { return false; } // the connection closed meanwhile
     }
 }

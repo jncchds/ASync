@@ -44,6 +44,12 @@ public sealed record FolderRunResult(int FolderId, string Name, bool Ok, string 
 
     /// <summary>How the storage was read ("full listing (why)", "N remote changes"; task 26), for the log line.</summary>
     public string? RemoteScan { get; init; }
+
+    /// <summary>Files the system still uploads (<see cref="ISystemUploads"/>): the run is fine, but the folder is not all on the storage.</summary>
+    public int Pending { get; init; }
+
+    /// <summary>Everything of the folder is on both sides: nothing pending, postponed, unsettled, unread or failed.</summary>
+    public bool Complete { get; init; }
 }
 
 /// <summary>
@@ -617,6 +623,8 @@ public sealed class SyncAgent : IAsyncDisposable
                     Scan = photos is null && collection is null ? backup.Scan : null,
                     Retry = [],
                     Snapshot = snapshot.Id.Length == 0 ? null : snapshot.Id,
+                    Pending = synced?.HandedOff ?? 0,
+                    Complete = errors.Count == 0 && (synced is null or { HandedOff: 0, Unsettled: 0 }) && backup.Reading is null && (photos is null or { Postponed: 0 }),
                     NextFull = s.Errors.Count > 0 ? "the last backup could not read every file" : null,
                 };
                 report = new SyncReportRequest(errors.Count == 0, message, Uploaded: synced?.Uploaded ?? s.FilesNew + s.FilesChanged,
@@ -681,7 +689,8 @@ public sealed class SyncAgent : IAsyncDisposable
                               (result.Unsettled > 0 ? $", {result.Unsettled} still changing (next run)" : "") +
                               (result.Errors.Count > 0 ? $", {result.Errors.Count} errors: {result.Errors[0]}" : "");
                 outcome = new FolderRunResult(folder.FolderId, folder.Name, result.Ok, message, Conflicts: result.Conflicts, Unsettled: result.Unsettled,
-                    SettlesAt: result.SettlesAt) { Scan = result.Scan, Retry = result.Retry, RemoteScan = result.RemoteScan };
+                    SettlesAt: result.SettlesAt) { Scan = result.Scan, Retry = result.Retry, RemoteScan = result.RemoteScan,
+                    Pending = result.HandedOff, Complete = result.Ok && result is { HandedOff: 0, Unsettled: 0 } };
                 report = new SyncReportRequest(result.Ok, message, result.Uploaded, result.Downloaded, result.DeletedLocal + result.DeletedRemote,
                     result.Conflicts, result.Bytes);
             }

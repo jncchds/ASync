@@ -98,6 +98,7 @@
 		<string>ua.pp.chds.async.refresh</string>
 		<string>ua.pp.chds.async.processing</string>
 		<string>ua.pp.chds.async.charging</string>
+		<string>ua.pp.chds.async.sync.*</string>
 	</array>
 	<key>UIApplicationShortcutItems</key>
 	<array>

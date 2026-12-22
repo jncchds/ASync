@@ -1080,11 +1080,11 @@ As on Android, your ASync folders show in the iPhone's **Files** app and in ever
 iOS, not the app, decides when an app may run in the background. ASync asks for what iOS offers and makes the most of it:
 - **Opening the app syncs every folder**, and while it stays open, folders run when their interval is due. This is the one way
   that always works: when a folder matters, open ASync.
-- **iOS uploads for ASync:** new files of Backup folders (photos, for example) are handed to iOS, which uploads them by itself, also
-  while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files, up to 100 files and
-  500 MB at a time. *Wi-Fi only* holds for these uploads too; charging and battery are checked when they are handed over. The app
-  itself uploads files over 256 MB, changes to files that are on the server already, two-way and mirror folders, and Backup folders in
-  the older layout. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
+- **iOS uploads for ASync:** new files (photos, for example) are handed to iOS, which uploads them by itself, also
+  while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files: up to 2 GB can
+  wait while it is open, 500 MB in the background, and 1 GB of the iPhone always stays free. That limits only the temporary files, not
+  your files: those over 64 MB go in parts, so a video of any size gets through. *Wi-Fi only* holds for these uploads too; charging and battery are checked when they are handed over. The app
+  itself uploads changes to files that are on the server already and folders in the older layout, and downloads always need it to run. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
 - **Wake ASync when this iPhone moves** (*Settings → Background sync*, off at first): iOS then also wakes ASync when the iPhone has moved
   a few hundred metres, and the folders that are due sync. It needs the location permission *Always*. ASync only uses that the phone
   moved: it does not read, keep or send where you are.
@@ -1093,7 +1093,8 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   iOS chooses: a few times a day for apps you use, less for apps you rarely open, **none in Low Power Mode**, none when
   *Settings › General › Background App Refresh* is off for ASync, and **none after you close ASync from the app switcher**
   (until you open it again). A run that does not finish in its slot stops cleanly; large files continue where they stopped.
-- **Leaving the app during a sync:** the run carries on for the time iOS grants (usually half a minute, sometimes more),
+- **A sync you start** (*Sync now*) goes on after you leave the app on iOS 26 and later: iOS shows how far it is, and you can stop it there.
+- **Leaving the app during any other sync:** the run carries on for the time iOS grants (usually half a minute, sometimes more),
   then stops cleanly and continues at the next run.
 - **Blank screen:** for a long first backup, *Settings → Blank screen* keeps the app open behind an all-black screen: iOS then sets no
   time limit, the iPhone does not lock, and an OLED screen shows nothing that could wear it. Keep it on the charger; tap twice to come back.

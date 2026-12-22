@@ -2987,8 +2987,15 @@ changes in `IosAgent.cs`.
 - **Transfers that outlive a run:** `RunKeeper` holds `UIApplication.beginBackgroundTask` while any folder runs (whoever started
   it), so leaving the app does not freeze a run at once; when iOS says the time is up, the runs are cancelled cleanly and the
   assertion ends (iOS kills apps that do not). Resumable uploads and downloads ("Large files") continue at the next run.
-  What iOS may go on with while the app is suspended is in "iOS uploads by the system" below. iOS 26's `BGContinuedProcessingTask` (a
-  run the person starts, with progress in the system UI) and iOS 27's PhotoKit upload extension are not used yet.
+  What iOS may go on with while the app is suspended is in "iOS uploads by the system" below.
+- **A sync the person starts goes on (iOS 26)** (`IosContinuedSync`, `ContinuedTask.cs`): `AgentRuntime.SyncRequested`, with the app on the screen,
+  submits a `BGContinuedProcessingTask` (`ua.pp.chds.async.sync.<guid>`, the wildcard in Info.plist, registered when needed, strategy *Fail*: at
+  once or not at all). While it is active `RunKeeper` does not stop the runs when the background time is up; progress goes to iOS every
+  second and never backwards; its expiration (the person's stop, or iOS) stops the runs as a background task's does. Never for
+  automatic runs: iOS allows it only for what a person started. Not tried on a device.
+- **PhotoKit's upload extension (iOS 26.1/27) is not used:** its Info.plist must name the server's base URL (`BackgroundUploadURLBase`) at build time, but
+  everyone's server is another one; it uploads the library's files as they are (no encrypted folders); it needs an App ID and a profile of its
+  own and does not run in the simulator.
 - **Waking on movement** (`MoveWake`, *Settings → Background sync*, off by default): CoreLocation's significant-change service, which also
   starts a closed app. `Moved` runs what a refresh task would, at most every 10 minutes (`TakeMove`), under a background assertion. The
   location handed over is never read, stored or sent. It needs "Always"; the card says when that is missing.
@@ -3091,13 +3098,25 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   sync state (or deletes it again when it was deleted on the phone meanwhile). It may arrive in the middle of a run: whatever was pending
   in a run (`SyncResult.Pending`) stays out of that run's snapshot, sidecars and photo counts, so a snapshot has a photo with its sidecar
   or not at all; a run with nothing but pending files saves no snapshot. Contacts and Calendars folders are not handed over (small files). The body is written
-  to a file first, encrypted for Transport/EndToEnd folders; files over 256 MB stay with the run. The tickets come in batches of 1, 2, 4,
+  to a file first, encrypted for Transport/EndToEnd folders; larger files go in parts (below). The tickets come in batches of 1, 2, 4,
   8 files, so that the first upload starts at once.
+- **Large files go in parts** (over 64 MB; `GatewayHandOff.OfferPartsAsync`), so no limit on the temporary space limits a file. `POST
+  storage/ticket-uploads` starts (or continues) an `UploadSession` at the file's **final** path (`ByTickets`: kept 7 days without a new part, not 24
+  hours; parts of 32 MB), `POST …/{id}/tickets` gives a ticket per part (part number, size, hash), and the same `PUT /api/ticket-uploads` stores it:
+  204, or **201 when it was the last and the file is in place** (`CompleteIfWholeAsync`, one at a time; a file that came there meanwhile stays, 409).
+  The phone keeps no record of arrived parts: the server's `receivedParts` says what is missing. One file takes at most half of the room at a
+  time, so photos go on beside a long video. While it has parts in the queue it is *pending*; without room its parts wait for the next run.
+  The source is read from its start each time (PhotoKit cannot seek); an encrypted one twice (`ContentCipher.EncryptAsync(open, …)`: the
+  salt depends on the content, so every part of it fits the others). A server before 1.10 (404) gets files up to 256 MB whole, the run does the rest.
+- **TwoWay and Mirror folders** (open layout, not Mirror Download) hand over new files too. A ticket is answered 503 while another device holds
+  the folder's lease (iOS tries again); other devices hear of the files with this device's next run.
 - **Bookkeeping (`Shared/IosUploads.cs`, plain C#, tested) and the space it may take:** `ios-uploads.json` lists what is queued; bodies are in
-  `Library/Caches/async-uploads`. At most 100 files and 500 MB, none when less than 1 GB is free. A body is deleted when its upload ends,
+  `Library/Caches/async-uploads`. At most 100 uploads and 500 MB of bodies, 300 and 2 GB while the app is open (iOS starts what is queued in the
+  foreground at once and holds back the rest); none when less than 1 GB is free. A run offers more as soon as a quarter is free again. A body is deleted when its upload ends,
   however it ends, when it is cancelled (Stop by a person, folder paused or removed, sign-out) and after 7 days; `SweepAsync`, 10 s after
-  every start, deletes files nothing refers to and forgets uploads iOS no longer has. Three failures in a row: the app uploads by itself
-  for an hour.
+  every start, deletes files nothing refers to and forgets uploads iOS no longer has. No answer, or 408, 425, 429, 500, 502, 503, 504: the same task is
+  queued again with an earliest begin 1 min to 6 h later (`Retries`). Three refusals in a row (not 404 and 409): the app uploads by itself for
+  an hour. `TakeFoldersToRun`: also folders with failed uploads or arrived parts run after iOS's events.
 - **The session (`Uploads.cs`):** identifier `ua.pp.chds.async.uploads`, not discretionary; *Wi-Fi only* = neither expensive nor
   constrained networks; charging and battery are checked when files are handed over. `handleEventsForBackgroundURLSession` runs the folders
   concerned for at most 18 s: they record what arrived and hand over the next files. A force-quit makes iOS drop the uploads.
@@ -3306,8 +3325,7 @@ Implemented: the desktop agent service ("Agent service and control channel"), th
 (below), Android's WorkManager work, foreground service, battery prompt, local reminder and UnifiedPush ("Android
 background work (M4-2)"), MediaStore content triggers (task 19), iOS's BGTaskScheduler tasks, background time around runs,
 local reminder, quick action and APNs handling ("iOS background work (task 22)"), and the server's UnifiedPush and direct APNs
-wake-ups ("Push"), and the PhotoKit, Contacts and EventKit change observers while the iOS app runs (tasks 23, 24). Planned: FCM, the relay, iOS 26's
-`BGContinuedProcessingTask`.
+wake-ups ("Push"), and the PhotoKit, Contacts and EventKit change observers while the iOS app runs (tasks 23, 24). Planned: FCM, the relay.
 
 - **Desktop:** the agent runs as a systemd unit, a launchd agent, or a logon task / Windows Service (implemented).
   The desktop app talks to it over the named pipe or Unix socket. The CLI container runs the same agent.
@@ -3323,7 +3341,7 @@ wake-ups ("Push"), and the PhotoKit, Contacts and EventKit change observers whil
   - New photos while the app runs: a `PHPhotoLibraryChangeObserver`, debounced, runs the Photos folders (task 23); changed
     contacts or events: `CNContactStoreDidChange` / `EKEventStoreChanged`, debounced the same way, run the Contacts or Calendars
     folders (task 24).
-  - Later: iOS 26's `BGContinuedProcessingTask` for large backups the user starts.
+  - A sync the person starts goes on after they leave the app: iOS 26's `BGContinuedProcessingTask`.
 - **Android:** WorkManager with constraints, a foreground service during large transfers, and UnifiedPush
   (implemented, M4-2). FCM high-priority data messages for Google Play builds are planned (no Play/Firebase account yet).
 - **Server scheduler:** knows each device's expected schedule and alerts the person after a grace period
@@ -3357,6 +3375,13 @@ Push is an optimisation, never a requirement. Every platform must back up on its
   (All implemented in M4-2 except the MediaStore triggers, which come with photo backup.)
 - **Server:** overdue detection alerts the person (webhook, ntfy or e-mail), not the device. It works from
   what devices already report (`FolderDevice.LastSyncAt`), so it needs no push channel at all.
+
+- **Due wakes (iPhones):** every alert scan queues a silent `due` push for devices with APNs, app 1.10 or later, that did not sync a folder for its interval
+  (at least 30 min; not paused or charging-only ones; `PushService.IsDue`), at most every `Push__DueMinutes` (60). The app runs what a refresh
+  task would. Android needs none: WorkManager runs due folders.
+- **Is it really connected?** (`IDeviceLiveness`) An app iOS suspended counts as connected until the hub's timeout (30 s). Before *Sync now*, a change
+  wake or a due wake relies on the connection, the server asks it (client result `ping`, 3 s; an app without it answers with an error at
+  once, which counts) and pushes when nobody answers.
 
 ### Overdue detection and alerts
 

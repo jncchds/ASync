@@ -164,6 +164,7 @@ public class PageViewModelTests
     [InlineData("check-failed", "⚠ Verify failed", PillKind.Danger)]
     [InlineData("over-quota", "⚠ Quota full", PillKind.Danger)]
     [InlineData("ok", "Up to date", PillKind.Success)]
+    [InlineData("pending", "Uploading", PillKind.Accent)]
     [InlineData("new", "Waiting", PillKind.Muted)]
     public async Task AFolder_StatePill(string state, string text, PillKind kind)
     {
@@ -177,12 +178,14 @@ public class PageViewModelTests
             "overdue" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.Overdue, "late", DateTimeOffset.UtcNow)] },
             "check-failed" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.CheckFailed, "bad pack", DateTimeOffset.UtcNow)] },
             "over-quota" => Statuses.Folder() with { LastResult = ok, Alerts = [new FolderAlertDto(AlertKind.OverQuota, "full", DateTimeOffset.UtcNow)] },
-            "ok" => Statuses.Folder() with { LastResult = ok },
+            "ok" => Statuses.Folder() with { LastResult = ok, CompleteAt = ok.At },
+            "pending" => Statuses.Folder() with { LastResult = ok with { Pending = 3 }, CompleteAt = ok.At.AddHours(-2).AddMinutes(-1) },
             _ => Statuses.Folder(),
         };
         await using var f = await StartAsync(Statuses.Connected(folder));
         var vm = f.Shell.Dashboard.Folders.Single();
         Assert.Equal((text, kind), (vm.State.Text, vm.State.Kind));
+        Assert.Equal(state == "pending", vm.StatusLine.Contains("Complete 2 h ago", StringComparison.Ordinal));
     }
 
     [Fact]

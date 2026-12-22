@@ -401,6 +401,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         agent.RemoteChanged += id => RaiseObserver(RemoteFolderChanged is { } changed ? () => changed(id) : null);
         agent.FolderRan += r =>
         {
+            if (r.Complete) SaveComplete(r.FolderId);
             if (r.Media is { } counts) _mediaCounts[r.FolderId] = counts;
             if (r.Collections is { } items) _collectionCounts[r.FolderId] = items;
             try { FolderRan?.Invoke(r); }
@@ -575,6 +576,9 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     /// <summary>Why the device cannot work: it was removed from the account (null otherwise).</summary>
     public string? RevokedMessage => _revokedMessage ?? (_agent?.Connection == AgentConnection.Revoked ? _agent.ConnectionProblem : null);
 
+    /// <summary>A person asked for a sync here (<see cref="SyncAsync"/>), just before it starts. Handlers must be quick.</summary>
+    public event Action? SyncRequested;
+
     /// <summary>
     /// Another device changed a folder's content (<c>folder.changed</c>, any mode), or 0 after a reconnect (events may have
     /// been missed). Handlers must be quick.
@@ -680,6 +684,24 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         catch (Exception e) when (e is not OperationCanceledException) { return null; }
     }
 
+    private readonly ConcurrentDictionary<int, DateTimeOffset?> _completeAt = new();
+
+    private string CompletePath(int folderId) => Path.Combine(_store.StateDirectory(folderId), "complete-at");
+
+    /// <summary>The folder was all on both sides just now: remembered in memory and in an empty file's time (few bytes per run).</summary>
+    private void SaveComplete(int folderId)
+    {
+        _completeAt[folderId] = DateTimeOffset.UtcNow;
+        try { File.WriteAllBytes(CompletePath(folderId), []); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _logger.LogDebug("Could not note that folder {Folder} is complete: {Message}", folderId, e.Message); }
+    }
+
+    private DateTimeOffset? CompleteAt(int folderId) => _completeAt.GetOrAdd(folderId, id =>
+    {
+        try { return File.Exists(CompletePath(id)) ? new DateTimeOffset(File.GetLastWriteTimeUtc(CompletePath(id))) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    });
+
     private FolderStatusDto Map(FolderState s)
     {
         var f = s.Folder;
@@ -709,6 +731,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             },
             Progress = s.Progress is { } p ? new ProgressDto(p.Files, p.TotalFiles, p.Bytes, p.TotalBytes, p.CurrentFile, p.Step) : null,
             LastResult = s.LastResult is { } r ? Map(r, s.LastRunAt ?? DateTimeOffset.UtcNow) : null,
+            CompleteAt = CompleteAt(f.FolderId),
             NextRunAt = s.NextRunAt,
             Alerts = _alerts.GetValueOrDefault(f.FolderId),
             Conditions = f.Conditions,
@@ -720,7 +743,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         };
     }
 
-    private static FolderRunDto Map(FolderRunResult r, DateTimeOffset at) => new(r.FolderId, r.Name, r.Ok, r.Message, r.Skipped, at, r.Conflicts, r.Deferred);
+    private static FolderRunDto Map(FolderRunResult r, DateTimeOffset at) => new(r.FolderId, r.Name, r.Ok, r.Message, r.Skipped, at, r.Conflicts, r.Deferred, r.Pending);
 
     // ── Control requests ──────────────────────────────────────────────────────
 
@@ -758,6 +781,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             ids = [.. agent.Folders.Select(f => f.Folder.FolderId)];
             if (ids.Count == 0) throw new ControlException("No folders yet: assign some to this device in the web UI.");
         }
+        RaiseObserver(SyncRequested);
         var results = await Task.WhenAll(ids.Select(id => RunOnceAsync(agent, id, allowMassDelete, ct, ignore)));
         return [.. results];
     }

@@ -131,6 +131,9 @@ public class ApiTicketUploadTests(ApiWorld world) : IClassFixture<ApiWorld>
             var open = await RepositoryAccess.OpenFolderAsync(device, new FileClientStore(Path.Combine(work.Path, "client")), deviceFolder, new RemoteStorageBackend(device, folder.Id));
             var handOff = new GatewayHandOff(device, folder.Id, open.Live, system, unmeteredOnly: false) { PartsAbove = part, PartSize = part };
             opened++;
+            if (mode == SyncMode.Backup)
+                return ((await new OpenBackupJob(open, deviceFolder, identity.DeviceId, "phone", new ASync.Engine.Local.FileSystemTree(source), Path.Combine(work.Path, "state"))
+                    { HandOff = handOff }.RunAsync()).Sync, open.Live);
             var sync = await new FolderSyncer(open.Live, new ASync.Engine.Local.FileSystemTree(source), Path.Combine(work.Path, "state"),
                 new SyncOptions { Mode = mode, DeviceName = "phone", HandOff = handOff }).RunAsync();
             return (sync, open.Live);
