@@ -36,3 +36,27 @@ public sealed class UploadTickets(IDataProtectionProvider dataProtection, TimePr
         catch (Exception e) when (e is CryptographicException or FormatException or JsonException) { return null; }
     }
 }
+
+/// <summary>What one download ticket allows: a range of this version (size and time) of a file, for this device.</summary>
+public sealed record DownloadGrant(int FolderId, Guid DeviceId, string Path, long Size, long Mtime, long Offset, long Length);
+
+/// <summary>Like <see cref="UploadTickets"/>, for reading. Sealed for a purpose of its own: neither kind passes for the other.</summary>
+public sealed class DownloadTickets(IDataProtectionProvider dataProtection, TimeProvider clock)
+{
+    private readonly ITimeLimitedDataProtector _protector = dataProtection.CreateProtector("ASync.Download.v1").ToTimeLimitedDataProtector();
+
+    public DateTimeOffset NewExpiry() => clock.GetUtcNow() + UploadTickets.Lifetime;
+
+    public string Issue(DownloadGrant grant, DateTimeOffset expires) => _protector.Protect(JsonSerializer.Serialize(grant, JsonSerializerOptions.Web), expires);
+
+    /// <summary>The ticket's grant, or null when it is forged or expired.</summary>
+    public DownloadGrant? Read(string ticket)
+    {
+        try
+        {
+            var json = _protector.Unprotect(ticket, out var expires);
+            return expires < clock.GetUtcNow() ? null : JsonSerializer.Deserialize<DownloadGrant>(json, JsonSerializerOptions.Web);
+        }
+        catch (Exception e) when (e is CryptographicException or FormatException or JsonException) { return null; }
+    }
+}

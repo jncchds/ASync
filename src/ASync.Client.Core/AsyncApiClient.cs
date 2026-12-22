@@ -248,6 +248,9 @@ public sealed class AsyncApiClient : IDisposable
     public Task<UploadTicketsDto> GetUploadTicketsAsync(int folderId, UploadTicketsRequest req, CancellationToken ct = default) =>
         SendAsync<UploadTicketsDto>(HttpMethod.Post, $"api/sync/folders/{folderId}/storage/upload-tickets", req, true, ct);
 
+    public Task<DownloadTicketsDto> GetDownloadTicketsAsync(int folderId, DownloadTicketsRequest req, CancellationToken ct = default) =>
+        SendAsync<DownloadTicketsDto>(HttpMethod.Post, $"api/sync/folders/{folderId}/storage/download-tickets", req, true, ct);
+
     /// <summary>Starts (or continues) an upload in parts whose tickets the system uses; <see cref="StartTicketUploadRequest"/>.</summary>
     public Task<UploadSessionDto> StartTicketUploadAsync(int folderId, StartTicketUploadRequest req, CancellationToken ct = default) =>
         SendAsync<UploadSessionDto>(HttpMethod.Post, $"api/sync/folders/{folderId}/storage/ticket-uploads", req, true, ct);

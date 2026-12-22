@@ -164,7 +164,7 @@ public class PageViewModelTests
     [InlineData("check-failed", "⚠ Verify failed", PillKind.Danger)]
     [InlineData("over-quota", "⚠ Quota full", PillKind.Danger)]
     [InlineData("ok", "Up to date", PillKind.Success)]
-    [InlineData("pending", "Uploading", PillKind.Accent)]
+    [InlineData("pending", "Transferring", PillKind.Accent)]
     [InlineData("new", "Waiting", PillKind.Muted)]
     public async Task AFolder_StatePill(string state, string text, PillKind kind)
     {

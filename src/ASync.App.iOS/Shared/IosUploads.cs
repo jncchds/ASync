@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ASync.Client.Core.Sync;
+using ASync.Contracts;
 
 namespace ASync.App.iOS;
 
@@ -11,6 +12,9 @@ public interface IIosUploadSession
 {
     /// <summary>Starts an upload of the body file, not before <paramref name="notBefore"/> (null: now); false when iOS refuses it.</summary>
     bool Start(string id, SystemUpload upload, DateTimeOffset? notBefore = null);
+
+    /// <summary>Starts fetching a range; what arrives goes to <see cref="IosUploads.FetchedTo"/>.</summary>
+    bool Start(string id, SystemDownload download, DateTimeOffset? notBefore = null);
 
     void Cancel(string id);
 
@@ -28,9 +32,10 @@ public interface IIosUploadSession
 /// or is older than its permission (<see cref="Expiry"/>);</item>
 /// <item><see cref="SweepAsync"/> at every start deletes what nothing refers to (the app was ended while it wrote one).</item>
 /// </list>
+/// Downloads are queued here too, as ranges of large files; one that arrived keeps its file, and counts for the space, until a run took it.
 /// Plain C#, tested on Linux (IosUploadsTests).
 /// </summary>
-public sealed class IosUploads : ISystemUploads
+public sealed class IosUploads : ISystemUploads, ISystemDownloads
 {
     public const int MaxFiles = 100;
     public const long MaxBytes = 500L * 1024 * 1024;
@@ -59,9 +64,10 @@ public sealed class IosUploads : ISystemUploads
     public const int FailuresBeforePause = 3;
     public static readonly TimeSpan Pause = TimeSpan.FromHours(1);
 
+    /// <param name="From">A download: the range from here, <paramref name="BodySize"/> long, fetched into <paramref name="Body"/>.</param>
     /// <param name="Body">The body's file name in the spool directory (its full path changes with every update of the app).</param>
     private sealed record Entry(int FolderId, string Path, long Size, long Modified, string Body, long BodySize, DateTimeOffset At, bool Done,
-        Uri? Url = null, string? Ticket = null, bool UnmeteredOnly = false, int Tries = 0, int? Part = null);
+        Uri? Url = null, string? Ticket = null, bool UnmeteredOnly = false, int Tries = 0, int? Part = null, long? From = null);
 
     /// <param name="ToRun">Folders with uploads that failed for good, or with parts that arrived: a run decides what goes next.</param>
     private sealed record Saved(Dictionary<string, Entry> Uploads, int Failures = 0, DateTimeOffset? PausedUntil = null, HashSet<int>? ToRun = null);
@@ -98,6 +104,14 @@ public sealed class IosUploads : ISystemUploads
     /// <summary>The app is on the screen (the head tells).</summary>
     public bool AppOpen { get => _appOpen; set => _appOpen = value; }
     private volatile bool _appOpen;
+
+    /// <summary>iOS lets the app go on after it was left (<see cref="IosContinuedSync"/>): the run downloads by itself then.</summary>
+    public Func<bool>? GoesOn { get; set; }
+
+    public bool Leaves => !_appOpen && GoesOn?.Invoke() != true;
+
+    /// <summary>Whose transfers stay queued when the folder list comes: not those of paused folders (removed ones are not in it).</summary>
+    public static bool MayTransfer(DeviceFolderDto folder) => !folder.Paused && folder.Layout == FolderLayout.Open;
 
     private (int Files, long Bytes) Limits => _appOpen ? (MaxFilesOpen, MaxBytesOpen) : (MaxFiles, MaxBytes);
 
@@ -163,7 +177,7 @@ public sealed class IosUploads : ISystemUploads
         lock (_gate)
         {
             if (_pausedUntil is { } until && _clock.GetUtcNow() < until) return (0, 0);
-            var waiting = _uploads.Values.Where(e => !e.Done).ToList();
+            var waiting = _uploads.Values.Where(e => !e.Done || e.From is not null).ToList();
             var limits = Limits;
             var bytes = limits.Bytes - waiting.Sum(e => e.BodySize);
             if (_freeBytes() is { } free) bytes = Math.Min(bytes, free - KeepFree);
@@ -176,7 +190,7 @@ public sealed class IosUploads : ISystemUploads
     {
         // A file in parts is one upload here: done when the server put it in place, not when the parts of the moment are.
         lock (_gate)
-            return [.. _uploads.Values.Where(e => e.FolderId == folderId).GroupBy(e => (e.Path, e.Size, e.Modified))
+            return [.. _uploads.Values.Where(e => e.FolderId == folderId && e.From is null).GroupBy(e => (e.Path, e.Size, e.Modified))
                 .Select(g => new HandedUpload(g.Key.Path, g.Key.Size, g.Key.Modified, g.Any(e => e.Done), g.Any(e => e.Part is not null)))];
     }
 
@@ -195,7 +209,40 @@ public sealed class IosUploads : ISystemUploads
         return false;
     }
 
-    /// <summary>iOS's answer about an upload: the HTTP status, or its error without one.</summary>
+    public bool Enqueue(SystemDownload d)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        lock (_gate)
+        {
+            _uploads[id] = new Entry(d.FolderId, d.Path, d.Size, d.Modified, id + ".piece", d.Length, _clock.GetUtcNow(), Done: false, d.Url, d.Ticket, d.UnmeteredOnly, From: d.From);
+            Save();
+        }
+        if (_session.Start(id, d)) return true;
+        Remove([id]);
+        return false;
+    }
+
+    public IReadOnlyCollection<FetchedPiece> PiecesOf(int folderId)
+    {
+        lock (_gate)
+            return [.. _uploads.Where(u => u.Value.FolderId == folderId && u.Value.From is not null).Select(u => new FetchedPiece(u.Key, u.Value.Path, u.Value.Size,
+                u.Value.Modified, u.Value.From!.Value, u.Value.BodySize, u.Value.Done ? System.IO.Path.Combine(SpoolDirectory, u.Value.Body) : null))];
+    }
+
+    public void Release(IReadOnlyCollection<string> ids) => CancelIds(ids);
+
+    /// <summary>Where the session puts what it fetched, before it tells <see cref="Completed"/>; null when nobody wants it any more.</summary>
+    public string? FetchedTo(string id)
+    {
+        lock (_gate)
+        {
+            if (!_uploads.TryGetValue(id, out var e) || e is not { From: not null, Done: false }) return null;
+            Directory.CreateDirectory(SpoolDirectory);
+            return System.IO.Path.Combine(SpoolDirectory, e.Body);
+        }
+    }
+
+    /// <summary>iOS's answer about an upload or a download: the HTTP status, or its error without one.</summary>
     public void Completed(string id, int? status, string? error)
     {
         int? finished = null;
@@ -203,8 +250,10 @@ public sealed class IosUploads : ISystemUploads
         {
             if (!_uploads.TryGetValue(id, out var e) || e.Done) return; // cancelled, or of an earlier installation
             if (Again(id, e, status, error)) return;
-            DeleteBody(e.Body);
-            if (status is >= 200 and < 300)
+            var arrived = status is >= 200 and < 300;
+            if (e.From is not null) arrived &= new FileInfo(System.IO.Path.Combine(SpoolDirectory, e.Body)) is { Exists: true } file && file.Length == e.BodySize;
+            if (e.From is null || !arrived) DeleteBody(e.Body);
+            if (arrived)
             {
                 // A part that arrived needs no record: the server knows it. The last one brings the file (201 Created).
                 if (e.Part is null || status == 201) _uploads[id] = e with { Done = true, Url = null, Ticket = null };
@@ -220,7 +269,7 @@ public sealed class IosUploads : ISystemUploads
                 // The next run decides again about the file. Failing again and again (a proxy's limit, say), the app does it itself.
                 _uploads.Remove(id);
                 _toRun.Add(e.FolderId);
-                _log($"iOS could not upload a file: {(status is { } s ? $"the server answered {s}" : error ?? "no answer")}.");
+                _log($"iOS could not {(e.From is null ? "upload" : "download")} a file: {(status is { } s ? $"the server answered {s}" : error ?? "no answer")}.");
                 // 404 and 409: the upload was started anew, or a file came there first. Nothing is wrong with uploading.
                 if (status is not (404 or 409) && ++_failures >= FailuresBeforePause) _pausedUntil = _clock.GetUtcNow() + Pause;
             }
@@ -239,11 +288,13 @@ public sealed class IosUploads : ISystemUploads
         if (!IsTransient(status) || e.Tries >= Retries.Count || e.Url is not { } url || e.Ticket is not { } ticket) return false;
         var body = System.IO.Path.Combine(SpoolDirectory, e.Body);
         var at = _clock.GetUtcNow() + Retries[e.Tries];
-        if (!File.Exists(body) || at - e.At >= Expiry) return false;
+        if (e.From is null && !File.Exists(body) || at - e.At >= Expiry) return false;
         _uploads[id] = e with { Tries = e.Tries + 1 };
         Save();
-        if (!_session.Start(id, new SystemUpload(e.FolderId, e.Path, e.Size, e.Modified, body, e.BodySize, url, ticket, e.UnmeteredOnly, e.Part), at)) return false;
-        _log($"iOS tries an upload again after {Retries[e.Tries].TotalMinutes:0} min: {(status is { } s ? $"the server answered {s}" : error ?? "no answer")}.");
+        if (!(e.From is { } from
+                ? _session.Start(id, new SystemDownload(e.FolderId, e.Path, e.Size, e.Modified, from, e.BodySize, url, ticket, e.UnmeteredOnly), at)
+                : _session.Start(id, new SystemUpload(e.FolderId, e.Path, e.Size, e.Modified, body, e.BodySize, url, ticket, e.UnmeteredOnly, e.Part), at))) return false;
+        _log($"iOS tries {(e.From is null ? "an upload" : "a download")} again after {Retries[e.Tries].TotalMinutes:0} min: {(status is { } s ? $"the server answered {s}" : error ?? "no answer")}.");
         return true;
     }
 
@@ -255,7 +306,7 @@ public sealed class IosUploads : ISystemUploads
         lock (_gate)
         {
             var known = paths.ToHashSet(StringComparer.Ordinal);
-            foreach (var id in _uploads.Where(u => u.Value.Done && u.Value.FolderId == folderId && known.Contains(u.Value.Path)).Select(u => u.Key).ToList())
+            foreach (var id in _uploads.Where(u => u.Value.Done && u.Value.From is null && u.Value.FolderId == folderId && known.Contains(u.Value.Path)).Select(u => u.Key).ToList())
                 _uploads.Remove(id);
             Save();
         }
@@ -265,7 +316,7 @@ public sealed class IosUploads : ISystemUploads
     {
         List<string> ids;
         lock (_gate) ids = [.. _uploads.Where(u => !u.Value.Done && (folderId is null || u.Value.FolderId == folderId)).Select(u => u.Key)];
-        if (ids.Count > 0) _log($"Taking back {ids.Count} upload(s) from iOS.");
+        if (ids.Count > 0) _log($"Taking back {ids.Count} transfer(s) from iOS.");
         CancelIds(ids);
     }
 
@@ -323,7 +374,7 @@ public sealed class IosUploads : ISystemUploads
         if (!Directory.Exists(SpoolDirectory)) return;
         lock (_gate)
         {
-            var used = _uploads.Values.Where(e => !e.Done).Select(e => e.Body).ToHashSet(StringComparer.Ordinal);
+            var used = _uploads.Values.Where(e => !e.Done || e.From is not null).Select(e => e.Body).ToHashSet(StringComparer.Ordinal);
             foreach (var file in Directory.GetFiles(SpoolDirectory))
                 // Younger than this process: a run is writing it now.
                 if (!used.Contains(System.IO.Path.GetFileName(file)) && File.GetLastWriteTimeUtc(file) < _started.UtcDateTime) DeleteBody(System.IO.Path.GetFileName(file));

@@ -53,7 +53,7 @@ public static class IosUploadWork
     public static void FoldersChanged(IReadOnlyList<DeviceFolderDto> folders, bool loaded, bool signedOut)
     {
         if (signedOut) Uploads.Clear();
-        else if (loaded) Uploads.Keep([.. folders.Where(f => !f.Paused && f.Mode == SyncMode.Backup).Select(f => f.FolderId)]);
+        else if (loaded) Uploads.Keep([.. folders.Where(IosUploads.MayTransfer).Select(f => f.FolderId)]);
     }
 
     private static long? FreeBytes()
@@ -107,8 +107,8 @@ public static class IosUploadWork
         return (Uploads.Waiting, files.Length, files.Sum(f => f.Length));
     }
 
-    /// <summary>The background URLSession: one upload task per id (its task description), sent from the body's file.</summary>
-    private sealed class UploadSession : NSUrlSessionTaskDelegate, IIosUploadSession
+    /// <summary>The background URLSession: one task per id (its task description): an upload sent from the body's file, or a download.</summary>
+    private sealed class UploadSession : NSUrlSessionDownloadDelegate, IIosUploadSession
     {
         private NSUrlSession _urls = null!;
 
@@ -150,6 +150,40 @@ public static class IosUploadWork
                 Log($"Uploads: iOS did not take a file: {e.Message}");
                 return false;
             }
+        }
+
+        public bool Start(string id, SystemDownload download, DateTimeOffset? notBefore = null)
+        {
+            try
+            {
+                using var url = new NSUrl(download.Url.AbsoluteUri);
+                using var request = new NSMutableUrlRequest(url) { HttpMethod = "GET" };
+                request[DownloadTicketsDto.Header] = download.Ticket;
+                request.AllowsExpensiveNetworkAccess = !download.UnmeteredOnly;
+                request.AllowsConstrainedNetworkAccess = !download.UnmeteredOnly;
+                var task = _urls.CreateDownloadTask(request);
+                task.TaskDescription = id;
+                task.CountOfBytesClientExpectsToReceive = download.Length;
+                if (notBefore is { } at) task.EarliestBeginDate = (NSDate)at.UtcDateTime;
+                task.Resume();
+                return true;
+            }
+            catch (Exception e)
+            {
+                Log($"Downloads: iOS did not take a file: {e.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>iOS deletes its file when this returns. An error page of the server comes here too: <see cref="DidCompleteWithError"/> tells its status.</summary>
+        public override void DidFinishDownloading(NSUrlSession session, NSUrlSessionDownloadTask downloadTask, NSUrl location)
+        {
+            try
+            {
+                if (downloadTask.TaskDescription is { } id && (downloadTask.Response as NSHttpUrlResponse)?.StatusCode is 200 && location.Path is { } from
+                    && Uploads.FetchedTo(id) is { } to) File.Move(from, to, overwrite: true);
+            }
+            catch (Exception e) { Log($"Downloads: {e.Message}"); }
         }
 
         public void Cancel(string id) => _ = Task.Run(async () =>

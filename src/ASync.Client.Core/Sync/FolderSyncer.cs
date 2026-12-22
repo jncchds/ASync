@@ -76,6 +76,8 @@ public sealed record SyncOptions
     public bool Partial { get; init; }
     /// <summary>Takes uploads of new files over, so they go on without the app (Backup folders on iOS). Null: the run does them all.</summary>
     public IUploadHandOff? HandOff { get; init; }
+    /// <summary>Takes over what is left of large downloads when the app is left. Null: the run does them all.</summary>
+    public IDownloadHandOff? Downloads { get; init; }
 }
 
 public sealed record SyncResult
@@ -97,6 +99,8 @@ public sealed record SyncResult
     /// </summary>
     public HashSet<string> Pending { get; } = new(StringComparer.Ordinal);
     public int HandedOff => Pending.Count;
+    /// <summary>Files the system downloads (<see cref="SyncOptions.Downloads"/>): a later run puts them in place.</summary>
+    public int Incoming { get; set; }
     /// <summary>The storage quota refused an upload.</summary>
     public bool OverQuota { get; set; }
     /// <summary>When the first of the <see cref="Unsettled"/> paths may go (settled, or held back for the cap): when to run again.</summary>
@@ -330,6 +334,7 @@ public sealed class FolderSyncer
         // Over the quota, the first refused upload says so and the rest are not tried this run (each would be refused);
         // downloads and deletions go on.
         var refusedByQuota = 0;
+        _options.Downloads?.Keep([.. plan.Where(p => p.Action == Action.Download).Select(p => new OfferedUpload(p.Path, remote[p.Path].Size, remote[p.Path].Modified))]);
         var taken = await HandOverAsync(plan, 0, local, remote, result, ct);
         for (var i = 0; i < plan.Count; i++)
         {
@@ -357,6 +362,11 @@ public sealed class FolderSyncer
             try
             {
                 await ExecuteAsync(path, action, l, r, result, ct);
+            }
+            catch (LeftToSystemException)
+            {
+                result.Incoming++;
+                result.Retry.Add(path); // looked at again next run, whatever the change log says then
             }
             catch (StorageQuotaExceededException e)
             {
@@ -595,7 +605,7 @@ public sealed class FolderSyncer
                 await UploadAsync(path, l!, result, ct);
                 return;
             case Action.Download:
-                await DownloadAsync(path, r!, l, result, ct);
+                await DownloadAsync(path, r!, l, result, ct, _options.Downloads);
                 return;
             case Action.DeleteRemote:
                 await _remote.DeleteAsync(path, ct);
@@ -650,7 +660,7 @@ public sealed class FolderSyncer
 
     private readonly HashSet<string> _notHandedOver = new(StringComparer.Ordinal);
 
-    private async Task DownloadAsync(string path, RemoteFile r, LocalFile? expected, SyncResult result, CancellationToken ct)
+    private async Task DownloadAsync(string path, RemoteFile r, LocalFile? expected, SyncResult result, CancellationToken ct, IDownloadHandOff? system = null)
     {
         var target = StoragePath.Normalize(path);
         // Named after the remote version, and kept when the download breaks off: the next attempt (in this run, or the
@@ -668,7 +678,9 @@ public sealed class FolderSyncer
                 {
                     if (have < r.Size || r.Size == 0)
                     {
-                        await using var input = await _remote.Backend.OpenReadAsync(PlainStore.CheckPath(path), have, ct: ct);
+                        await using var input = system is null
+                            ? await _remote.Backend.OpenReadAsync(PlainStore.CheckPath(path), have, ct: ct)
+                            : await system.OpenReadAsync(path, r.Size, r.Modified, have, ct);
                         await using var output = _tree.OpenAppend(temp);
                         if (Progress is null)
                         {
@@ -690,7 +702,7 @@ public sealed class FolderSyncer
                     }
                     break;
                 }
-                catch (Exception e) when (attempt < 3 && e is IOException or HttpRequestException && e is not StorageNotFoundException
+                catch (Exception e) when (attempt < 3 && e is IOException or HttpRequestException && e is not (StorageNotFoundException or LeftToSystemException)
                                           && !ct.IsCancellationRequested)
                 {
                     await Task.Delay(_options.RetryDelay * attempt, ct);
@@ -711,6 +723,7 @@ public sealed class FolderSyncer
 
             _tree.Move(temp, target, overwrite: true);
             done = true;
+            system?.Done(path);
         }
         finally
         {

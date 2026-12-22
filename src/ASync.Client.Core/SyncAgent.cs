@@ -45,7 +45,7 @@ public sealed record FolderRunResult(int FolderId, string Name, bool Ok, string 
     /// <summary>How the storage was read ("full listing (why)", "N remote changes"; task 26), for the log line.</summary>
     public string? RemoteScan { get; init; }
 
-    /// <summary>Files the system still uploads (<see cref="ISystemUploads"/>): the run is fine, but the folder is not all on the storage.</summary>
+    /// <summary>Files the system still uploads or downloads (<see cref="ISystemUploads"/>): the run is fine, but not everything is on both sides.</summary>
     public int Pending { get; init; }
 
     /// <summary>Everything of the folder is on both sides: nothing pending, postponed, unsettled, unread or failed.</summary>
@@ -370,6 +370,17 @@ public sealed class SyncAgent : IAsyncDisposable
             : new GatewayHandOff(_api, folder.FolderId, live, SystemUploads, unmeteredOnly);
     }
 
+    /// <summary>The same for downloads.</summary>
+    private GatewayDownloads? DownloadsFor(DeviceFolderDto folder, RemoteStorageBackend backend, IStorageBackend live, RunGuard? guard)
+    {
+        var unmeteredOnly = folder.Conditions is { UnmeteredOnly: true };
+        return SystemUploads is not ISystemDownloads system || _noDownloadTickets || unmeteredOnly && Conditions is not null && guard is not { KeepsUnmetered: true }
+            ? null
+            : new GatewayDownloads(_api, folder.FolderId, backend, live, system, unmeteredOnly);
+    }
+
+    private volatile bool _noDownloadTickets;
+
     /// <summary>Which library the sidecars name ("android-mediastore").</summary>
     public string MediaSource { get; init; } = "";
 
@@ -639,6 +650,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 if (lease is null) return new FolderRunResult(folder.FolderId, folder.Name, true, "Another device is syncing; will retry", Skipped: true);
                 SyncResult result;
                 GatewayHandOff? handOff = null;
+                GatewayDownloads? downloads = null;
                 using (var renew = new CancellationTokenSource())
                 {
                     var renewing = RenewLeaseAsync(folder.FolderId, lease.LeaseId, renew.Token);
@@ -649,6 +661,7 @@ public sealed class SyncAgent : IAsyncDisposable
                             ? backend
                             : (await RepositoryAccess.OpenFolderAsync(_api, _store, folder, backend, ct)).Live;
                         if (folder.Layout == FolderLayout.Open && folder.Direction != MirrorDirection.Download) handOff = HandOffFor(folder, remote, guard);
+                        if (folder.Layout == FolderLayout.Open && folder.Direction != MirrorDirection.Upload) downloads = DownloadsFor(folder, backend, remote, guard);
                         result = await new FolderSyncer(remote, LocalTrees.Open(folder.LocalPath), _store.StateDirectory(folder.FolderId), new SyncOptions
                         {
                             Mode = folder.Mode, Direction = folder.Direction, Excludes = folder.AllExcludes, DeviceName = identity.DeviceName,
@@ -663,6 +676,7 @@ public sealed class SyncAgent : IAsyncDisposable
                             RemoteFeed = new GatewayChangeFeed(_api, folder.FolderId),
                             RemoteFullReason = fullRescan,
                             HandOff = handOff,
+                            Downloads = downloads,
                             SamePlace = previous => LocalTrees.SamePlace(previous, folder.LocalPath),
                         }) { Progress = progress }.RunAsync(ct);
                     }
@@ -674,6 +688,7 @@ public sealed class SyncAgent : IAsyncDisposable
                     }
                 }
                 if (handOff is { Unsupported: true }) _noUploadTickets = true;
+                if (downloads is { Unsupported: true }) _noDownloadTickets = true;
                 if (result.ChangedRemote) await _api.NotifyChangedAsync(folder.FolderId, ct);
                 var message = $"{result.Uploaded} up, {result.Downloaded} down, {result.DeletedLocal + result.DeletedRemote} deleted" +
                               (result.Conflicts > 0 ? $", {result.Conflicts} conflicts" : "") +
@@ -686,11 +701,12 @@ public sealed class SyncAgent : IAsyncDisposable
                                   ? $", continued download(s): {result.BytesResumed.ToString(CultureInfo.InvariantCulture)} bytes were already here"
                                   : "") +
                               (result.HandedOff > 0 ? $", {Plural(result.HandedOff, "file")} left to the system to upload" : "") +
+                              (result.Incoming > 0 ? $", {Plural(result.Incoming, "file")} left to the system to download" : "") +
                               (result.Unsettled > 0 ? $", {result.Unsettled} still changing (next run)" : "") +
                               (result.Errors.Count > 0 ? $", {result.Errors.Count} errors: {result.Errors[0]}" : "");
                 outcome = new FolderRunResult(folder.FolderId, folder.Name, result.Ok, message, Conflicts: result.Conflicts, Unsettled: result.Unsettled,
                     SettlesAt: result.SettlesAt) { Scan = result.Scan, Retry = result.Retry, RemoteScan = result.RemoteScan,
-                    Pending = result.HandedOff, Complete = result.Ok && result is { HandedOff: 0, Unsettled: 0 } };
+                    Pending = result.HandedOff + result.Incoming, Complete = result.Ok && result is { HandedOff: 0, Incoming: 0, Unsettled: 0 } };
                 report = new SyncReportRequest(result.Ok, message, result.Uploaded, result.Downloaded, result.DeletedLocal + result.DeletedRemote,
                     result.Conflicts, result.Bytes);
             }

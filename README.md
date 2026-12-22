@@ -1084,7 +1084,7 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files: up to 2 GB can
   wait while it is open, 500 MB in the background, and 1 GB of the iPhone always stays free. That limits only the temporary files, not
   your files: those over 64 MB go in parts, so a video of any size gets through. *Wi-Fi only* holds for these uploads too; charging and battery are checked when they are handed over. The app
-  itself uploads changes to files that are on the server already and folders in the older layout, and downloads always need it to run. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
+  itself uploads changes to files that are on the server already and folders in the older layout. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
 - **Wake ASync when this iPhone moves** (*Settings → Background sync*, off at first): iOS then also wakes ASync when the iPhone has moved
   a few hundred metres, and the folders that are due sync. It needs the location permission *Always*. ASync only uses that the phone
   moved: it does not read, keep or send where you are.
@@ -1093,6 +1093,8 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   iOS chooses: a few times a day for apps you use, less for apps you rarely open, **none in Low Power Mode**, none when
   *Settings › General › Background App Refresh* is off for ASync, and **none after you close ASync from the app switcher**
   (until you open it again). A run that does not finish in its slot stops cleanly; large files continue where they stopped.
+- **iOS downloads for ASync:** files over 4 MB that a two-way folder or mirror still has to fetch when you leave the app are fetched by iOS too; they
+  appear in the folder the next time iOS wakes ASync or you open it.
 - **A sync you start** (*Sync now*) goes on after you leave the app on iOS 26 and later: iOS shows how far it is, and you can stop it there.
 - **Leaving the app during any other sync:** the run carries on for the time iOS grants (usually half a minute, sometimes more),
   then stops cleanly and continues at the next run.

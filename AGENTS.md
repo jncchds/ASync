@@ -3110,6 +3110,13 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   salt depends on the content, so every part of it fits the others). A server before 1.10 (404) gets files up to 256 MB whole, the run does the rest.
 - **TwoWay and Mirror folders** (open layout, not Mirror Download) hand over new files too. A ticket is answered 503 while another device holds
   the folder's lease (iOS tries again); other devices hear of the files with this device's next run.
+- **Large downloads** (over 4 MB, TwoWay and Mirror Download; `GatewayDownloads`): `POST storage/download-tickets` gives a sealed ticket per range (`DownloadTickets`, a
+  protection purpose of its own; path, size, time, range, device; 7 days), `GET /api/ticket-downloads` answers it while the file is still that
+  version (409 otherwise). The syncer reads large files through a stream over `RemoteStorageBackend.ReadThrough`, in stored bytes, so encrypted
+  folders need nothing special: fetched ranges first, else the server, and once the app is left (`ISystemDownloads.Leaves`: not on the screen and no
+  continued task) it queues the next 32 MB ranges and throws `LeftToSystemException`: the file counts as `Incoming`, stays in `Retry`, and a later run
+  continues its partial file. A range is deleted as soon as it was read, those of other versions at the start of a run. Gaps up to 1 MB and
+  conflicts are read directly; an open app takes back what iOS has not fetched.
 - **Bookkeeping (`Shared/IosUploads.cs`, plain C#, tested) and the space it may take:** `ios-uploads.json` lists what is queued; bodies are in
   `Library/Caches/async-uploads`. At most 100 uploads and 500 MB of bodies, 300 and 2 GB while the app is open (iOS starts what is queued in the
   foreground at once and holds back the rest); none when less than 1 GB is free. A run offers more as soon as a quarter is free again. A body is deleted when its upload ends,

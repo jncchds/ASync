@@ -173,6 +173,132 @@ public class ApiTicketUploadTests(ApiWorld world) : IClassFixture<ApiWorld>
         Assert.True(opened >= 4);
     }
 
+    /// <summary>Fetches what it is given when told to, into files, as iOS does.</summary>
+    private sealed class FakeDownloads(string spool, long space) : ISystemDownloads
+    {
+        public Dictionary<string, (SystemDownload Download, string? File)> Tasks { get; } = [];
+        public int Fetched { get; private set; }
+        public bool Leaves { get; set; } = true;
+        public bool IsBusy => Tasks.Values.Any(t => t.File is null);
+        public bool IsPaused => false;
+        public (int Files, long Bytes) Room() => space - Tasks.Values.Sum(t => t.Download.Length) is > 0 and var left ? (10, left) : (0, 0);
+        public IReadOnlyCollection<FetchedPiece> PiecesOf(int folderId) =>
+            [.. Tasks.Select(t => new FetchedPiece(t.Key, t.Value.Download.Path, t.Value.Download.Size, t.Value.Download.Modified, t.Value.Download.From, t.Value.Download.Length, t.Value.File))];
+
+        public bool Enqueue(SystemDownload download)
+        {
+            Tasks[Guid.NewGuid().ToString("N")] = (download, null);
+            return true;
+        }
+
+        public void Release(IReadOnlyCollection<string> ids)
+        {
+            foreach (var id in ids)
+                if (Tasks.Remove(id, out var t) && t.File is { } file) File.Delete(file);
+        }
+
+        public static async Task<(HttpStatusCode Status, byte[] Body)> GetAsync(HttpClient http, SystemDownload d, string header = DownloadTicketsDto.Header)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, d.Url);
+            request.Headers.Add(header, d.Ticket);
+            using var response = await http.SendAsync(request);
+            return (response.StatusCode, await response.Content.ReadAsByteArrayAsync());
+        }
+
+        public async Task FetchAsync(HttpClient http)
+        {
+            Directory.CreateDirectory(spool);
+            foreach (var (id, (d, file)) in Tasks.Where(t => t.Value.File is null).ToList())
+            {
+                Assert.Null(file);
+                var (status, body) = await GetAsync(http, d);
+                Assert.Equal((HttpStatusCode.OK, d.Length), (status, body.LongLength));
+                var path = Path.Combine(spool, id);
+                await File.WriteAllBytesAsync(path, body);
+                Tasks[id] = (d, path);
+                Fetched++;
+            }
+        }
+    }
+
+    [SkippableTheory]
+    [InlineData(FolderEncryption.None, false)]
+    [InlineData(FolderEncryption.Transport, false)]
+    [InlineData(FolderEncryption.None, true)]
+    [InlineData(FolderEncryption.Transport, true)]
+    public async Task ALargeDownload_IsFetchedByTheSystemInRanges_AndPutTogetherByLaterRuns(FolderEncryption encryption, bool openedHalfway)
+    {
+        Skip.If(ApiWorld.Connection is null, NoPostgres);
+        const int piece = 1024 * 1024;
+        using var work = new TempDir();
+        var (folder, device, _, source) = await SetUpAsync(work, $"down-{encryption}-{openedHalfway}", encryption, SyncMode.TwoWay);
+        using var __ = device;
+        var video = RandomNumberGenerator.GetBytes(7 * piece + 12_345);
+        var deviceFolder = (await device.GetFoldersAsync()).Single(f => f.FolderId == folder.Id);
+        async Task<(IStorageBackend Live, RemoteStorageBackend Backend)> OpenAsync()
+        {
+            var backend = new RemoteStorageBackend(device, folder.Id);
+            return ((await RepositoryAccess.OpenFolderAsync(device, new FileClientStore(Path.Combine(work.Path, "client")), deviceFolder, backend)).Live, backend);
+        }
+        var (storage, _) = await OpenAsync();
+        await storage.WriteAllBytesAsync("video.mov", video);
+        await storage.WriteAllBytesAsync("small.txt", "small"u8.ToArray());
+
+        var system = new FakeDownloads(Path.Combine(work.Path, "spool"), 4 * piece + 100); // two ranges at a time at most
+        async Task<SyncResult> RunAsync()
+        {
+            var (live, backend) = await OpenAsync();
+            var downloads = new GatewayDownloads(device, folder.Id, backend, live, system, unmeteredOnly: false) { Above = piece, PieceSize = piece, Small = 100_000 };
+            return await new FolderSyncer(live, new ASync.Engine.Local.FileSystemTree(source), Path.Combine(work.Path, "state"),
+                new SyncOptions { Mode = SyncMode.TwoWay, DeviceName = "phone", Downloads = downloads }).RunAsync();
+        }
+
+        var first = await RunAsync();
+        Assert.Empty(first.Errors);
+        Assert.Equal((1, 1, 2), (first.Incoming, first.Downloaded, system.Tasks.Count)); // the small one came right away
+        Assert.Contains("video.mov", first.Retry);
+        Assert.False(File.Exists(Path.Combine(source, "video.mov")));
+        // A download's ticket uploads nothing, and is no ticket under the other name.
+        var any = system.Tasks.Values.First().Download;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await FakeDownloads.GetAsync(world.Client, any with { Ticket = any.Ticket[..^4] + "AAAA" })).Status);
+        using (var put = new HttpRequestMessage(HttpMethod.Put, UploadTicketsDto.Path) { Content = new ByteArrayContent([1]) })
+        {
+            put.Headers.Add(UploadTicketsDto.Header, any.Ticket);
+            using var refused = await world.Client.SendAsync(put);
+            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        }
+
+        var runs = 0;
+        SyncResult last = first;
+        while (last.Incoming > 0 && ++runs < 12)
+        {
+            await system.FetchAsync(world.Client);
+            Assert.True(system.Tasks.Values.Sum(t => t.Download.Length) <= 4 * piece + 100);
+            system.Leaves = !(openedHalfway && runs == 2);
+            last = await RunAsync();
+            Assert.Empty(last.Errors);
+        }
+        Assert.Equal(video, await File.ReadAllBytesAsync(Path.Combine(source, "video.mov")));
+        Assert.Empty(system.Tasks);
+        Assert.Empty(Directory.GetFiles(Path.Combine(work.Path, "spool")));
+        if (openedHalfway) Assert.Equal((2, 4), (runs, system.Fetched)); // the open app did the rest itself
+        else Assert.InRange(system.Fetched, 7, 9); // each range once
+
+        // Another version meanwhile: the old one's ticket is refused, and what was fetched of it is dropped.
+        await storage.WriteAllBytesAsync("video.mov", RandomNumberGenerator.GetBytes(3 * piece));
+        system.Leaves = true;
+        Assert.Equal(1, (await RunAsync()).Incoming);
+        await system.FetchAsync(world.Client);
+        var old = system.Tasks.Values.First().Download;
+        var newest = RandomNumberGenerator.GetBytes(3 * piece + 5);
+        await storage.WriteAllBytesAsync("video.mov", newest);
+        Assert.Equal(HttpStatusCode.Conflict, (await FakeDownloads.GetAsync(world.Client, old)).Status);
+        system.Leaves = false;
+        Assert.Equal((0, 1), ((last = await RunAsync()).Incoming, last.Downloaded));
+        Assert.Equal(newest, await File.ReadAllBytesAsync(Path.Combine(source, "video.mov")));
+        Assert.Empty(system.Tasks);
+    }
+
     [SkippableFact]
     public async Task APartsUpload_NeverReplacesAFile_AndPutsItInPlaceOnce()
     {

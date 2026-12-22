@@ -230,7 +230,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             { Alerts: [var alert, ..] } => new Pill($"⚠ {Format.Alert(alert.Kind)}", Format.AlertTone(alert.Kind)),
             { Waiting: not null } => new Pill("Waiting", PillKind.Muted),
             { ChangesWaitingUntil: not null } => new Pill("Changes waiting", PillKind.Muted),
-            { LastResult.Pending: > 0 } => new Pill("Uploading", PillKind.Accent),
+            { LastResult.Pending: > 0 } => new Pill("Transferring", PillKind.Accent),
             { LastResult: not null } => new Pill("Up to date", PillKind.Success),
             _ => new Pill("Waiting", PillKind.Muted),
         };

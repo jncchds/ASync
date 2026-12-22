@@ -1,5 +1,6 @@
 using ASync.App.iOS;
 using ASync.Client.Core.Sync;
+using ASync.Contracts;
 
 namespace ASync.App.Tests;
 
@@ -40,13 +41,22 @@ public sealed class IosUploadsTests : IDisposable
             return !Refuses;
         }
 
+        public Dictionary<string, SystemDownload> Downloads { get; } = [];
+
+        public bool Start(string id, SystemDownload download, DateTimeOffset? notBefore = null)
+        {
+            if (!Refuses) (Downloads[id], NotBefore[id]) = (download, notBefore);
+            return !Refuses;
+        }
+
         public void Cancel(string id)
         {
             Tasks.Remove(id);
+            Downloads.Remove(id);
             Cancelled.Add(id);
         }
 
-        public Task<IReadOnlyCollection<string>> RunningAsync() => Task.FromResult<IReadOnlyCollection<string>>([.. Tasks.Keys]);
+        public Task<IReadOnlyCollection<string>> RunningAsync() => Task.FromResult<IReadOnlyCollection<string>>([.. Tasks.Keys, .. Downloads.Keys]);
     }
 
     private string Spool => Path.Combine(_dir, "spool");
@@ -62,6 +72,63 @@ public sealed class IosUploadsTests : IDisposable
     }
 
     private string IdOf(string path) => _session.Tasks.Single(t => t.Value.Path == path).Key;
+
+    private static SystemDownload Range(string path, long from, long length = 100, int folder = 1) =>
+        new(folder, path, 1000, 1, from, length, new Uri("https://server.example/api/ticket-downloads"), "ticket", false);
+
+    [Fact]
+    public async Task ADownloadedRange_StaysUntilARunTookIt_AlsoOverARestart()
+    {
+        var uploads = New();
+        Assert.True(uploads.Enqueue(Range("video.mov", 0)));
+        Assert.True(uploads.Enqueue(Range("video.mov", 100)));
+        Assert.Empty(uploads.Of(1)); // no upload of the folder
+        var (first, second) = (_session.Downloads.Single(d => d.Value.From == 0).Key, _session.Downloads.Single(d => d.Value.From == 100).Key);
+
+        // The server restarts: tried again by iOS. Then it arrives; the other one comes cut short.
+        uploads.Completed(first, 503, null);
+        Assert.Equal(_clock.Now + IosUploads.Retries[0], _session.NotBefore[first]);
+        File.WriteAllBytes(uploads.FetchedTo(first)!, new byte[100]);
+        uploads.Completed(first, 200, null);
+        File.WriteAllBytes(uploads.FetchedTo(second)!, new byte[40]);
+        uploads.Completed(second, 200, null);
+        Assert.Null(uploads.FetchedTo(first));
+        Assert.Equal([1], uploads.TakeFoldersToRun());
+        Assert.Equal(IosUploads.MaxBytes - 100, uploads.Room().Bytes); // it still takes space
+
+        _session.Downloads.Clear();
+        _clock.Now += TimeSpan.FromMinutes(5);
+        uploads = New();
+        await uploads.SweepAsync();
+        var piece = Assert.Single(uploads.PiecesOf(1));
+        Assert.Equal((0, 100, "video.mov"), (piece.From, piece.Length, piece.Path));
+        Assert.True(File.Exists(piece.File));
+        uploads.Release([piece.Id]);
+        Assert.Empty(OnDisk);
+        Assert.Empty(uploads.PiecesOf(1));
+        Assert.Empty(uploads.TakeFoldersToRun());
+    }
+
+    [Fact]
+    public void DownloadsAreLeftToIos_OnlyWhileTheAppMayBeSuspended()
+    {
+        var uploads = New();
+        Assert.True(uploads.Leaves);
+        uploads.GoesOn = () => true; // a sync the person started, iOS 26
+        Assert.False(uploads.Leaves);
+        uploads.GoesOn = () => false;
+        uploads.AppOpen = true;
+        Assert.False(uploads.Leaves);
+    }
+
+    [Theory]
+    [InlineData(SyncMode.Backup, false, true)]
+    [InlineData(SyncMode.TwoWay, false, true)]
+    [InlineData(SyncMode.Mirror, false, true)]
+    [InlineData(SyncMode.TwoWay, true, false)]
+    public void TheFolderList_LeavesTheTransfersOfEveryActiveFolder(SyncMode mode, bool paused, bool stays) =>
+        Assert.Equal(stays, IosUploads.MayTransfer(new DeviceFolderDto(1, "f", mode, FolderEncryption.None, FolderKind.Files, 15, [], new RetentionDto(), 30, 30,
+            1, true, "/x", null, paused, Layout: FolderLayout.Open)));
 
     [Fact]
     public void EveryBody_IsDeletedWhenItsUploadEnds_ArrivedOrFailedOrRefused()

@@ -57,7 +57,16 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
             yield return ToEntry(e);
     }
 
-    public async Task<Stream> OpenReadAsync(string path, long offset = 0, long? length = null, CancellationToken ct = default)
+    /// <summary>
+    /// Asked first for every read (stored path, offset, length): a stream that has parts of the file from elsewhere
+    /// (<see cref="Sync.GatewayDownloads"/>), or null to read from the server.
+    /// </summary>
+    internal Func<string, long, long?, Stream?>? ReadThrough { get; set; }
+
+    public Task<Stream> OpenReadAsync(string path, long offset = 0, long? length = null, CancellationToken ct = default) =>
+        ReadThrough?.Invoke(StoragePath.Normalize(path), offset, length) is { } stream ? Task.FromResult(stream) : OpenDirectAsync(path, offset, length, ct);
+
+    internal async Task<Stream> OpenDirectAsync(string path, long offset, long? length, CancellationToken ct)
     {
         var response = await SendAsync(() =>
         {

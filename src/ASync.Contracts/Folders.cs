@@ -329,6 +329,25 @@ public record UploadTicketsDto(List<string> Tickets, DateTimeOffset ExpiresAt)
 // tickets for parts; the same PUT api/ticket-uploads stores one: 204, or 201 when it was the last and the file is in place. With every
 // part there but no file (the server stopped in between), POST storage/ticket-uploads/{id}/complete does that. Since server 1.10.
 
+// Downloads the same way: POST storage/download-tickets gives a ticket per range of a stored file, then GET /api/ticket-downloads with the
+// header X-Download-Ticket answers that range (200, always whole), only while the file is still this version and the device still belongs
+// to the folder. Since server 1.10.
+
+/// <summary>Bytes [<paramref name="Offset"/>, +<paramref name="Length"/>) of the stored file of this size and time.</summary>
+public record DownloadTicketFile(string Path, long Size, long Mtime, long Offset, long Length);
+
+public record DownloadTicketsRequest(List<DownloadTicketFile> Files)
+{
+    public const int MaxFiles = 100;
+}
+
+/// <summary>One ticket per range asked for, in the same order.</summary>
+public record DownloadTicketsDto(List<string> Tickets, DateTimeOffset ExpiresAt)
+{
+    public const string Header = "X-Download-Ticket";
+    public const string Path = "api/ticket-downloads";
+}
+
 /// <param name="PartSize">What the device would like (5–64 MB; the server's own size without it).</param>
 public record StartTicketUploadRequest(string Path, long Size, long Mtime, int? PartSize = null);
 

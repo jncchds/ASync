@@ -71,6 +71,7 @@ public static class IosBackground
                     () => [.. runtime.Folders.Where(f => f.Activity is WorkerActivity.BackingUp or WorkerActivity.Syncing).Select(f => (f.Folder.Name, f.Progress))],
                     () => StopRuns(runtime), Log);
 #pragma warning restore CA1416
+            IosUploadWork.Uploads.GoesOn = () => _continued?.Active == true;
             Push = ApnsEntitlement.Decide(Runtime.Arch == Arch.SIMULATOR, ReadProfile());
             Log($"Push: {(Push.Register ? $"registering ({Push.Environment})" : "not registering")}: {Push.Why}");
         }
