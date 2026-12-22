@@ -886,6 +886,7 @@ public sealed class SyncAgent : IAsyncDisposable
             .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()))
             .Build();
         _hub.On<SyncEvent>("event", e => _ = OnEventAsync(e, ct));
+        _hub.On("ping", () => true); // the server asks whether this device hears its events, or needs a push
         if (Browser is { } browser)
             // A SignalR client result: the server's InvokeAsync waits (with its timeout) for what this returns. Off the
             // hub's receive loop, since listing a slow disk must not hold up events.

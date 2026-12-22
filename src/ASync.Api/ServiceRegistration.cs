@@ -142,6 +142,7 @@ public static class ServiceRegistration
         services.AddSignalR(o => o.MaximumReceiveMessageSize = BrowseLimits.MaxReplyBytes) // a device's directory listing
             .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         services.AddSingleton<ISyncNotifier, SyncNotifier>();
+        services.AddSingleton<IDeviceLiveness, HubDeviceLiveness>();
         services.AddSingleton<DeviceConnections>();
         services.AddSingleton<IDeviceBrowseChannel, HubDeviceBrowseChannel>();
         services.AddScoped<IDeviceWaker, PushDeviceWaker>();

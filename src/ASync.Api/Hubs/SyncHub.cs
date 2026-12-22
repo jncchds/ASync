@@ -186,6 +186,32 @@ public class DeviceConnections(ILogger<DeviceConnections> logger)
     }
 }
 
+/// <summary>
+/// Whether a device that counts as connected really hears events. A phone's app that iOS suspended answers nothing, but its connection
+/// stays open here until the hub's timeout (30 s): an event sent then is lost, so senders that could push instead ask first.
+/// </summary>
+public interface IDeviceLiveness
+{
+    Task<bool> AnswersAsync(Guid deviceId, CancellationToken ct = default);
+}
+
+public sealed class HubDeviceLiveness(IHubContext<SyncHub> hub, DeviceConnections connections) : IDeviceLiveness
+{
+    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(3);
+
+    public async Task<bool> AnswersAsync(Guid deviceId, CancellationToken ct = default)
+    {
+        if (connections.Latest(deviceId) is not { } connection) return false;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Limit);
+        try { return await hub.Clients.Client(connection.ConnectionId).InvokeAsync<bool>("ping", limit.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
+        // Apps before 1.10 have no "ping", but their connection says so at once: that is an answer too.
+        catch (HubException) { return connections.IsConnected(deviceId); }
+        catch (IOException) { return false; } // the connection closed meanwhile
+    }
+}
+
 public interface ISyncNotifier
 {
     Task ToDevicesAsync(IEnumerable<Guid> deviceIds, string name, params object?[] args);

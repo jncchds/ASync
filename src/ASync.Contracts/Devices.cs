@@ -65,7 +65,7 @@ public sealed record SyncNowWake(int FolderId, RunConditionsDto Ignore)
 }
 
 /// <summary>
-/// The body of a wake-up (no user data): <c>{"async":"wake","reason":"changed"|"overdue"|"test"|"browse"|"sync"}</c>; "sync" with
+/// The body of a wake-up (no user data): <c>{"async":"wake","reason":"changed"|"overdue"|"due"|"test"|"browse"|"sync"}</c>; "sync" with
 /// the fields of <see cref="SyncNowWake"/>.
 /// </summary>
 public static class PushWake
@@ -81,6 +81,14 @@ public static class PushWake
     /// wake skips). Apps before 1.4 do not know it; the server sends them <see cref="Test"/> instead, which runs every folder there.
     /// </summary>
     public const string SyncNow = "sync";
+
+    /// <summary>
+    /// A folder's interval is over and the iPhone has not synced it: run what is due. Sent before the folder is overdue, silently.
+    /// </summary>
+    public const string Due = "due";
+
+    /// <summary>The first app version that understands <see cref="Due"/> (older ones take it for a change).</summary>
+    public static readonly Version DueSince = new(1, 10);
 
     /// <summary>The first app version that understands <see cref="SyncNow"/>.</summary>
     public static readonly Version SyncNowSince = new(1, 4);

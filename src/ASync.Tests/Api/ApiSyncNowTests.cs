@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Serialization;
+using ASync.Api.Hubs;
 using ASync.Contracts;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -52,7 +53,12 @@ public class ApiSyncNowTests(ApiWorld world) : IClassFixture<ApiWorld>
             if (e.Name == SyncEvents.SyncNow && !received.TrySetResult(e)) kept.TrySetResult(e);
             if (e.Name == SyncEvents.CancelRun) cancelled.TrySetResult(e);
         });
+        var liveness = world.Server.Services.GetRequiredService<IDeviceLiveness>();
+        Assert.False(await liveness.AnswersAsync(pc));
         await hub.StartAsync();
+        Assert.True(await liveness.AnswersAsync(pc)); // an app without "ping" (before 1.10): the connection itself answers
+        using (hub.On("ping", async () => { await Task.Delay(Timeout.Infinite); return true; }))
+            Assert.False(await liveness.AnswersAsync(pc)); // suspended: connected, but nobody answers
 
         using (var ok = await world.SendAsync(HttpMethod.Post, url, world.AliceToken))
         {

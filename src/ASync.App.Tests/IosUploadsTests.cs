@@ -32,9 +32,11 @@ public sealed class IosUploadsTests : IDisposable
         public List<string> Cancelled { get; } = [];
         public bool Refuses { get; set; }
 
-        public bool Start(string id, SystemUpload upload)
+        public Dictionary<string, DateTimeOffset?> NotBefore { get; } = [];
+
+        public bool Start(string id, SystemUpload upload, DateTimeOffset? notBefore = null)
         {
-            if (!Refuses) Tasks[id] = upload;
+            if (!Refuses) (Tasks[id], NotBefore[id]) = (upload, notBefore);
             return !Refuses;
         }
 
@@ -74,7 +76,7 @@ public sealed class IosUploadsTests : IDisposable
         uploads.Completed(IdOf("a.jpg"), 204, null);
         Assert.Single(OnDisk);
         Assert.Empty(finished);
-        uploads.Completed(IdOf("b.jpg"), null, "The network connection was lost.");
+        uploads.Completed(IdOf("b.jpg"), 400, null);
         Assert.Empty(OnDisk);
         Assert.Equal([1], finished);
 
@@ -106,6 +108,48 @@ public sealed class IosUploadsTests : IDisposable
         Assert.Equal(5, uploads.Room().Bytes);
         _free = IosUploads.KeepFree - 5;
         Assert.Equal((0, 0L), uploads.Room());
+    }
+
+    [Fact]
+    public void AServerThatIsAway_CostsNoUpload_IosTriesTheSameOnesLater()
+    {
+        var uploads = New();
+        foreach (var path in new[] { "a.jpg", "b.jpg", "c.jpg" }) Queue(uploads, path);
+        var a = IdOf("a.jpg");
+        uploads.Completed(a, 502, null);
+        uploads.Completed(IdOf("b.jpg"), 503, null);
+        uploads.Completed(IdOf("c.jpg"), null, "The network connection was lost.");
+
+        Assert.Equal((3, 3), (uploads.Waiting, OnDisk.Length)); // no pause, nothing to make again
+        Assert.NotEqual(0, uploads.Room().Files);
+        Assert.All(_session.NotBefore.Values, at => Assert.Equal(_clock.Now + IosUploads.Retries[0], at));
+        Assert.Empty(uploads.TakeFoldersToRun());
+
+        // The app was ended meanwhile: the next answer is about the same upload, with the same permission and a longer wait.
+        uploads = New();
+        uploads.Completed(a, null, "timed out");
+        Assert.Equal(_clock.Now + IosUploads.Retries[1], _session.NotBefore[a]);
+        Assert.Equal("ticket", _session.Tasks[a].Ticket);
+        for (var i = 2; i < IosUploads.Retries.Count; i++) uploads.Completed(a, 500, null);
+        uploads.Completed(a, 500, null);
+        Assert.Equal((2, 2), (uploads.Waiting, OnDisk.Length)); // often enough: a run decides again
+        Assert.Equal([1], uploads.TakeFoldersToRun());
+        Assert.Empty(uploads.TakeFoldersToRun());
+    }
+
+    [Fact]
+    public void ABatchThatFailedAsAWhole_StillGetsItsFolderRun_AlsoAfterARestart()
+    {
+        var uploads = New();
+        Queue(uploads, "a.jpg", folder: 4);
+        uploads.Completed(IdOf("a.jpg"), 507, null); // over the quota: not tried again
+        Assert.Empty(OnDisk);
+        Assert.Equal([4], New().TakeFoldersToRun());
+
+        Queue(uploads, "purged.jpg", folder: 5);
+        File.Delete(Assert.Single(OnDisk)); // iOS emptied the caches
+        uploads.Completed(IdOf("purged.jpg"), null, "file not found");
+        Assert.Contains(5, uploads.TakeFoldersToRun());
     }
 
     [Fact]

@@ -61,6 +61,14 @@ public class PushTests
         public readonly PushService Service;
         public readonly Device Phone;
 
+        public sealed class Liveness : IDeviceLiveness
+        {
+            public bool Answers = true;
+            public Task<bool> AnswersAsync(Guid deviceId, CancellationToken ct = default) => Task.FromResult(Answers);
+        }
+
+        public readonly Liveness Live = new();
+
         public Harness(string? mode = null)
         {
             Users.Add("alice");
@@ -69,7 +77,7 @@ public class PushTests
             Devices.Devices.Add(Phone);
             var settings = PushSettings.FromConfiguration(new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["Push:Mode"] = mode }).Build());
-            Service = new PushService(Devices, new Clients(Server), settings, new PushThrottle(), Connections, Clock, NullLogger<PushService>.Instance);
+            Service = new PushService(Devices, new Clients(Server), settings, new PushThrottle(), Connections, Clock, NullLogger<PushService>.Instance, liveness: Live);
         }
 
         public async Task RegisterAsync(string endpoint = "https://ntfy.example.com/upAbC123?up=1") =>
@@ -82,6 +90,39 @@ public class PushTests
         var member = new FolderDevice { FolderId = 1, DeviceId = Guid.CreateVersion7(), Direction = direction, Paused = paused, Folder = folder };
         folder.Devices.Add(member);
         return (folder, member);
+    }
+
+    [Fact]
+    public async Task A_suspended_phone_that_still_counts_as_connected_is_woken()
+    {
+        var h = new Harness();
+        await h.RegisterAsync();
+        h.Connections.Add(h.Phone.Id, new FakeContext("c1"));
+        Assert.False((await h.Service.WakeAsync(h.Phone.Id, PushWake.Changed)).Sent);
+        h.Live.Answers = false;
+        Assert.True((await h.Service.WakeAsync(h.Phone.Id, PushWake.Changed)).Sent);
+        Assert.Single(h.Server.Requests);
+    }
+
+    [Theory]
+    [InlineData(59, false)]
+    [InlineData(61, true)]
+    [InlineData(61, false, "1.9.0")]
+    [InlineData(61, false, "1.10.0", PushTargetType.UnifiedPush)]
+    [InlineData(61, false, "1.10.0", PushTargetType.Apns, true)]
+    [InlineData(61, false, "1.10.0", PushTargetType.Apns, false, true)]
+    public void An_iPhone_with_a_folder_that_is_due_is_woken(int minutes, bool due, string version = "1.10.0",
+        PushTargetType type = PushTargetType.Apns, bool paused = false, bool chargingOnly = false)
+    {
+        var (folder, m) = Membership(SyncMode.Backup, paused: paused);
+        folder.IntervalMinutes = 60;
+        m.ChargingOnly = chargingOnly;
+        m.AttachedAt = T0.UtcDateTime.AddDays(-9);
+        m.LastSuccessAt = T0.UtcDateTime;
+        m.Device = new Device { Id = m.DeviceId, AppVersion = version, PushType = type, PushTarget = "x" };
+        Assert.Equal(due, PushService.IsDue(m, folder, T0.UtcDateTime.AddMinutes(minutes)));
+        m.AttachedAt = T0.UtcDateTime.AddMinutes(minutes); // resumed just now: it gets its interval first
+        Assert.False(PushService.IsDue(m, folder, T0.UtcDateTime.AddMinutes(minutes)));
     }
 
     [Theory]

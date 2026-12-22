@@ -168,7 +168,7 @@ public static class IosWake
     public static string? Reason(IReadOnlyDictionary<string, string?> userInfo)
     {
         if (!userInfo.TryGetValue("async", out var tag) || tag != "wake") return null;
-        return userInfo.TryGetValue("reason", out var reason) && reason is PushWake.Changed or PushWake.Overdue or PushWake.Test or PushWake.Browse or PushWake.SyncNow
+        return userInfo.TryGetValue("reason", out var reason) && reason is PushWake.Changed or PushWake.Overdue or PushWake.Due or PushWake.Test or PushWake.Browse or PushWake.SyncNow
             ? reason : PushWake.Changed;
     }
 
@@ -592,7 +592,9 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
                 report?.Invoke($"Woken by the server ({reason}): the folder list did not arrive in time, so nothing ran");
                 return IosWake.FetchResult.NoData;
             }
-            var ids = BackgroundPlanner.FoldersToWake(sync is null ? _folders : _folders.Where(f => f.FolderId == sync.FolderId), reason);
+            // "Due" is a background slot the server asked for: what a refresh task would run.
+            var ids = reason == PushWake.Due ? FoldersFor(IosTaskKind.Refresh)
+                : BackgroundPlanner.FoldersToWake(sync is null ? _folders : _folders.Where(f => f.FolderId == sync.FolderId), reason);
             log($"Woken by the server ({reason}): {ids.Count} folder(s).");
             var results = await Task.WhenAll(ids.Select(id => run(id, limit.Token)));
             Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);

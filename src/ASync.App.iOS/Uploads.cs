@@ -94,7 +94,7 @@ public static class IosUploadWork
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(18)); // of iOS's 30, with the wait above
         using var stop = limit.Token.Register(() => IosBackground.StopRuns(runtime));
         if (!await IosBackground.WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), limit.Token)) return;
-        var ids = Uploads.FoldersToRecord;
+        var ids = Uploads.TakeFoldersToRun();
         Log($"Uploads: iOS finished; {ids.Count} folder(s) to run.");
         var results = await Task.WhenAll(ids.Select(id => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), limit.Token, "uploads by iOS finished")));
         IosBackground.Coordinator.Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);
@@ -126,7 +126,7 @@ public static class IosUploadWork
             _urls = NSUrlSession.FromConfiguration(configuration, (INSUrlSessionDelegate)this, null);
         }
 
-        public bool Start(string id, SystemUpload upload)
+        public bool Start(string id, SystemUpload upload, DateTimeOffset? notBefore = null)
         {
             try
             {
@@ -141,6 +141,7 @@ public static class IosUploadWork
                 var task = _urls.CreateUploadTask(request, body);
                 task.TaskDescription = id;
                 task.CountOfBytesClientExpectsToSend = upload.BodySize;
+                if (notBefore is { } at) task.EarliestBeginDate = (NSDate)at.UtcDateTime;
                 task.Resume();
                 return true;
             }

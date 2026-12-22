@@ -73,6 +73,7 @@ services:
       # without one are never contacted. None: no wake-ups. Alerts and every device's own schedule work without push.
       # - Push__Mode=UnifiedPush
       # - Push__ChangedSeconds=60               # at most one "changed" wake per device in this time
+      # - Push__DueMinutes=60                 # at most one wake per iPhone in this time while a folder is due (0: none)
       # - Push__OverdueHours=6                  # at most one "overdue" wake per device in this time
       # - Push__TimeoutSeconds=10
     volumes:

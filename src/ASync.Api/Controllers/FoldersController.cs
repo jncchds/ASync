@@ -172,7 +172,8 @@ public class FoldersController(IFolderRepository folders, FolderService service,
     [HttpPost("{id:int}/devices/{deviceId:guid}/sync")]
     [EnableRateLimiting(RateLimits.Browse)] // the per-person budget for requests that reach devices
     public async Task<IActionResult> SyncNow(int id, Guid deviceId, [FromServices] DeviceConnections connections,
-        [FromServices] ISyncNotifier notifier, [FromServices] Services.Push.PushService push, [FromBody] SyncNowRequest? req = null)
+        [FromServices] ISyncNotifier notifier, [FromServices] Services.Push.PushService push,
+        [FromServices] IDeviceLiveness liveness, [FromBody] SyncNowRequest? req = null)
     {
         if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
         var membership = folder.Devices.FirstOrDefault(d => d.DeviceId == deviceId);
@@ -182,7 +183,8 @@ public class FoldersController(IFolderRepository folders, FolderService service,
 
         var ignore = req?.Ignore ?? RunConditionsDto.All;
         var honoured = FolderMapper.Conditions(membership).Without(ignore);
-        if (connections.IsConnected(deviceId))
+        // A suspended phone still counts as connected for half a minute: only one that answers, or cannot be pushed to, gets the event.
+        if (connections.IsConnected(deviceId) && (!push.CanWake(device) || await liveness.AnswersAsync(deviceId, HttpContext.RequestAborted)))
         {
             await notifier.ToDevicesAsync([deviceId], SyncEvents.SyncNow, folder.Id, ignore);
             return Ok(new { message = honoured.Any

@@ -68,7 +68,7 @@ public sealed class PushThrottle
 /// </summary>
 public class PushService(
     IDeviceRepository devices, IHttpClientFactory httpClients, PushSettings settings, PushThrottle throttle, DeviceConnections connections,
-    TimeProvider clock, ILogger<PushService> logger, ApnsSender? apns = null)
+    TimeProvider clock, ILogger<PushService> logger, ApnsSender? apns = null, IDeviceLiveness? liveness = null)
 {
     private readonly ApnsSender _apns = apns ?? new ApnsSender(httpClients, settings, clock);
 
@@ -90,6 +90,23 @@ public class PushService(
         if (string.IsNullOrWhiteSpace(text)) return null;
         var core = text.Trim().TrimStart('v', 'V').Split('-', '+', ' ')[0];
         return Version.TryParse(core.Contains('.') ? core : core + ".0", out var v) ? v : null;
+    }
+
+    /// <summary>A folder with a shorter interval counts as due after this: Apple would not deliver more.</summary>
+    public static readonly TimeSpan DueAtLeast = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Whether an iPhone is worth waking for this folder: it has not synced it for the folder's interval, and iOS, which starts background
+    /// work when it likes, may not do so for hours. Not for Android: WorkManager runs a due folder by itself. Not for apps that do not
+    /// know the reason (they would run downloads only), nor for folders that wait for a charger, which the wake could not start.
+    /// </summary>
+    public static bool IsDue(FolderDevice m, Folder folder, DateTime now)
+    {
+        if (m.Paused || m.ChargingOnly || m.Device is not { RevokedAt: null, PushType: PushTargetType.Apns } device || AppVersion(device.AppVersion) is not { } v || v < PushWake.DueSince)
+            return false;
+        var last = m.LastSuccessAt is { } ok && ok > m.AttachedAt ? ok : m.AttachedAt;
+        var interval = TimeSpan.FromMinutes(folder.IntervalMinutes);
+        return now - last >= (interval > DueAtLeast ? interval : DueAtLeast);
     }
 
     public static bool WantsChangeWake(Folder folder, FolderDevice m, Guid originDeviceId) =>
@@ -178,10 +195,13 @@ public class PushService(
         if (device.PushTarget is not { } target || device.PushType is not { } type) return WakeOutcome.Skipped("The device has not registered a push endpoint.");
         if (!settings.Sends(type))
             return WakeOutcome.Skipped("APNs wake-ups need Push__Mode=Direct with the APNs key of whoever signs the app (Push__Apns__*).");
-        if (reason == PushWake.Changed && connections.IsConnected(deviceId)) return WakeOutcome.Skipped("The device is connected.");
+        if (reason is PushWake.Changed or PushWake.Due && connections.IsConnected(deviceId)
+            && (liveness is null || await liveness.AnswersAsync(deviceId, ct))) return WakeOutcome.Skipped("The device is connected.");
+        if (reason == PushWake.Due && settings.DueInterval <= TimeSpan.Zero) return WakeOutcome.Skipped("Push__DueMinutes is 0.");
         var interval = reason switch
         {
             PushWake.Overdue => settings.OverdueInterval,
+            PushWake.Due => settings.DueInterval,
             PushWake.Browse => BrowseInterval, // the picker's first request wakes; the next ones wait for the same wake
             _ => settings.ChangedInterval,
         };

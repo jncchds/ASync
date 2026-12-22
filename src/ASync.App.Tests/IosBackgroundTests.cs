@@ -328,6 +328,15 @@ public sealed class IosBackgroundTests : IDisposable
         Assert.Null(IosWake.Sync(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "sync" })); // a server before 1.8: every folder
         Assert.Null(IosWake.Sync(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "changed", ["folder"] = "2" }));
 
+        // The server's hint that something is due: only what a background slot would run (nothing right after a success).
+        ran.Clear();
+        Assert.Equal(PushWake.Due, IosWake.Reason(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "due" }));
+        h.Coordinator.FolderRan(new FolderRunResult(2, "f", true, "ok"));
+        await h.Coordinator.WakeAsync(PushWake.Due, Run, () => 0, _ => Task.FromResult(true));
+        Assert.Equal(h.Coordinator.FoldersFor(IosTaskKind.Refresh), ran.Order());
+        Assert.DoesNotContain(2, ran);
+        Assert.NotEmpty(ran);
+
         // A run longer than the budget is stopped (it continues later) and the fetch still answers in time.
         var cancelled = 0;
         var slow = new TaskCompletionSource<FolderRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
