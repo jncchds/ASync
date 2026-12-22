@@ -16,11 +16,12 @@ namespace ASync.Api.Services;
 /// <item>The repository's lock files decide: when a backup or a download holds a lock, the job is skipped, nothing
 ///   is recorded, and the next pass tries again.</item>
 /// <item>After a prune the snapshot browser's cached index is dropped.</item>
+/// <item>Then the stored files of folders of every type are checked against their hashes (<see cref="FileCheckService"/>).</item>
 /// </list>
 /// </summary>
 public class FolderMaintenanceService(
     IFolderRepository folders, BackupRepositoryService repositories, FolderBackendCache backends, SnapshotService snapshots, MaintenanceClaims claims,
-    ISyncNotifier notifier, TimeProvider clock, ILogger<FolderMaintenanceService> logger)
+    FileCheckService files, ISyncNotifier notifier, TimeProvider clock, ILogger<FolderMaintenanceService> logger)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -84,7 +85,31 @@ public class FolderMaintenanceService(
                 if (!(await RunAsync(folder, kind, ct)).Busy) ran++;
             }
         }
+        foreach (var folder in await folders.GetWithFileHashesAsync())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!MaintenanceSchedule.IsFileCheckDue(folder, Now) || ConversionService.Get(folder) is { Running: true }) continue;
+            await CheckFilesAsync(folder, ct);
+            ran++;
+        }
         return ran;
+    }
+
+    /// <summary>Checks the folder's stored files against their hashes now and records the result.</summary>
+    public async Task CheckFilesAsync(Folder folder, CancellationToken ct = default)
+    {
+        var (ok, message) = (false, "");
+        try
+        {
+            await using var backend = await backends.OpenDedicatedAsync(folder);
+            var result = await files.RunAsync(folder, backend, ct);
+            (ok, message) = (result.Damaged.Count == 0, result.Summary);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { message = $"Could not read the stored files: {e.Message}"; }
+        (folder.LastFileCheckAt, folder.LastFileCheckOk, folder.LastFileCheckMessage) = (Now, ok, message is { Length: > 1000 } ? message[..1000] : message);
+        await folders.SaveAsync();
+        logger.Log(ok ? LogLevel.Information : LogLevel.Warning, "Check of the stored files of folder {FolderId}: {Message}", folder.Id, message);
+        await notifier.ToUserAsync(folder.UserId, SyncEvents.FolderStatus, folder.Id);
     }
 
     /// <summary>Runs one prune or check now and records the result (unless the repository was busy).</summary>

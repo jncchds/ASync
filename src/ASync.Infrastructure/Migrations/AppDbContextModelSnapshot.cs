@@ -342,6 +342,45 @@ namespace ASync.Infrastructure.Migrations
                     b.ToTable("EnrollmentTokens");
                 });
 
+            modelBuilder.Entity("ASync.Core.Models.FileHash", b =>
+                {
+                    b.Property<int>("FolderId")
+                        .HasColumnType("integer");
+
+                    b.Property<byte[]>("PathKey")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime?>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Damaged")
+                        .HasColumnType("boolean");
+
+                    b.Property<long?>("Modified")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PartSize")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("Sha256")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("FolderId", "PathKey");
+
+                    b.ToTable("FileHashes");
+                });
+
             modelBuilder.Entity("ASync.Core.Models.Folder", b =>
                 {
                     b.Property<int>("Id")
@@ -388,6 +427,9 @@ namespace ASync.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<int>("FilesWithoutHash")
+                        .HasColumnType("integer");
+
                     b.Property<int>("FullRescanHours")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -413,6 +455,15 @@ namespace ASync.Infrastructure.Migrations
                         .HasColumnType("character varying(1000)");
 
                     b.Property<bool?>("LastCheckOk")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastFileCheckAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastFileCheckMessage")
+                        .HasColumnType("text");
+
+                    b.Property<bool?>("LastFileCheckOk")
                         .HasColumnType("boolean");
 
                     b.Property<DateTime?>("LastPruneAt")
@@ -917,6 +968,9 @@ namespace ASync.Infrastructure.Migrations
                     b.Property<DateTime>("BackendVersion")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("ByTickets")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1066,6 +1120,15 @@ namespace ASync.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ASync.Core.Models.FileHash", b =>
+                {
+                    b.HasOne("ASync.Core.Models.Folder", null)
+                        .WithMany()
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ASync.Core.Models.Folder", b =>

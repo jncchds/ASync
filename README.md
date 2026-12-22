@@ -488,8 +488,10 @@ by a two-way one. To encrypt the folder later, use *Convert…*; Nextcloud then 
   no redirects, 10-second timeout). Like storage back-ends, they can point at machines on the server's own
   network. That is fine when you trust your users; don't offer ASync to strangers without a firewall rule for
   the server's outgoing traffic.
-- A scheduled verification reads back only a sample of the data. `async-cli check --read-data 100` reads
-  all of it.
+- The server keeps a hash of every stored file and verifies the files of all folders with it. A scheduled verification reads a sample (10% every
+  30 days, the files not read for longest first; *Edit → Advanced*; 100% reads everything each time). `async-cli check --read-data 100` reads all of
+  a Backup folder's history, not its current files.
+- Devices notice changes by a file's size and date. A program that changes a file and keeps both (some encrypted containers can) is not noticed.
 - End-to-end encrypted folders are only pruned and verified while one of their devices runs `async-cli run`
   with the folder unlocked.
 - Devices that share a Backup folder need roughly correct clocks (within half an hour). A device whose clock
@@ -562,6 +564,7 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 | `Uploads__MaxParallelParts` | Parts the server holds in memory at once, across all devices (default 4; the rest wait). |
 | `Uploads__AbandonAfterHours` | An unfinished upload without a new part for this long is thrown away (default 24). |
 | `Uploads__MaxSinglePutMB` | The largest upload accepted in one piece (default 256); devices send files over 32 MB in parts. |
+| `Clients__MinimumVersion` | The oldest app version that may sync, e.g. `1.9.0` (default: what the server itself needs, 1.0.0; not newer than the server). Older apps are refused when they sign in, say that they need an update, and are marked *Update needed* on the Devices page. |
 | `Alerts__MinimumGraceMinutes`, `Alerts__GraceFactor` | A device is overdue after the longer of these minutes (default 240) and its folder's interval times the factor (default 3) without a successful run. People can change both for themselves. |
 | `Alerts__FailureThreshold`, `Alerts__ReminderHours` | Failed runs in a row before a device counts as failing (default 3); how often open problems are repeated (default 24, 0 = never). Also per person. |
 | `Alerts__PollSeconds`, `Alerts__Enabled` | How often the server looks for problems (default 300); `false` turns alerts off. `Alerts__RetryMinutes` (15): wait after a message no channel took; `Alerts__KeepResolvedDays` (30): how long fixed problems stay listed. |
@@ -569,7 +572,7 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 | `Usage__ScanIntervalHours`, `Quotas__WarnPercent`, `Health__IntervalMinutes`, `Health__RetryMinutes`, `Health__FailuresBeforeAlert` | Usage counting, the quota warning and storage health checks (defaults 6, 90, 60, 5, 2): see [Quotas and storage health](#quotas-and-storage-health). `Usage__FirstScanSeconds` (120): the first count after start; `Health__TimeoutSeconds` (60): how long one test may take. |
 | `Push__Mode` | How the server wakes phones: `UnifiedPush` (the default) posts a tiny "wake" (no data) to the address a phone registered from its UnifiedPush distributor, when another device changes a folder it downloads and it is not connected, and while it is overdue; phones without a distributor are never contacted. `Direct`: the same, and the server also sends **Apple push** to iPhones itself, with the `Push__Apns__*` key below (for an iOS app you build and sign with your own Apple developer account; Apple accepts pushes only from the key of whoever signs the app). `None`: no wake-ups. `Relay` (our hosted relay for the published apps) does not exist yet and acts as `UnifiedPush`; Google push (FCM) is not built. Alerts and every device's own schedule work without push. |
 | `Push__Apns__KeyFile` (or `Push__Apns__Key`), `Push__Apns__KeyId`, `Push__Apns__TeamId`, `Push__Apns__BundleId` | `Push__Mode=Direct` only: the APNs authentication key (the `.p8` file from *Certificates, Identifiers & Profiles → Keys* with *Apple Push Notifications service* enabled, or its text), its Key ID, your Team ID, and the app's bundle id (default `ua.pp.chds.async`). Pushes go over HTTP/2 to `api.push.apple.com`, or to Apple's sandbox for development builds (the app says which). A change, test or browse wake is a silent push (Apple delivers few of them); an overdue device gets a visible "a folder is overdue" notice whose text is in the app. A token Apple no longer knows (the app was removed) is dropped. Without these settings the server logs a warning and sends UnifiedPush only. |
-| `Push__ChangedSeconds`, `Push__OverdueHours`, `Push__TimeoutSeconds` | At most one "changed" wake per phone in this many seconds (default 60), one "overdue" wake in this many hours (6); how long one wake may take (10 s). |
+| `Push__ChangedSeconds`, `Push__DueMinutes`, `Push__OverdueHours`, `Push__TimeoutSeconds` | At most one "changed" wake per phone in this many seconds (default 60), one silent wake per iPhone in this many minutes while a folder is due there (60, 0 = none; needs `Direct`), one "overdue" wake in this many hours (6); how long one wake may take (10 s). |
 
 To move a generated signing key into the environment:
 
@@ -1080,11 +1083,11 @@ As on Android, your ASync folders show in the iPhone's **Files** app and in ever
 iOS, not the app, decides when an app may run in the background. ASync asks for what iOS offers and makes the most of it:
 - **Opening the app syncs every folder**, and while it stays open, folders run when their interval is due. This is the one way
   that always works: when a folder matters, open ASync.
-- **iOS uploads for ASync:** new files of Backup folders (photos, for example) are handed to iOS, which uploads them by itself, also
-  while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files, up to 100 files and
-  500 MB at a time. *Wi-Fi only* holds for these uploads too; charging and battery are checked when they are handed over. The app
-  itself uploads files over 256 MB, changes to files that are on the server already, two-way and mirror folders, and Backup folders in
-  the older layout. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
+- **iOS uploads for ASync:** new files (photos, for example) are handed to iOS, which uploads them by itself, also
+  while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files: up to 2 GB can
+  wait while it is open, 500 MB in the background, and 1 GB of the iPhone always stays free. That limits only the temporary files, not
+  your files: those over 64 MB go in parts, so a video of any size gets through. *Wi-Fi only* holds for these uploads too; charging and battery are checked when they are handed over. The app
+  itself uploads changes to files that are on the server already and folders in the older layout. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
 - **Wake ASync when this iPhone moves** (*Settings → Background sync*, off at first): iOS then also wakes ASync when the iPhone has moved
   a few hundred metres, and the folders that are due sync. It needs the location permission *Always*. ASync only uses that the phone
   moved: it does not read, keep or send where you are.
@@ -1093,7 +1096,10 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   iOS chooses: a few times a day for apps you use, less for apps you rarely open, **none in Low Power Mode**, none when
   *Settings › General › Background App Refresh* is off for ASync, and **none after you close ASync from the app switcher**
   (until you open it again). A run that does not finish in its slot stops cleanly; large files continue where they stopped.
-- **Leaving the app during a sync:** the run carries on for the time iOS grants (usually half a minute, sometimes more),
+- **iOS downloads for ASync:** files over 4 MB that a two-way folder or mirror still has to fetch when you leave the app are fetched by iOS too; they
+  appear in the folder the next time iOS wakes ASync or you open it.
+- **A sync you start** (*Sync now*) goes on after you leave the app on iOS 26 and later: iOS shows how far it is, and you can stop it there.
+- **Leaving the app during any other sync:** the run carries on for the time iOS grants (usually half a minute, sometimes more),
   then stops cleanly and continues at the next run.
 - **Blank screen:** for a long first backup, *Settings → Blank screen* keeps the app open behind an all-black screen: iOS then sets no
   time limit, the iPhone does not lock, and an OLED screen shows nothing that could wear it. Keep it on the charger; tap twice to come back.

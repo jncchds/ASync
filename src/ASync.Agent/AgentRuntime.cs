@@ -373,6 +373,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         using var api = new AsyncApiClient(identity.ServerUrl, identity)
         {
             AppVersion = _options.Version, TokenCache = _store, DeviceKeys = _options.DeviceKeys,
+            UpdateRequiredChanged = OnUpdateRequiredChanged,
             // Reclaimed after a reinstall (web UI): the same key, the earlier device's id and name from now on.
             IdentityReplaced = replaced =>
             {
@@ -401,6 +402,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         agent.RemoteChanged += id => RaiseObserver(RemoteFolderChanged is { } changed ? () => changed(id) : null);
         agent.FolderRan += r =>
         {
+            if (r.Complete) SaveComplete(r.FolderId);
             if (r.Media is { } counts) _mediaCounts[r.FolderId] = counts;
             if (r.Collections is { } items) _collectionCounts[r.FolderId] = items;
             try { FolderRan?.Invoke(r); }
@@ -576,6 +578,31 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     public string? RevokedMessage => _revokedMessage ?? (_agent?.Connection == AgentConnection.Revoked ? _agent.ConnectionProblem : null);
 
     /// <summary>
+    /// The server refuses this version until it is updated: the message for a notification. Once per version of the app and minimum,
+    /// also over restarts (a phone's process starts many times a day). For hosts whose window may not be there to say it.
+    /// </summary>
+    public event Action<string>? UpdateRequired;
+
+    private void OnUpdateRequiredChanged()
+    {
+        Publish(StatusEvent());
+        if (_api?.UpdateRequired is not { } e) return;
+        _logger.LogError("{Message}", e.Message);
+        var told = Path.Combine(_store.Root, "update-required");
+        var now = $"{_options.Version} {e.MinimumVersion}";
+        try
+        {
+            if (File.Exists(told) && File.ReadAllText(told) == now) return;
+            File.WriteAllText(told, now);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { _logger.LogDebug("Could not note the update notice: {Message}", x.Message); }
+        RaiseObserver(UpdateRequired is { } tell ? () => tell(e.Message) : null);
+    }
+
+    /// <summary>A person asked for a sync here (<see cref="SyncAsync"/>), just before it starts. Handlers must be quick.</summary>
+    public event Action? SyncRequested;
+
+    /// <summary>
     /// Another device changed a folder's content (<c>folder.changed</c>, any mode), or 0 after a reconnect (events may have
     /// been missed). Handlers must be quick.
     /// </summary>
@@ -660,7 +687,8 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             ProcessId = Environment.ProcessId,
             StartedAt = _startedAt,
             Device = identity is null ? null : new DeviceInfoDto(identity.DeviceId, identity.DeviceName, identity.Username, identity.ServerUrl),
-            Problem = _revokedMessage ?? _failure ?? agent?.ConnectionProblem,
+            Problem = _revokedMessage ?? _failure ?? _api?.UpdateRequired?.Message ?? agent?.ConnectionProblem,
+            RequiredVersion = _api?.UpdateRequired is { } old ? old.MinimumVersion ?? "" : null,
             Folders = agent is null ? [] : [.. agent.Folders.Select(Map)],
             Enrollment = _enrollment,
             Browsing = BrowsingStatus(),
@@ -679,6 +707,24 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         try { return AttemptReporter.ToStatus(probe.Read()); }
         catch (Exception e) when (e is not OperationCanceledException) { return null; }
     }
+
+    private readonly ConcurrentDictionary<int, DateTimeOffset?> _completeAt = new();
+
+    private string CompletePath(int folderId) => Path.Combine(_store.StateDirectory(folderId), "complete-at");
+
+    /// <summary>The folder was all on both sides just now: remembered in memory and in an empty file's time (few bytes per run).</summary>
+    private void SaveComplete(int folderId)
+    {
+        _completeAt[folderId] = DateTimeOffset.UtcNow;
+        try { File.WriteAllBytes(CompletePath(folderId), []); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _logger.LogDebug("Could not note that folder {Folder} is complete: {Message}", folderId, e.Message); }
+    }
+
+    private DateTimeOffset? CompleteAt(int folderId) => _completeAt.GetOrAdd(folderId, id =>
+    {
+        try { return File.Exists(CompletePath(id)) ? new DateTimeOffset(File.GetLastWriteTimeUtc(CompletePath(id))) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    });
 
     private FolderStatusDto Map(FolderState s)
     {
@@ -709,6 +755,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             },
             Progress = s.Progress is { } p ? new ProgressDto(p.Files, p.TotalFiles, p.Bytes, p.TotalBytes, p.CurrentFile, p.Step) : null,
             LastResult = s.LastResult is { } r ? Map(r, s.LastRunAt ?? DateTimeOffset.UtcNow) : null,
+            CompleteAt = CompleteAt(f.FolderId),
             NextRunAt = s.NextRunAt,
             Alerts = _alerts.GetValueOrDefault(f.FolderId),
             Conditions = f.Conditions,
@@ -720,7 +767,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         };
     }
 
-    private static FolderRunDto Map(FolderRunResult r, DateTimeOffset at) => new(r.FolderId, r.Name, r.Ok, r.Message, r.Skipped, at, r.Conflicts, r.Deferred);
+    private static FolderRunDto Map(FolderRunResult r, DateTimeOffset at) => new(r.FolderId, r.Name, r.Ok, r.Message, r.Skipped, at, r.Conflicts, r.Deferred, r.Pending);
 
     // ── Control requests ──────────────────────────────────────────────────────
 
@@ -758,6 +805,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             ids = [.. agent.Folders.Select(f => f.Folder.FolderId)];
             if (ids.Count == 0) throw new ControlException("No folders yet: assign some to this device in the web UI.");
         }
+        RaiseObserver(SyncRequested);
         var results = await Task.WhenAll(ids.Select(id => RunOnceAsync(agent, id, allowMassDelete, ct, ignore)));
         return [.. results];
     }

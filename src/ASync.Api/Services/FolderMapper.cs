@@ -29,7 +29,8 @@ public static class FolderMapper
         f.LastCheckAt is { } checkedAt ? new MaintenanceStatusDto(checkedAt, f.LastCheckOk == true, f.LastCheckMessage, f.LastCheckBy) : null,
         f.RecoveryKeyCreatedAt,
         ChangeDelaySeconds: f.ChangeDelaySeconds, ChangeMaxDelaySeconds: f.ChangeMaxDelaySeconds, FullRescanHours: f.FullRescanHours, Layout: f.Layout,
-        PathTemplate: f.PathTemplate, Conversion: Conversion(f));
+        PathTemplate: f.PathTemplate, Conversion: Conversion(f),
+        LastFileCheck: f.LastFileCheckAt is { } files ? new MaintenanceStatusDto(files, f.LastFileCheckOk == true, f.LastFileCheckMessage, FolderMaintenanceService.ServerActor) : null);
 
     public static DeviceFolderDto ToDeviceDto(Folder f, FolderDevice m) => new(
         f.Id, f.Name, f.Mode, f.Encryption, f.Kind, f.IntervalMinutes, f.Excludes, Retention(f), f.VersionsKeepDays, f.TrashKeepDays,

@@ -230,6 +230,7 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             { Alerts: [var alert, ..] } => new Pill($"⚠ {Format.Alert(alert.Kind)}", Format.AlertTone(alert.Kind)),
             { Waiting: not null } => new Pill("Waiting", PillKind.Muted),
             { ChangesWaitingUntil: not null } => new Pill("Changes waiting", PillKind.Muted),
+            { LastResult.Pending: > 0 } => new Pill("Transferring", PillKind.Accent),
             { LastResult: not null } => new Pill("Up to date", PillKind.Success),
             _ => new Pill("Waiting", PillKind.Muted),
         };
@@ -276,7 +277,9 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
             { NextRunAt: { } next } => $"Next run {Format.In(next, now)}",
             _ => $"Every {_folder.IntervalMinutes} min",
         };
-        StatusLine = string.Join(" · ", new[] { LastRunText, LastResultText, NextRunText }.Where(t => t.Length > 0));
+        // Only when it is not what the last run says anyway: files still on their way, stopped, waiting, failed.
+        var completeText = _folder is { CompleteAt: { } at, LastResult: { } last } && last.At - at > TimeSpan.FromMinutes(1) ? $"Complete {Format.Ago(at, now)}" : "";
+        StatusLine = string.Join(" · ", new[] { LastRunText, LastResultText, completeText, NextRunText }.Where(t => t.Length > 0));
     }
 
     private bool CanSync() => !Working && CanRunHere && !Paused && !Locked;

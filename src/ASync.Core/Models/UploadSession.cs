@@ -20,6 +20,8 @@ public class UploadSession
     /// <summary>The file's modification time (Unix ms), set on the stored file; null = the back-end's own.</summary>
     public long? LastModified { get; set; }
     public int PartSize { get; set; }
+    /// <summary>A phone's system sends the parts, each with a ticket: it may wait days for Wi-Fi, so the upload is kept as long as tickets are good.</summary>
+    public bool ByTickets { get; set; }
     /// <summary>What the back-end returned when the upload began (an S3 upload id; a staging name elsewhere).</summary>
     public string Handle { get; set; } = "";
     /// <summary>The back-end row's version when it began: a changed back-end cannot continue it.</summary>

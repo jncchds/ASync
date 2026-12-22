@@ -137,6 +137,8 @@ internal sealed class FakeFolderRepository : IFolderRepository
     public Task<List<Folder>> GetOnBackendAsync(int storageBackendId) => Task.FromResult(Folders.Where(f => f.StorageBackendId == storageBackendId).ToList());
     public Task<List<Folder>> GetServerMaintainedAsync() => Task.FromResult(Folders
         .Where(f => f.Mode == SyncMode.Backup && f.Encryption == FolderEncryption.Transport && f.ProtectedRepositoryKey != null).ToList());
+    public Task<List<Folder>> GetWithFileHashesAsync() => Task.FromResult(Folders
+        .Where(f => f.RepositoryReady && (f.Mode != SyncMode.Backup || f.Layout == FolderLayout.Open)).ToList());
     public Task<List<Folder>> GetAllWithDevicesAsync() => Task.FromResult(Folders.ToList());
     public Task<Folder> AddAsync(Folder folder) { folder.Id = Folders.Count + 1; Folders.Add(folder); return Task.FromResult(folder); }
     /// <summary>The next this many saves fail, as when the database does not answer in time.</summary>
@@ -213,6 +215,25 @@ internal sealed class FakeUsageRepository(FakeFolderRepository folders) : IUsage
         lock (Rows) (Row(folderId, now).ScanError, Row(folderId, now).UpdatedAt) = (error, now);
         return Task.CompletedTask;
     }
+}
+
+/// <summary>Stored files' hashes in memory; copies go in and out, as from a database.</summary>
+internal sealed class FakeFileHashes : IFileHashRepository
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), FileHash> _rows = new();
+    public IEnumerable<string> Paths => _rows.Keys.Select(k => k.Item2).Order(StringComparer.Ordinal);
+
+    private static FileHash Copy(FileHash h) => new()
+    {
+        FolderId = h.FolderId, PathKey = FileHash.KeyOf(h.Path), Path = h.Path, Size = h.Size, Modified = h.Modified, Sha256 = h.Sha256, PartSize = h.PartSize,
+        RecordedAt = h.RecordedAt, CheckedAt = h.CheckedAt, Damaged = h.Damaged,
+    };
+
+    public Task<FileHash?> GetAsync(int folderId, string path) => Task.FromResult(_rows.TryGetValue((folderId, path), out var h) ? Copy(h) : null);
+    public Task<List<FileHash>> GetAllAsync(int folderId) => Task.FromResult(_rows.Values.Where(h => h.FolderId == folderId).Select(Copy).ToList());
+    public Task SaveAsync(FileHash hash) { _rows[(hash.FolderId, hash.Path)] = Copy(hash); return Task.CompletedTask; }
+    public Task DeleteAsync(int folderId, IReadOnlyCollection<string> paths) { foreach (var p in paths) _rows.TryRemove((folderId, p), out _); return Task.CompletedTask; }
+    public Task ClearAsync(int folderId) { foreach (var k in _rows.Keys.Where(k => k.Item1 == folderId)) _rows.TryRemove(k, out _); return Task.CompletedTask; }
 }
 
 /// <summary>Plain folders' change logs in memory (task 26), with the same trimming rules as the database's.</summary>

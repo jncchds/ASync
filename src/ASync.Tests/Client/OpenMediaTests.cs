@@ -112,6 +112,7 @@ public sealed class OpenMediaTests : IDisposable
     {
         private readonly Dictionary<string, (HandedUpload File, byte[] Bytes)> _files = [];
         public int Offers { get; private set; }
+        public bool HasRoom => false;
         public IReadOnlyCollection<HandedUpload> Current => [.. _files.Values.Select(f => f.File)];
         public bool ArriveAtOnce { get; init; }
 

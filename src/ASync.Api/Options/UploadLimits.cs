@@ -2,12 +2,15 @@ namespace ASync.Api.Options;
 
 /// <summary>
 /// Server-wide settings and limits of resumable uploads (<c>Uploads:*</c>). Parts are held in memory while they are
-/// checked and stored, so at most <see cref="MaxParallelParts"/> × <see cref="PartSize"/> bytes are in use at once; no
+/// checked and stored, so at most <see cref="MaxParallelParts"/> × the part size (at most <see cref="MaxPartSize"/>) bytes are in use at once; no
 /// part or file is written to the server's disk.
 /// </summary>
 public sealed class UploadLimits(IConfiguration configuration)
 {
-    /// <summary><c>Uploads:PartSizeMB</c>, 5–64 (S3 needs 5 MiB parts), default 16.</summary>
+    public const int MinPartSize = 5 * 1024 * 1024;
+    public const int MaxPartSize = 64 * 1024 * 1024;
+
+    /// <summary><c>Uploads:PartSizeMB</c>, 5–64 (S3 needs 5 MiB parts), default 16. iPhones ask for 32 MB for what iOS uploads.</summary>
     public int PartSize { get; } = Math.Clamp(configuration.GetValue("Uploads:PartSizeMB", 16), 5, 64) * 1024 * 1024;
 
     /// <summary><c>Uploads:MaxParallelParts</c>, default 4: further parts wait their turn.</summary>

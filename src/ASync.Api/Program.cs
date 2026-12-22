@@ -1,6 +1,7 @@
 using ASync.Api;
 using ASync.Api.Auth;
 using ASync.Api.Hubs;
+using ASync.Api.Services;
 using ASync.Api.Services.Push;
 using ASync.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +44,7 @@ if (app.Configuration.GetValue<bool>("TrustForwardedHeaders"))
     app.UseForwardedHeaders();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.Services.GetRequiredService<ClientRequirements>(); // a wrong setting stops the start, not the first device
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

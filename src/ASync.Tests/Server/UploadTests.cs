@@ -51,6 +51,11 @@ internal sealed class FakeUploadSessions(Func<int, Folder?> folders) : IUploadSe
         return Task.CompletedTask;
     }
 
+    public Task<bool> IsWholeAsync(Guid id)
+    {
+        lock (Sessions) return Task.FromResult(Sessions.FirstOrDefault(s => s.Id == id) is { } s && s.Parts.Count == s.PartCount);
+    }
+
     public Task DeleteAsync(Guid id)
     {
         Sessions.RemoveAll(s => s.Id == id);
@@ -90,6 +95,8 @@ public class UploadTests : IAsyncLifetime
     private UsageService _usageService = null!;
     private readonly FakeFolderChangeRepository _changes = new();
     private FolderChangeLog _changeLog = null!;
+    private readonly FakeFileHashes _hashes = new();
+    private FileHashes _fileHashes = null!;
     private readonly MaintenanceClaims _claims;
     private readonly ServerLog _serverLog = new(TimeProvider.System);
 
@@ -126,11 +133,12 @@ public class UploadTests : IAsyncLifetime
         _limits = new UploadLimits(config);
         _users.Add("me");
         _usage = new FakeUsageRepository(_folders);
+        _fileHashes = new FileHashes(_hashes, TimeProvider.System);
         _changeLog = new FolderChangeLog(_changes, TimeProvider.System);
         _usageService = new UsageService(_usage, _users, _folders, _services.GetRequiredService<IStorageBackendRepository>(), _cache, null!, _claims,
             new UsageOptions(config), new UsageScanSignal(), _clock, NullLogger<UsageService>.Instance);
         _uploads = new UploadService(_sessions, _limits, _cache, _clock, LoggerFactory.Create(b => b.AddProvider(new ServerLogProvider(_serverLog))).CreateLogger<UploadService>(), _usageService,
-            new MemoryCache(new MemoryCacheOptions()), new EphemeralDataProtectionProvider());
+            new MemoryCache(new MemoryCacheOptions()), new EphemeralDataProtectionProvider(), _fileHashes);
         _gateway = new Gateway(this);
     }
 
@@ -186,11 +194,95 @@ public class UploadTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EveryStoredFileHasItsHash_AlsoALargeOne_AndItMovesAndGoesWithTheFile()
+    {
+        var client = Client();
+        var store = new PlainStore(client);
+        var time = new DateTimeOffset(2026, 5, 6, 7, 8, 9, TimeSpan.Zero);
+        await store.PutAsync("a.txt", new MemoryStream("one"u8.ToArray()), time);
+        await store.PutAsync("dir/b.txt", new MemoryStream("bee"u8.ToArray()), time);
+        await using (var source = new GeneratedStream(7 * PartSize + 5, seed: 3))
+        await using (var file = await Seekable(source)) await store.PutAsync("big.bin", file, time);
+        Assert.Equal(["a.txt", "big.bin", "dir/b.txt"], _hashes.Paths);
+
+        var small = (await client.RecordedAsync("a.txt"))!;
+        Assert.Equal(new RecordedHash(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("one"u8)), 3, time.ToUnixTimeMilliseconds(), 0), small);
+        var large = (await client.RecordedAsync("big.bin"))!;
+        Assert.Equal((int)PartSize, large.PartSize);
+        await using (var stored = File.OpenRead(Path.Combine(Root, "big.bin")))
+            Assert.Equal(large.Sha256, Convert.ToHexStringLower(await ContentHash.ComputeAsync(stored, large.PartSize)));
+
+        await store.PutAsync("a.txt", new MemoryStream("two"u8.ToArray()), time.AddHours(1)); // the old one becomes a version, with its hash
+        var version = Assert.Single(_hashes.Paths, p => p.StartsWith(PlainStore.Versions, StringComparison.Ordinal));
+        Assert.Equal(small.Sha256, (await client.RecordedAsync(version))!.Sha256);
+        Assert.NotEqual(small.Sha256, (await client.RecordedAsync("a.txt"))!.Sha256);
+        await client.MoveAsync("dir/b.txt", "moved/b.txt");
+        Assert.Contains("moved/b.txt", _hashes.Paths);
+        Assert.DoesNotContain("dir/b.txt", _hashes.Paths);
+        await client.DeleteAsync("moved/b.txt");
+        Assert.DoesNotContain("moved/b.txt", _hashes.Paths);
+        var check = await new FileCheckService(_hashes, null!, TimeProvider.System, NullLogger<FileCheckService>.Instance)
+            .RunAsync(new Folder { Id = _folder.Id, Mode = SyncMode.TwoWay, Encryption = FolderEncryption.EndToEnd, CheckReadDataPercent = 100 },
+                new LocalBackend(Root));
+        Assert.Equal((3, 3, 0, 0), (check.Files, check.Read, check.Recorded, check.Damaged.Count));
+    }
+
+    [Fact]
+    public async Task AFileThatChangesWhileItIsSent_IsNotStoredMixed()
+    {
+        var content = new Changing("first"u8.ToArray(), "other"u8.ToArray());
+        await Client().WriteAsync("a.txt", content);
+        Assert.Equal("other", File.ReadAllText(Path.Combine(Root, "a.txt"))); // the second try: what the file is now
+        Assert.Equal(2, _gateway.Calls.Count(c => c.StartsWith("PUT file")));
+    }
+
+    /// <summary>Other content from the second time it is read from the start.</summary>
+    private sealed class Changing(byte[] first, byte[] then) : MemoryStream((byte[])first.Clone(), 0, first.Length, writable: true, publiclyVisible: true)
+    {
+        private int _starts;
+        public override long Position
+        {
+            get => base.Position;
+            set
+            {
+                base.Position = value;
+                if (value == 0 && ++_starts == 2) then.CopyTo(GetBuffer(), 0);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ADownloadThatIsNotWhatWasStored_IsRefused_AndTheFileOnTheDeviceStays()
+    {
+        var time = new DateTimeOffset(2026, 5, 6, 7, 8, 9, TimeSpan.Zero);
+        await new PlainStore(Client()).PutAsync("a.txt", new MemoryStream("original"u8.ToArray()), time);
+        using var local = new TempDir();
+        using var state = new TempDir();
+        FolderSyncer Syncer() => new(Client(), local.Path, state.Path, new SyncOptions { Mode = SyncMode.TwoWay, DeviceName = "laptop", RetryDelay = TimeSpan.Zero });
+        var stored = Path.Combine(Root, "a.txt");
+        File.WriteAllText(stored, "origXnal"); // the disk went bad: the same size and time
+        File.SetLastWriteTimeUtc(stored, time.UtcDateTime);
+
+        var result = await Syncer().RunAsync();
+        Assert.Equal(0, result.Downloaded);
+        Assert.Contains("damaged", Assert.Single(result.Errors));
+        Assert.False(File.Exists(Path.Combine(local.Path, "a.txt")));
+
+        File.WriteAllText(stored, "original");
+        File.SetLastWriteTimeUtc(stored, time.UtcDateTime);
+        Assert.Equal(1, (await Syncer().RunAsync()).Downloaded);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(local.Path, "a.txt")));
+        // Changed outside ASync: another time, so the hash is of an older version and does not count.
+        File.WriteAllText(stored, "in Nextcloud");
+        Assert.Equal(1, (await Syncer().RunAsync()).Downloaded);
+    }
+
+    [Fact]
     public async Task TheHashCall_IsOnlyForTheFoldersDevices()
     {
         Directory.CreateDirectory(Root);
         File.WriteAllText(Path.Combine(Root, "a.txt"), "alpha");
-        Task<IActionResult> Call(Guid device, string path) => new FolderStorageController(_folders, _cache, null!, _uploads, _limits, _usageService, _changeLog)
+        Task<IActionResult> Call(Guid device, string path) => new FolderStorageController(_folders, _cache, null!, _uploads, _limits, _usageService, _changeLog, _fileHashes)
         {
             ControllerContext = new ControllerContext
             {
@@ -644,7 +736,7 @@ public class UploadTests : IAsyncLifetime
             http.Request.Body = body;
             http.Request.ContentLength = request.Content is null ? null : body.Length;
             foreach (var h in request.Headers) http.Request.Headers[h.Key] = h.Value.ToArray();
-            var controller = new FolderStorageController(t._folders, t._cache, null!, t._uploads, t._limits, t._usageService, t._changeLog)
+            var controller = new FolderStorageController(t._folders, t._cache, null!, t._uploads, t._limits, t._usageService, t._changeLog, t._fileHashes)
             {
                 ControllerContext = new ControllerContext { HttpContext = http },
             };

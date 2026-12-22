@@ -40,6 +40,13 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
         return Convert.FromHexString((await response.Content.ReadFromJsonAsync<StorageHashDto>(AsyncApiClient.Json, ct))!.Sha256);
     }
 
+    /// <summary>The hash comes with every read of the file: this reads one byte of it.</summary>
+    public async Task<RecordedHash?> RecordedAsync(string path, CancellationToken ct = default)
+    {
+        await using var stream = await OpenDirectAsync(path, 0, 1, ct);
+        return (stream as IHasRecordedHash)?.Recorded;
+    }
+
     public async Task<StorageEntry?> StatAsync(string path, CancellationToken ct = default)
     {
         using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Base}/stat?path={Q(StoragePath.Normalize(path))}"), ct);
@@ -57,7 +64,16 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
             yield return ToEntry(e);
     }
 
-    public async Task<Stream> OpenReadAsync(string path, long offset = 0, long? length = null, CancellationToken ct = default)
+    /// <summary>
+    /// Asked first for every read (stored path, offset, length): a stream that has parts of the file from elsewhere
+    /// (<see cref="Sync.GatewayDownloads"/>), or null to read from the server.
+    /// </summary>
+    internal Func<string, long, long?, Stream?>? ReadThrough { get; set; }
+
+    public Task<Stream> OpenReadAsync(string path, long offset = 0, long? length = null, CancellationToken ct = default) =>
+        ReadThrough?.Invoke(StoragePath.Normalize(path), offset, length) is { } stream ? Task.FromResult(stream) : OpenDirectAsync(path, offset, length, ct);
+
+    internal async Task<Stream> OpenDirectAsync(string path, long offset, long? length, CancellationToken ct)
     {
         var response = await SendAsync(() =>
         {
@@ -68,7 +84,10 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
         try
         {
             await CheckAsync(response, path, ct);
-            return new ResponseStream(await response.Content.ReadAsStreamAsync(ct), response);
+            return new ResponseStream(await response.Content.ReadAsStreamAsync(ct), response)
+            {
+                Recorded = response.Headers.TryGetValues(RecordedHash.Header, out var recorded) ? RecordedHash.Parse(recorded.FirstOrDefault()) : null,
+            };
         }
         catch
         {
@@ -113,14 +132,28 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
             }
             var url = $"{Base}/file?path={Q(StoragePath.Normalize(path))}"
                       + (lastModified is { } m ? $"&mtime={m.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)}" : "");
-            using var response = await SendAsync(() =>
+            for (var attempt = 1; ; attempt++)
             {
+                // The server stores only what has this hash: not what broke on the way, nor a mix of a file that changed while it was sent.
                 body.Position = start;
-                var streamContent = new StreamContent(new NonClosingStream(body));
-                streamContent.Headers.ContentLength = body.Length - start;
-                return new HttpRequestMessage(HttpMethod.Put, url) { Content = streamContent };
-            }, ct);
-            await CheckAsync(response, path, ct);
+                var sha = Convert.ToHexStringLower(await ContentHash.ComputeAsync(body, ct: ct));
+                using var response = await SendAsync(() =>
+                {
+                    body.Position = start;
+                    var streamContent = new StreamContent(new NonClosingStream(body));
+                    streamContent.Headers.ContentLength = body.Length - start;
+                    var message = new HttpRequestMessage(HttpMethod.Put, url) { Content = streamContent };
+                    message.Headers.Add("X-Content-SHA256", sha);
+                    return message;
+                }, ct);
+                if (response.StatusCode == HttpStatusCode.UnprocessableEntity && attempt < 3)
+                {
+                    await Task.Delay(RetryDelay * attempt, ct);
+                    continue;
+                }
+                await CheckAsync(response, path, ct);
+                break;
+            }
             Interlocked.Add(ref _bytesSent, body.Length - start);
         }
         finally
@@ -318,8 +351,9 @@ public sealed class RemoteStorageBackend(AsyncApiClient api, int folderId) : ISt
         return temp;
     }
 
-    private sealed class ResponseStream(Stream inner, HttpResponseMessage response) : Stream
+    private sealed class ResponseStream(Stream inner, HttpResponseMessage response) : Stream, IHasRecordedHash
     {
+        public RecordedHash? Recorded { get; init; }
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;

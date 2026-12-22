@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using ASync.Client.Core;
 using ASync.Client.Core.Background;
+using ASync.Client.Core.Sync;
 using ASync.Contracts;
 
 namespace ASync.App.iOS;
@@ -168,7 +169,7 @@ public static class IosWake
     public static string? Reason(IReadOnlyDictionary<string, string?> userInfo)
     {
         if (!userInfo.TryGetValue("async", out var tag) || tag != "wake") return null;
-        return userInfo.TryGetValue("reason", out var reason) && reason is PushWake.Changed or PushWake.Overdue or PushWake.Test or PushWake.Browse or PushWake.SyncNow
+        return userInfo.TryGetValue("reason", out var reason) && reason is PushWake.Changed or PushWake.Overdue or PushWake.Due or PushWake.Test or PushWake.Browse or PushWake.SyncNow
             ? reason : PushWake.Changed;
     }
 
@@ -592,7 +593,9 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
                 report?.Invoke($"Woken by the server ({reason}): the folder list did not arrive in time, so nothing ran");
                 return IosWake.FetchResult.NoData;
             }
-            var ids = BackgroundPlanner.FoldersToWake(sync is null ? _folders : _folders.Where(f => f.FolderId == sync.FolderId), reason);
+            // "Due" is a background slot the server asked for: what a refresh task would run.
+            var ids = reason == PushWake.Due ? FoldersFor(IosTaskKind.Refresh)
+                : BackgroundPlanner.FoldersToWake(sync is null ? _folders : _folders.Where(f => f.FolderId == sync.FolderId), reason);
             log($"Woken by the server ({reason}): {ids.Count} folder(s).");
             var results = await Task.WhenAll(ids.Select(id => run(id, limit.Token)));
             Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);
@@ -616,7 +619,9 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
 /// iOS kills an app that has not ended it a few seconds after that, and calls the handler on the main thread. So the stopping
 /// happens on another thread, and the assertion ends after <paramref name="stopLimit"/> (1 s) even when that is not done yet.
 /// </summary>
-public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive, Func<int> cancelRuns, Action<string> log, TimeSpan? stopLimit = null)
+/// <param name="keptAlive">iOS lets the app go on for another reason (<see cref="IosContinuedSync"/>): the runs are not stopped.</param>
+public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive, Func<int> cancelRuns, Action<string> log, TimeSpan? stopLimit = null,
+    Func<bool>? keptAlive = null)
 {
     private readonly Lock _gate = new();
     private object? _handle;
@@ -646,6 +651,11 @@ public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive,
         // Taken before the stopping: runs that end meanwhile call Update, which must not end it a second time.
         object? handle;
         lock (_gate) (handle, _handle) = (_handle, null);
+        if (keptAlive?.Invoke() == true)
+        {
+            if (handle is not null) system.End(handle);
+            return;
+        }
         try
         {
             var stopping = Task.Run(() =>
@@ -659,6 +669,114 @@ public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive,
         {
             if (handle is not null) system.End(handle);
         }
+    }
+}
+
+/// <summary>iOS 26's <c>BGContinuedProcessingTask</c>, as thin as it can be (the iOS head; the tests: a fake).</summary>
+public interface IIosContinuedTask
+{
+    /// <summary>
+    /// Asks iOS to let the work the person just started go on after the app is left. False: this iOS has no such task or refuses it.
+    /// <paramref name="started"/> comes when iOS started it, <paramref name="expired"/> when the person or iOS ends it.
+    /// </summary>
+    bool Submit(string title, string subtitle, Action started, Action expired);
+
+    void Report(int thousandths, string subtitle);
+
+    void Complete(bool success);
+}
+
+/// <summary>
+/// A sync the person started goes on after they leave the app, with its progress in iOS's own display, where it can be stopped (iOS 26).
+/// iOS allows this only for something a person asked for, so automatic runs never use it. Without it, or once iOS ends it, everything is
+/// as before: about 30 seconds, then the runs stop cleanly and continue later.
+/// </summary>
+/// <param name="stopRuns">Ends the runs cleanly; called when iOS or the person ends the task.</param>
+public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActive, Func<IReadOnlyList<(string Folder, ProgressSnapshot? Progress)>> running,
+    Func<int> stopRuns, Action<string> log, TimeSpan? tick = null)
+{
+    private readonly Lock _gate = new();
+    private readonly TimeSpan _tick = tick ?? TimeSpan.FromSeconds(1);
+    private bool _submitted, _active;
+    private int _reached;
+
+    /// <summary>iOS keeps the app running for the sync now.</summary>
+    public bool Active
+    {
+        get { lock (_gate) return _active; }
+    }
+
+    /// <summary>The person started a sync (the app is on the screen). One task covers whatever runs until everything is done.</summary>
+    public void Requested()
+    {
+        lock (_gate)
+        {
+            if (_submitted) return;
+            _submitted = true;
+            _reached = 0;
+        }
+        var ok = false;
+        try { ok = task.Submit("Syncing with ASync", "Starting", Started, Expired); }
+        catch (Exception e) { log($"Going on in the background: {e.Message}"); }
+        if (!ok) lock (_gate) _submitted = false;
+    }
+
+    private void Started()
+    {
+        lock (_gate) _active = true;
+        _ = Task.Run(FollowAsync);
+    }
+
+    private async Task FollowAsync()
+    {
+        // A run ends and the next one of the same request begins: over only when nothing ran for two looks.
+        for (var idle = 0; idle < 2;)
+        {
+            await Task.Delay(_tick);
+            if (!Active) return; // expired
+            idle = anyActive() ? 0 : idle + 1;
+            if (idle > 0) continue;
+            var (thousandths, subtitle) = Describe(running());
+            _reached = Math.Max(_reached, thousandths); // more to do may turn up; the display never goes back
+            try { task.Report(_reached, subtitle); }
+            catch (Exception e) { log($"Going on in the background: {e.Message}"); }
+        }
+        if (End()) task.Complete(true);
+    }
+
+    private void Expired()
+    {
+        if (!End()) return;
+        try { log($"iOS ended the sync that went on in the background; {stopRuns()} run(s) stopped, they continue later."); }
+        catch (Exception e) { log($"Stopping the runs failed: {e.Message}"); }
+        task.Complete(false);
+    }
+
+    private bool End()
+    {
+        lock (_gate)
+        {
+            var was = _submitted;
+            _submitted = _active = false;
+            return was;
+        }
+    }
+
+    /// <summary>How far all running folders are (by bytes, else by files; at most 990 until they are through), and in words.</summary>
+    public static (int Thousandths, string Subtitle) Describe(IReadOnlyList<(string Folder, ProgressSnapshot? Progress)> running)
+    {
+        if (running.Count == 0) return (0, "Finishing");
+        double sum = 0;
+        foreach (var (_, p) in running)
+            sum += p switch
+            {
+                { TotalBytes: > 0 and var total } => Math.Min(1, p.Bytes / (double)total),
+                { TotalFiles: > 0 and var files } => Math.Min(1, p.Files / (double)files),
+                _ => 0,
+            };
+        var (folder, first) = running[0];
+        var count = first is { TotalFiles: > 0 } f ? $": {f.Files:N0} of {f.TotalFiles:N0} files" : "";
+        return ((int)Math.Min(990, sum / running.Count * 1000), $"{folder}{count}{(running.Count > 1 ? $", and {running.Count - 1} more" : "")}");
     }
 }
 

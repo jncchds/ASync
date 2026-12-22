@@ -62,12 +62,12 @@ public sealed partial class UpdatesViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(ShowBanner), nameof(BannerText), nameof(CanInstall), nameof(CanCheck),
-        nameof(ShowProgress), nameof(IsWaitingForSync), nameof(IsBusy))]
+        nameof(ShowProgress), nameof(IsWaitingForSync), nameof(IsBusy), nameof(CanPostpone), nameof(OffersCheck), nameof(OffersDownloadPage))]
     public partial UpdateState State { get; private set; }
 
     /// <summary>The update found, while there is one.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AvailableVersion), nameof(StatusText), nameof(BannerText), nameof(ShowBanner), nameof(CanInstall))]
+    [NotifyPropertyChangedFor(nameof(AvailableVersion), nameof(StatusText), nameof(BannerText), nameof(ShowBanner), nameof(CanInstall), nameof(CanPostpone), nameof(OffersCheck))]
     public partial AppUpdate? Update { get; private set; }
 
     public string? AvailableVersion => Update?.Version;
@@ -89,7 +89,38 @@ public sealed partial class UpdatesViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowBanner))]
     public partial string? Dismissed { get; private set; }
 
-    public bool ShowBanner => Update is not null && State switch
+    /// <summary>The server refuses the running version (the agent's): the oldest one it takes. The banner then stays until ASync is updated.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowBanner), nameof(BannerText), nameof(StatusText), nameof(CanPostpone), nameof(OffersCheck), nameof(OffersDownloadPage))]
+    public partial string? RequiredVersion { get; private set; }
+
+    private string _runs = "";
+
+    internal void SetRequired(string? minimum, string runs)
+    {
+        _runs = runs;
+        if (RequiredVersion == minimum) return;
+        RequiredVersion = minimum;
+        if (minimum is null) return;
+        // Phones: their agent tells it, also without the app on the screen.
+        if (_shell.Settings.Notifications && _shell.Platform.Background is null) _shell.Platform.Notify("ASync needs an update", RequiredText);
+        if (IsSupported && Update is null && _shell.Settings.CheckForUpdates) _wake.TrySetResult();
+    }
+
+    private string RequiredText => $"The server needs ASync {RequiredVersion} or newer, and this {_shell.Platform.DeviceNoun} runs {_runs}. Nothing syncs until it is updated.";
+
+    public bool CanPostpone => CanInstall && RequiredVersion is null;
+
+    /// <summary>An update is needed and none was found yet.</summary>
+    public bool OffersCheck => RequiredVersion is not null && Update is null && CanCheck;
+
+    /// <summary>An update is needed and this copy cannot install it itself.</summary>
+    public bool OffersDownloadPage => RequiredVersion is not null && !IsSupported;
+
+    [RelayCommand]
+    private Task OpenDownloadPage() => _shell.Platform.OpenUrlAsync(ShellViewModel.RepositoryUrl + "/releases/latest");
+
+    public bool ShowBanner => RequiredVersion is not null || Update is not null && State switch
     {
         UpdateState.Available => Dismissed != Update.Version,
         UpdateState.Downloading or UpdateState.WaitingForSync or UpdateState.Installing or UpdateState.Failed => true,
@@ -108,6 +139,15 @@ public sealed partial class UpdatesViewModel : ObservableObject
         UpdateState.WaitingForSync => $"ASync {AvailableVersion} is ready. Waiting for {WaitingFor} to finish syncing, then the agent restarts with it.",
         UpdateState.Installing => $"Installing ASync {AvailableVersion}. The app and the agent restart in a moment…",
         UpdateState.Failed when Update is not null => $"Could not install ASync {AvailableVersion}: {Error}",
+        _ when RequiredVersion is not null => RequiredText + State switch
+        {
+            UpdateState.Available => $" ASync {AvailableVersion} is available; installing it restarts the app and the agent.",
+            UpdateState.Checking => " Checking for updates…",
+            UpdateState.UpToDate => " No newer version was found yet.",
+            UpdateState.Failed => $" Could not check for updates: {Error}",
+            UpdateState.Unavailable => $" {UnavailableReason}",
+            _ => "",
+        },
         _ => $"ASync {AvailableVersion} is available (you have {_shell.AppVersion}). Installing it restarts the app and the agent.",
     };
 

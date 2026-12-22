@@ -22,7 +22,8 @@ namespace ASync.Api.Controllers;
 [Route("api/sync/folders/{folderId:int}/storage")]
 [Authorize(Roles = Roles.Device)]
 public class FolderStorageController(
-    IFolderRepository folders, FolderBackendCache backends, SnapshotService snapshots, UploadService uploads, UploadLimits limits, UsageService usage, FolderChangeLog changes) : ControllerBase
+    IFolderRepository folders, FolderBackendCache backends, SnapshotService snapshots, UploadService uploads, UploadLimits limits, UsageService usage, FolderChangeLog changes,
+    FileHashes hashes) : ControllerBase
 {
     /// <summary>Uploads up to this size are buffered in memory; larger ones in a temporary file (back-ends like S3 need the length up front).</summary>
     private const long MemoryBufferLimit = 32 * 1024 * 1024;
@@ -123,7 +124,7 @@ public class FolderStorageController(
     [HttpGet("file")]
     public async Task<IActionResult> Read(int folderId, [FromQuery] string path, CancellationToken ct)
     {
-        if (await BackendAsync(folderId, ct) is not { } backend) return NotFound();
+        if (await MemberAsync(folderId, ct) is not var (folder, _, backend)) return NotFound();
         return await Guard(async () =>
         {
             long offset = 0;
@@ -137,6 +138,7 @@ public class FolderStorageController(
             }
             var stream = await backend.OpenReadAsync(path, offset, length, ct);
             if (length is long l) Response.ContentLength = l;
+            if (await hashes.RecordedAsync(folder, path) is { } recorded) Response.Headers[RecordedHash.Header] = recorded.ToString();
             return new FileStreamResult(stream, "application/octet-stream") { EnableRangeProcessing = false };
         });
     }
@@ -164,7 +166,12 @@ public class FolderStorageController(
             if (Request.ContentLength is long expected && buffer.Length != expected)
                 return BadRequest(new { message = "The upload was cut short." });
             buffer.Position = 0;
+            var sha256 = await ContentHash.ComputeAsync(buffer, ct: ct);
+            if (Request.Headers["X-Content-SHA256"].FirstOrDefault() is { } expectedHash && !string.Equals(Convert.ToHexStringLower(sha256), expectedHash.Trim(), StringComparison.OrdinalIgnoreCase))
+                return UnprocessableEntity(new { message = "The file arrived damaged, or changed while it was being sent." });
+            buffer.Position = 0;
             await backend.WriteAsync(path, buffer, mtime is long ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null, ct);
+            await hashes.WrittenAsync(folder, backend, path, buffer.Length, sha256, 0, ct);
             await usage.RecordAcceptedAsync(folderId, size);
             await changes.RecordAsync(folder, deviceId, path);
             return NoContent();
@@ -178,6 +185,7 @@ public class FolderStorageController(
         return await Guard(async () =>
         {
             await backend.DeleteAsync(path, ct);
+            await hashes.DeletedAsync(folder, path);
             await changes.RecordAsync(folder, deviceId, path);
             // Only a prune deletes index files and packs: the snapshot browser's cached index is now out of date.
             // (Packs go last, after the new index is complete, so a reload after this point is right.)
@@ -206,6 +214,7 @@ public class FolderStorageController(
         return await Guard(async () =>
         {
             await backend.MoveAsync(req.From, req.To, ct);
+            await hashes.MovedAsync(folder, backend, req.From, req.To, ct);
             await changes.RecordAsync(folder, deviceId, req.From, req.To);
             await uploads.MovedAsync(folder, deviceId, backend, req.From, req.To, ct);
             return NoContent();

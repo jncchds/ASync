@@ -233,14 +233,6 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
                 Free space every (days)
                 <input type="number" min={0} max={3650} value={pruneDays} onChange={e => setPruneDays(Number(e.target.value))} title="0 = never" />
               </label>
-              <label>
-                Verify every (days)
-                <input type="number" min={0} max={3650} value={checkDays} onChange={e => setCheckDays(Number(e.target.value))} title="0 = never" />
-              </label>
-              <label>
-                Data read back per verify (%)
-                <input type="number" min={0} max={100} value={checkPercent} onChange={e => setCheckPercent(Number(e.target.value))} />
-              </label>
             </>
           ) : (
             <>
@@ -254,6 +246,14 @@ export default function FolderForm({ backends, existing, onSaved, onCancel, onRe
               </label>
             </>
           )}
+          <label>
+            Verify every (days)
+            <input type="number" min={0} max={3650} value={checkDays} onChange={e => setCheckDays(Number(e.target.value))} title="0 = never" />
+          </label>
+          <label>
+            Data read back per verify (%)
+            <input type="number" min={0} max={100} value={checkPercent} onChange={e => setCheckPercent(Number(e.target.value))} />
+          </label>
         </div>
         {mode === 'Backup' && customRetention && (
           <div className="form-row compact">

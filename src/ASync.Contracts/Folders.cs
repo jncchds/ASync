@@ -30,7 +30,7 @@ public record FolderDto(
     DateTime? RecoveryKeyCreatedAt = null, string? RecoveryKey = null, FolderUsageDto? Usage = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
     int FullRescanHours = ChangeDelayDefaults.FullRescanHours, FolderLayout Layout = FolderLayout.Repository, string? PathTemplate = null,
-    FolderConversionDto? Conversion = null);
+    FolderConversionDto? Conversion = null, MaintenanceStatusDto? LastFileCheck = null);
 
 /// <summary>What a conversion job changes (<c>docs/design/open-layout.md</c>, section 9).</summary>
 public enum ConversionKind
@@ -304,7 +304,7 @@ public record StartUploadRequest(string Path, long Size, long? Mtime);
 public record UploadSessionDto(Guid Id, int PartSize, int PartCount, IReadOnlyList<int> ReceivedParts);
 
 // ── Uploads the phone's system carries out while the app is suspended (/api/sync/folders/{id}/storage/upload-tickets) ───
-// Backup folders of the open layout only. The device asks for a ticket per file, then the system sends
+// Folders of the open layout only. The device asks for a ticket per file, then the system sends
 // PUT /api/ticket-uploads with the header X-Upload-Ticket and the file as the body, with no other authorization. A ticket stores
 // exactly that content at exactly that path, only where no other file is, while the device still belongs to the folder.
 
@@ -322,6 +322,39 @@ public record UploadTicketsDto(List<string> Tickets, DateTimeOffset ExpiresAt)
     public const string Header = "X-Upload-Ticket";
     public const string Path = "api/ticket-uploads";
 }
+
+// Large files go in parts with a ticket each, so that a phone needs temporary space for the queued parts only, never for the file, and
+// a broken-off transfer loses one part. POST storage/ticket-uploads {path, size, mtime, partSize} starts the upload, or continues the
+// device's upload of the same file (UploadSessionDto; 409: a file is at the path); POST storage/ticket-uploads/{id}/tickets gives
+// tickets for parts; the same PUT api/ticket-uploads stores one: 204, or 201 when it was the last and the file is in place. With every
+// part there but no file (the server stopped in between), POST storage/ticket-uploads/{id}/complete does that. Since server 1.10.
+
+// Downloads the same way: POST storage/download-tickets gives a ticket per range of a stored file, then GET /api/ticket-downloads with the
+// header X-Download-Ticket answers that range (200, always whole), only while the file is still this version and the device still belongs
+// to the folder. Since server 1.10.
+
+/// <summary>Bytes [<paramref name="Offset"/>, +<paramref name="Length"/>) of the stored file of this size and time.</summary>
+public record DownloadTicketFile(string Path, long Size, long Mtime, long Offset, long Length);
+
+public record DownloadTicketsRequest(List<DownloadTicketFile> Files)
+{
+    public const int MaxFiles = 100;
+}
+
+/// <summary>One ticket per range asked for, in the same order.</summary>
+public record DownloadTicketsDto(List<string> Tickets, DateTimeOffset ExpiresAt)
+{
+    public const string Header = "X-Download-Ticket";
+    public const string Path = "api/ticket-downloads";
+}
+
+/// <param name="PartSize">What the device would like (5–64 MB; the server's own size without it).</param>
+public record StartTicketUploadRequest(string Path, long Size, long Mtime, int? PartSize = null);
+
+public record UploadPartTicket(int Number, long Size, string Sha256);
+
+/// <summary>Answered with an <see cref="UploadTicketsDto"/>: a ticket per part, in the same order.</summary>
+public record UploadPartTicketsRequest(List<UploadPartTicket> Parts);
 
 // ── Live events (SignalR /hubs/sync, method "event") ─────────────────────────
 

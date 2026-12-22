@@ -20,6 +20,9 @@ public sealed record PushSettings(PushMode Mode, string? Warning)
     /// <summary>An overdue device is woken at most this often while it stays overdue.</summary>
     public TimeSpan OverdueInterval { get; init; } = TimeSpan.FromHours(6);
 
+    /// <summary>An iPhone whose folder is due is woken at most this often (Apple delivers only a few silent pushes an hour). Zero: never.</summary>
+    public TimeSpan DueInterval { get; init; } = TimeSpan.FromHours(1);
+
     /// <summary>How long one wake-up POST may take (user-supplied address: kept short, like alert webhooks).</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -57,6 +60,7 @@ public sealed record PushSettings(PushMode Mode, string? Warning)
         {
             ChangedInterval = Read(c, "Push:ChangedSeconds", defaults.ChangedInterval, TimeSpan.FromSeconds),
             OverdueInterval = Read(c, "Push:OverdueHours", defaults.OverdueInterval, TimeSpan.FromHours),
+            DueInterval = Read(c, "Push:DueMinutes", defaults.DueInterval, TimeSpan.FromMinutes),
             Timeout = Read(c, "Push:TimeoutSeconds", defaults.Timeout, TimeSpan.FromSeconds),
         };
     }

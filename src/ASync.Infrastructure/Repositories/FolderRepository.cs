@@ -42,6 +42,10 @@ public class FolderRepository(AppDbContext db) : IFolderRepository
                         && ((f.Encryption == FolderEncryption.Transport && f.ProtectedRepositoryKey != null) || f.Encryption == FolderEncryption.None))
             .OrderBy(f => f.Id).ToListAsync();
 
+    public Task<List<Folder>> GetWithFileHashesAsync() =>
+        db.Folders.Include(f => f.StorageBackend).Where(f => f.RepositoryReady && (f.Mode != SyncMode.Backup || f.Layout == FolderLayout.Open))
+            .OrderBy(f => f.Id).ToListAsync();
+
     public Task<List<Folder>> GetAllWithDevicesAsync() =>
         db.Folders.Include(f => f.Devices).ThenInclude(d => d.Device).OrderBy(f => f.Id).AsSplitQuery().ToListAsync();
 

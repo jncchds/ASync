@@ -44,6 +44,10 @@ public class FolderLeaseService(TimeProvider clock)
     /// <summary>Whether a device holds the folder's lease right now (a purge waits for it).</summary>
     public bool IsHeld(int folderId) => _leases.TryGetValue(folderId, out var current) && current.ExpiresAt > Now;
 
+    /// <summary>Whether another device syncs the folder right now.</summary>
+    public bool IsHeldByOther(int folderId, Guid deviceId) =>
+        _leases.TryGetValue(folderId, out var current) && current.ExpiresAt > Now && current.DeviceId != deviceId;
+
     public LeaseDto? Renew(int folderId, string leaseId)
     {
         if (!_leases.TryGetValue(folderId, out var current) || current.Id != leaseId || current.ExpiresAt <= Now) return null;

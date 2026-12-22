@@ -28,6 +28,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<UploadSessionPart> UploadSessionParts => Set<UploadSessionPart>();
     public DbSet<FolderUsage> FolderUsages => Set<FolderUsage>();
     public DbSet<FolderChange> FolderChanges => Set<FolderChange>();
+    public DbSet<FileHash> FileHashes => Set<FileHash>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -107,6 +108,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         });
 
         // One resumable upload per device and path; gone with its folder or device (CleanupScheduler aborts idle ones).
+        b.Entity<FileHash>(e =>
+        {
+            e.HasKey(h => new { h.FolderId, h.PathKey });
+            e.HasOne<Folder>().WithMany().HasForeignKey(h => h.FolderId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<FolderChange>(e =>
         {
             e.Property(c => c.Path).HasMaxLength(1000);

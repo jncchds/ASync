@@ -73,6 +73,12 @@ public class AlertMonitor(
                          .Select(i => i.DeviceId!.Value).Distinct())
                 push.Enqueue(deviceId, PushWake.Overdue);
 
+        // Before that, silently: an iPhone whose folder is due, since iOS may leave it without background time for hours (at most every
+        // Push__DueMinutes per device, checked when sending).
+        if (push is not null)
+            foreach (var deviceId in userFolders.SelectMany(f => f.Devices.Where(m => Push.PushService.IsDue(m, f, now)).Select(m => m.DeviceId)).Distinct())
+                push.Enqueue(deviceId, PushWake.Due);
+
         var notice = AlertDispatch.Compose(incidents, settings ?? new AlertSettings { UserId = user.Id }, policy, now, options.RetryAfter);
         if (notice is not null)
         {

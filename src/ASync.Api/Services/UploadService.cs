@@ -15,6 +15,9 @@ namespace ASync.Api.Services;
 /// <summary>The upload is unknown, expired, finished, or belongs to someone else: the device starts again.</summary>
 public class UploadGoneException(string message = "This upload no longer exists; start it again.") : Exception(message);
 
+/// <summary>Another file is at the path of an upload that never replaces one (409).</summary>
+public class UploadConflictException() : Exception("Another file is at this path; the app decides about it on its next run.");
+
 /// <summary>The upload would take its owner past a quota (the gateway answers 507 with <c>X-Storage-Error: quota</c>).</summary>
 public class QuotaExceededException(string message) : Exception(message);
 
@@ -28,7 +31,8 @@ public class QuotaExceededException(string message) : Exception(message);
 /// <see cref="UsageService"/>); continuing an unfinished one is never refused.
 /// </remarks>
 public class UploadService(IUploadSessionRepository sessions, UploadLimits limits, FolderBackendCache backends, TimeProvider clock,
-    ILogger<UploadService> logger, UsageService usage, IMemoryCache cache, IDataProtectionProvider dataProtection)
+    ILogger<UploadService> logger, UsageService usage, IMemoryCache cache, IDataProtectionProvider dataProtection,
+    FileHashes hashes)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -36,7 +40,8 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
         new(s.Id, s.PartSize, s.PartCount, [.. s.Parts.Select(p => p.Number).Order()]);
 
     /// <summary>Starts an upload, or returns the device's unfinished one of the same file (same path, size and mtime).</summary>
-    public async Task<UploadSession> StartAsync(Folder folder, Guid deviceId, IStorageBackend backend, StartUploadRequest req, CancellationToken ct)
+    public async Task<UploadSession> StartAsync(Folder folder, Guid deviceId, IStorageBackend backend, StartUploadRequest req, CancellationToken ct,
+        int? partSize = null, bool byTickets = false)
     {
         var path = StoragePath.Normalize(req.Path);
         if (path.Length == 0) throw new ArgumentException("An upload needs a file path.");
@@ -59,7 +64,7 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
         var session = new UploadSession
         {
             Id = Guid.CreateVersion7(), FolderId = folder.Id, DeviceId = deviceId, Path = path, Size = req.Size, LastModified = req.Mtime,
-            PartSize = limits.PartSize, Handle = handle, BackendVersion = version, CreatedAt = Now, UpdatedAt = Now,
+            PartSize = partSize is { } wanted ? Math.Clamp(wanted, UploadLimits.MinPartSize, UploadLimits.MaxPartSize) : limits.PartSize, ByTickets = byTickets, Handle = handle, BackendVersion = version, CreatedAt = Now, UpdatedAt = Now,
         };
         try
         {
@@ -154,12 +159,46 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
             await sessions.DeleteAsync(session.Id);
             throw new UploadGoneException();
         }
+        await hashes.WrittenAsync(folder, backend, session.Path, session.Size, ContentHash.OfParts(parts.Select(p => Convert.FromHexString(p.Sha256))), session.PartSize, ct);
         await sessions.DeleteAsync(session.Id);
         logger.LogInformation(LogEvents.Internal, "Upload {Id} by device {DeviceId} completed: {Path} ({Size} bytes) for folder {FolderId}", session.Id, deviceId,
             session.Path, session.Size, session.FolderId);
         if (IsIncoming(session.Path)) cache.Set(Waiting(folder.Id, session.Path), session.Size, TimeSpan.FromHours(1));
         return session.Path;
     }
+
+    /// <summary>One at a time per server: the last two parts of an upload may arrive together, and only one of them puts the file in place.</summary>
+    private static readonly SemaphoreSlim Completing = new(1);
+
+    /// <summary>
+    /// For an upload with tickets, after a part: puts the file in place once all are there. True when it is there now, also when another
+    /// request did it; <see cref="UploadConflictException"/> when a different file took the place: nothing is replaced, the parts go.
+    /// </summary>
+    public async Task<bool> CompleteIfWholeAsync(Folder folder, Guid deviceId, IStorageBackend backend, Guid id, string path, long size, long mtime,
+        CancellationToken ct)
+    {
+        if (!await sessions.IsWholeAsync(id)) return false;
+        await Completing.WaitAsync(ct);
+        try
+        {
+            switch (await ThereAsync(backend, path, size, mtime, ct))
+            {
+                case true: return true;
+                case false:
+                    await AbortAsync(folder, deviceId, backend, id);
+                    throw new UploadConflictException();
+            }
+            // Not the request's token: iOS may give up waiting while a storage joins the parts, and asks again with the same part.
+            await CompleteAsync(folder, deviceId, backend, id, CancellationToken.None);
+            return true;
+        }
+        finally { Completing.Release(); }
+    }
+
+    /// <summary>Whether this very file is at the path (sent before), another one is (false), or none (null).</summary>
+    public static async Task<bool?> ThereAsync(IStorageBackend backend, string path, long size, long mtime, CancellationToken ct) =>
+        await backend.StatAsync(path, ct) is not { } there ? null
+            : there is { IsDirectory: false } && there.Size == size && there.LastModified?.ToUnixTimeMilliseconds() == mtime;
 
     private static bool IsIncoming(string path) => path.StartsWith(PlainStore.Incoming + "/", StringComparison.Ordinal);
 
@@ -212,9 +251,13 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
     public async Task<int> AbortIdleAsync(CancellationToken ct)
     {
         var idle = await sessions.GetIdleAsync(Now - limits.AbandonAfter);
+        var aborted = 0;
         foreach (var session in idle)
         {
             ct.ThrowIfCancellationRequested();
+            // The phone's system may wait for Wi-Fi for as long as its tickets are good.
+            if (session.ByTickets && session.UpdatedAt > Now - UploadTickets.Lifetime) continue;
+            aborted++;
             if (session.Folder?.StorageBackend is not null)
             {
                 try
@@ -229,8 +272,12 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
             }
             await sessions.DeleteAsync(session.Id);
         }
-        return idle.Count;
+        return aborted;
     }
+
+    /// <summary>The device's upload that was started for tickets; <see cref="UploadGoneException"/> when there is none.</summary>
+    public async Task<UploadSession> TicketSessionAsync(Folder folder, Guid deviceId, Guid id) =>
+        await OwnedAsync(folder, deviceId, id) is { ByTickets: true } s ? s : throw new UploadGoneException();
 
     private async Task<UploadSession> OwnedAsync(Folder folder, Guid deviceId, Guid id) =>
         await sessions.GetAsync(id) is { } s && s.FolderId == folder.Id && s.DeviceId == deviceId

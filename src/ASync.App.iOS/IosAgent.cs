@@ -56,6 +56,7 @@ public static class IosAgent
     /// </summary>
     private static void OnActive()
     {
+        IosUploadWork.Uploads.AppOpen = true; // before the runs: they hand over more while the app is open
         AppOpened();
         IosPhotos.Access.NotifyChanged(); // the permission may have changed in Settings
         IosCollections.AppActive();
@@ -69,6 +70,7 @@ public static class IosAgent
 
     private static void OnBackground()
     {
+        IosUploadWork.Uploads.AppOpen = false;
         _foreground?.Dispose();
         _foreground = null;
     }
@@ -113,7 +115,7 @@ public static class IosAgent
                 // Photos folders back up PhotoKit; its albums are listed for the web UI under the same browsing setting.
                 Media = IosPhotos.Create(ConfigDirectory, Home),
                 MediaSource = IosPhotoMapping.Source,
-                // New files of Backup folders go to iOS's own uploads, which go on while the app is suspended.
+                // New files, and large downloads, go to iOS's own transfers, which go on while the app is suspended.
                 SystemUploads = IosUploadWork.Create(ConfigDirectory, Home),
                 // Contacts and Calendars folders back up the Contacts framework and EventKit; their lists go to the web UI
                 // like the albums.

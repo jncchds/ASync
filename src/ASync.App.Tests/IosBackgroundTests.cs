@@ -1,6 +1,7 @@
 using System.Text;
 using ASync.App.iOS;
 using ASync.Client.Core;
+using ASync.Client.Core.Sync;
 using ASync.Client.Core.Background;
 using ASync.Contracts;
 
@@ -328,6 +329,15 @@ public sealed class IosBackgroundTests : IDisposable
         Assert.Null(IosWake.Sync(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "sync" })); // a server before 1.8: every folder
         Assert.Null(IosWake.Sync(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "changed", ["folder"] = "2" }));
 
+        // The server's hint that something is due: only what a background slot would run (nothing right after a success).
+        ran.Clear();
+        Assert.Equal(PushWake.Due, IosWake.Reason(new Dictionary<string, string?> { ["async"] = "wake", ["reason"] = "due" }));
+        h.Coordinator.FolderRan(new FolderRunResult(2, "f", true, "ok"));
+        await h.Coordinator.WakeAsync(PushWake.Due, Run, () => 0, _ => Task.FromResult(true));
+        Assert.Equal(h.Coordinator.FoldersFor(IosTaskKind.Refresh), ran.Order());
+        Assert.DoesNotContain(2, ran);
+        Assert.NotEmpty(ran);
+
         // A run longer than the budget is stopped (it continues later) and the fetch still answers in time.
         var cancelled = 0;
         var slow = new TaskCompletionSource<FolderRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -475,6 +485,67 @@ public sealed class IosBackgroundTests : IDisposable
         system.Expired!(); // iOS: the time is up
         Assert.Equal((1, false), (stopped, keeper.Holding));
         Assert.Equal("end 2", system.Calls[^1]);
+    }
+
+    private sealed class FakeContinued : IIosContinuedTask
+    {
+        public bool Allowed = true;
+        public Action? Started, Expired;
+        public List<(int, string)> Reports { get; } = [];
+        public TaskCompletionSource<bool> Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Submits;
+
+        public bool Submit(string title, string subtitle, Action started, Action expired)
+        {
+            Submits++;
+            (Started, Expired) = (started, expired);
+            return Allowed;
+        }
+
+        public void Report(int thousandths, string subtitle) { lock (Reports) Reports.Add((thousandths, subtitle)); }
+        public void Complete(bool success) => Completed.TrySetResult(success);
+    }
+
+    [Fact]
+    public async Task ASyncThePersonStarted_GoesOnInTheBackground_UntilItIsDoneOrIosEndsIt()
+    {
+        var active = true;
+        var stopped = 0;
+        var system = new FakeAssertion();
+        var ios = new FakeContinued();
+        var progress = new ProgressSnapshot(1, 4, 50, 200, "a.jpg", null);
+        var sync = new IosContinuedSync(ios, () => active, () => [("Photos", progress)], () => ++stopped, _ => { }, TimeSpan.FromMilliseconds(5));
+        var keeper = new RunKeeper(system, () => active, () => ++stopped, _ => { }, keptAlive: () => sync.Active);
+        sync.Requested();
+        sync.Requested(); // a second Sync now joins it
+        Assert.Equal((1, false), (ios.Submits, sync.Active));
+        ios.Started!();
+        keeper.Update();
+        system.Expired!(); // the 30 seconds are over
+        Assert.Equal((0, "end 1"), (stopped, system.Calls[^1]));
+        while (ios.Reports.Count == 0) await Task.Delay(5, TestContext.Current.CancellationToken);
+        Assert.StartsWith("Photos: 1 of 4", ios.Reports[0].Item2);
+        Assert.Equal(250, ios.Reports[0].Item1);
+        active = false;
+        Assert.True(await ios.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.False(sync.Active);
+
+        // Stopped in iOS's display, or by iOS: the runs end cleanly.
+        active = true;
+        ios = new FakeContinued();
+        sync = new IosContinuedSync(ios, () => active, () => [], () => ++stopped, _ => { }, TimeSpan.FromMilliseconds(5));
+        sync.Requested();
+        ios.Started!();
+        ios.Expired!();
+        Assert.False(await ios.Completed.Task);
+        Assert.Equal((1, false), (stopped, sync.Active));
+
+        // An older iOS: as before, and asked again next time.
+        ios = new FakeContinued { Allowed = false };
+        sync = new IosContinuedSync(ios, () => true, () => [], () => 0, _ => { });
+        sync.Requested();
+        sync.Requested();
+        Assert.Equal((2, false), (ios.Submits, sync.Active));
     }
 
     [Fact]

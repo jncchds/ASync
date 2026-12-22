@@ -310,6 +310,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
 
     private void ShowStatus(AgentStatusDto status)
     {
+        Updates.SetRequired(status.RequiredVersion, status.AgentVersion);
         if (status.State == AgentState.NotEnrolled)
         {
             Enroll.Update(status);
@@ -330,7 +331,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
     /// <summary>A system notification when a folder starts failing (not on every retry) and for conflict copies.</summary>
     private void OnRunFinished(FolderRunDto result, FolderStatusDto folder)
     {
-        var notify = Settings.Notifications;
+        // Too old for the server: every run fails, and one notification says why (UpdatesViewModel).
+        var notify = Settings.Notifications && Status?.RequiredVersion is null;
         // A locked end-to-end folder cannot run until it is unlocked: its card says so, a notification on every try would not help.
         if (!result.Ok && !result.Skipped && folder.Locked) return;
         if (!result.Ok && !result.Skipped)
@@ -355,6 +357,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         var busy = folders.Count(f => f.Activity is FolderActivity.Syncing or FolderActivity.BackingUp or FolderActivity.Maintenance);
         var problem = status.State switch
         {
+            _ when status.RequiredVersion is not null => "an update is needed to keep syncing",
             AgentState.NotEnrolled => "not set up yet",
             AgentState.Revoked => "this device was removed from the account",
             AgentState.Offline => "the server cannot be reached",

@@ -15,12 +15,13 @@ namespace ASync.Api.Controllers;
 [ApiController]
 [Route("api/device-auth")]
 [EnableRateLimiting(RateLimits.Auth)]
-public class DeviceAuthController(DeviceProvisioningService provisioning, PublicUrl publicUrl) : ControllerBase
+public class DeviceAuthController(DeviceProvisioningService provisioning, PublicUrl publicUrl, ClientRequirements requirements) : ControllerBase
 {
     /// <summary>Joins the account that made <see cref="EnrollRequest.Code"/> (scanned from a QR code or typed).</summary>
     [HttpPost("enroll")]
     public async Task<ActionResult<EnrolledDto>> Enroll([FromBody] EnrollRequest req)
     {
+        if (requirements.Refusal(req.AppVersion) is { } tooOld) return UpdateRequired(tooOld); // before the code is used up
         var result = await provisioning.EnrollAsync(req);
         return result.ToActionResult();
     }
@@ -29,6 +30,7 @@ public class DeviceAuthController(DeviceProvisioningService provisioning, Public
     [HttpPost("device-code")]
     public async Task<ActionResult<DeviceCodeDto>> StartDeviceCode([FromBody] DeviceCodeRequest req)
     {
+        if (requirements.Refusal(req.AppVersion) is { } tooOld) return UpdateRequired(tooOld);
         var result = await provisioning.StartDeviceCodeAsync(req, publicUrl.For(Request));
         return result.ToActionResult();
     }
@@ -45,10 +47,15 @@ public class DeviceAuthController(DeviceProvisioningService provisioning, Public
 
     [HttpPost("token")]
     [EnableRateLimiting(RateLimits.DeviceSignIn)]
-    public async Task<ActionResult<DeviceTokenDto>> Token([FromBody] DeviceTokenRequest req) =>
-        await provisioning.SignInAsync(req) is { } token
-            ? token
-            : Unauthorized(new { message = "Device sign-in failed. The device may have been revoked; enroll it again." });
+    public async Task<ActionResult<DeviceTokenDto>> Token([FromBody] DeviceTokenRequest req)
+    {
+        // Signed in first, also with an app that is too old: the Devices page then shows its version, and only the device itself is answered.
+        if (await provisioning.SignInAsync(req) is not { } token)
+            return Unauthorized(new { message = "Device sign-in failed. The device may have been revoked; enroll it again." });
+        return requirements.Refusal(req.AppVersion) is { } tooOld ? UpdateRequired(tooOld) : token;
+    }
+
+    private ObjectResult UpdateRequired(UpdateRequiredDto refusal) => StatusCode(StatusCodes.Status426UpgradeRequired, refusal);
 
     /// <summary>The calling device's own record — a cheap way for a device to check that its token works.</summary>
     [HttpGet("self")]

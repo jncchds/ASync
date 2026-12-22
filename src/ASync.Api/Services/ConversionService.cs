@@ -20,7 +20,7 @@ namespace ASync.Api.Services;
 /// (<c>async-cli convert</c>), which reports here. While a job runs, the folder's devices pause it.
 /// </summary>
 public class ConversionService(IFolderRepository folders, FolderBackendCache backendCache, IDataProtectionProvider dataProtection,
-    ISyncNotifier notifier, TimeProvider clock, ILogger<ConversionService> logger)
+    ISyncNotifier notifier, TimeProvider clock, ILogger<ConversionService> logger, IFileHashRepository hashes)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -212,6 +212,9 @@ public class ConversionService(IFolderRepository folders, FolderBackendCache bac
             if (conversion.Encryption == FolderEncryption.None) folder.RecoveryKeyCreatedAt = null;
         }
         folder.RepositoryReady = true;
+        // The server rewrote the files itself, some under the names and times they had before: their hashes are recorded anew by the next check.
+        if (conversion.RunBy == FolderConversionDto.Server) await hashes.ClearAsync(folder.Id);
+        folder.LastFileCheckAt = null;
         Set(folder, conversion with { Running = false, Step = "Done", Done = conversion.Total, Error = null, Finished = Now });
         folder.Revision++;
         folder.UpdatedAt = Now;

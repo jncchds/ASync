@@ -32,7 +32,7 @@ public class ApiSecurityTests(ApiWorld world) : IClassFixture<ApiWorld>
         "GET api/auth/oidc/login", "GET api/auth/oidc/complete",
         "POST api/device-auth/enroll", "POST api/device-auth/device-code", "POST api/device-auth/device-code/poll",
         "POST api/device-auth/challenge", "POST api/device-auth/token",
-        "GET api/file-downloads", "GET api/snapshot-downloads", "PUT api/ticket-uploads", "* health",
+        "GET api/file-downloads", "GET api/snapshot-downloads", "PUT api/ticket-uploads", "GET api/ticket-downloads", "* health",
     ];
 
     /// <summary>Endpoints for any signed-in caller, person or device: live updates.</summary>

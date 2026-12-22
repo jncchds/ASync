@@ -29,6 +29,7 @@ public static class IosBackground
     private static readonly Lock Gate = new();
     private static AgentRuntime? _runtime;
     private static RunKeeper? _keeper;
+    private static IosContinuedSync? _continued;
     private static bool _registered;
     private static bool _pushRequested;
     private static readonly NotificationPresenter Presenter = new();
@@ -63,13 +64,26 @@ public static class IosBackground
             _runtime = runtime;
             Coordinator = new IosBackgroundCoordinator(Tasks, new NotificationReminders(), new IosBackgroundStore(Path.Combine(configDirectory, "ios-background.json")),
                 TimeProvider.System, Log);
-            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => StopRuns(runtime), Log);
+            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => StopRuns(runtime), Log, keptAlive: () => _continued?.Active == true);
+            if (OperatingSystem.IsIOSVersionAtLeast(26))
+#pragma warning disable CA1416 // checked above; the analyzer takes that check for Mac Catalyst too, which this app is never built for
+                _continued = new IosContinuedSync(new ContinuedTask(), () => runtime.AnyActive,
+                    () => [.. runtime.Folders.Where(f => f.Activity is WorkerActivity.BackingUp or WorkerActivity.Syncing).Select(f => (f.Folder.Name, f.Progress))],
+                    () => StopRuns(runtime), Log);
+#pragma warning restore CA1416
+            IosUploadWork.Uploads.GoesOn = () => _continued?.Active == true;
             Push = ApnsEntitlement.Decide(Runtime.Arch == Arch.SIMULATOR, ReadProfile());
             Log($"Push: {(Push.Register ? $"registering ({Push.Environment})" : "not registering")}: {Push.Why}");
         }
         runtime.FoldersChanged += () => Safely(FoldersChanged);
         runtime.FolderChanged += _ => Safely(() => _keeper!.Update());
         runtime.FolderRan += r => Safely(() => Coordinator.FolderRan(r));
+        runtime.UpdateRequired += message => Safely(() =>
+            new NotificationReminders().Schedule(new IosReminder(0, TimeSpan.FromSeconds(1), "ASync needs an update", message)));
+        runtime.SyncRequested += () => Safely(() =>
+        {
+            if (IosUploadWork.Uploads.AppOpen) _continued?.Requested(); // iOS takes it only from an app on the screen
+        });
         Services.Start();
         MoveWake.Instance.Apply(Coordinator.Store.Load().WakeOnMove, ask: false);
     }

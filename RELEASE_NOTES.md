@@ -2,6 +2,33 @@
 
 ## v1.10.0 — 2026-12-22
 
+- **iPhone: files of any size upload with the app closed:** files over 64 MB are handed to iOS in parts of 32 MB. The phone needs temporary
+  space for the parts that are waiting only, never for the whole file, and a broken-off upload loses one part at most. Until now files
+  over 256 MB were uploaded only while ASync itself ran. Needs 1.10 on both the server and the iPhone.
+- **iPhone: more is handed over while ASync is open:** up to 2 GB and 300 uploads can wait then (500 MB and 100 in the background), and the
+  queue is topped up during a sync, because iOS holds back what is queued in the background. 1 GB of the phone always stays free.
+- **iPhone: two-way folders and mirrors upload new files that way too**, not only backups.
+- **iPhone: large downloads go on with the app closed:** when you leave ASync while it downloads a file over 4 MB, iOS fetches the rest in ranges of
+  32 MB, and ASync puts the file together when iOS wakes it. Smaller files are downloaded while ASync runs, as before.
+- **iPhone: a server restart no longer stops the uploads for an hour:** when the server or the network is away, iOS tries the same files
+  again by itself after 1 minute, then less often. Only refusals make ASync upload by itself for a while.
+- **iPhone (iOS 26): a sync you start goes on after you leave the app**, with its progress in iOS's own display, where you can stop it. iOS may
+  still end it early; the rest then continues later, as before. (Not tried on an iPhone yet.)
+- **Sync now from the web UI reaches a phone that was just put away:** for about half a minute the server took it for connected, and the request
+  was lost. Now it asks the phone first and sends a push when there is no answer.
+- **iPhones are woken when a folder is due**, not only once it is overdue: silently, at most once an hour (`Push__DueMinutes`; needs
+  `Push__Mode=Direct`). Apple decides how many of these arrive.
+- **"Transferring" instead of "Up to date"** in the apps while files are still on their way, with when the folder was last complete.
+- **Apps that are too old for the server are told to update:** the server knows the oldest app version it works with (1.0.0 now) and you can raise
+  it with `Clients__MinimumVersion`. An older app cannot sync until it is updated: it says so in a banner with the way to update, and once in a
+  notification; the Devices page marks it *Update needed*. Released apps before 1.10 show the reason as the error of their syncs.
+- **Every stored file is kept with its hash:** the server records a SHA-256 of each file it stores and compares it in three places. An upload that
+  arrives damaged, or changed while it was being sent, is not stored but sent again. A download that is not what was stored is refused, and the
+  file on the device stays. And the scheduled verification now reads the real files, in folders of every type, Two-way and Mirror
+  included (*Edit → Advanced*: every 30 days, 10% each time, the files not read for longest first). Before, it compared the files of a Backup folder
+  only by size and date, so *Verified* did not notice content that had gone bad. Damaged files are named on the folder's pill and in an alert.
+  Files that are already there are read once to record their hash (up to an hour a day per folder); in Backup folders they are compared with
+  the newest snapshot first. Changes made outside ASync, in Nextcloud for example, are not taken for damage.
 - **Clearer stop lines and folder sizes:** a run stopped for its Wi-Fi-only condition now says what the device saw at that moment (mobile
   data, a Wi-Fi that counts as metered, or a metered network), so it no longer seems to contradict the device's status at the end of the
   line, and the log no longer reads "stopped: Stopped: …". Open-layout Backup folders (photos) show their files and snapshots ("no

@@ -68,6 +68,51 @@ public class UpdatesTests
     }
 
     [Fact]
+    public async Task TooOldForTheServer_TheBannerStays_UntilTheAppIsUpdated()
+    {
+        await using var f = new Fixture();
+        f.Settings.Save(new AppSettings { CheckForUpdates = false }); // nothing is fetched without the person
+        f.Start(Statuses.Connected(Statuses.Folder()));
+        await ShellFixture.Until(() => f.Shell.Page is DashboardViewModel);
+        Assert.False(f.U.ShowBanner);
+
+        var refused = Statuses.Connected(Statuses.Folder()) with { State = AgentState.Offline, Problem = "Too old.", RequiredVersion = "1.9.0", AgentVersion = "1.8.0" };
+        f.Agent.PushStatus(refused);
+        await ShellFixture.Until(() => f.U.ShowBanner, "the banner");
+        Assert.Contains("needs ASync 1.9.0 or newer, and this computer runs 1.8.0", f.U.BannerText);
+        Assert.Equal((true, false, false), (f.U.OffersCheck, f.U.OffersDownloadPage, f.U.CanPostpone));
+        await ShellFixture.Until(() => f.Shell.TrayToolTip == "ASync: an update is needed to keep syncing");
+        f.Agent.PushStatus(refused);
+        // The folders fail for that reason: no notification for each of them.
+        f.Agent.PushRun(Statuses.Folder() with { LastResult = new FolderRunDto(1, "Docs", false, "Too old.", false, DateTimeOffset.UtcNow) });
+        Assert.DoesNotContain("check", f.Updates.Calls);
+
+        await f.U.CheckNowCommand.ExecuteAsync(null);
+        Assert.Equal((true, false, false), (f.U.CanInstall, f.U.CanPostpone, f.U.OffersCheck));
+        Assert.Contains("ASync 2.0.0 is available", f.U.BannerText);
+        Assert.Single(f.Platform.Notifications, n => n.Title == "ASync needs an update");
+        Assert.DoesNotContain(f.Platform.Notifications, n => n.Title.StartsWith("Sync failed", StringComparison.Ordinal));
+
+        f.Agent.PushStatus(Statuses.Connected(Statuses.Folder())); // updated, or the server takes it again
+        await ShellFixture.Until(() => f.U.RequiredVersion is null);
+        Assert.True(f.U.CanPostpone); // an offer like any other now
+    }
+
+    [Fact]
+    public async Task TooOldForTheServer_ACopyThatCannotUpdateItself_OpensTheDownloadPage()
+    {
+        await using var f = new Fixture();
+        f.Updates.UnavailableReason = "Install the new package.";
+        f.Start(Statuses.Connected() with { RequiredVersion = "1.9.0", AgentVersion = "1.8.0" });
+        await ShellFixture.Until(() => f.U.OffersDownloadPage, "the button");
+        Assert.True(f.U.ShowBanner);
+        Assert.False(f.U.OffersCheck);
+        Assert.EndsWith("Install the new package.", f.U.BannerText);
+        await f.U.OpenDownloadPageCommand.ExecuteAsync(null);
+        Assert.EndsWith("/releases/latest", Assert.Single(f.Platform.Opened));
+    }
+
+    [Fact]
     public async Task AfterStart_ItChecks_OffersTheUpdate_AndNotifiesOnce()
     {
         await using var f = new Fixture().Start();

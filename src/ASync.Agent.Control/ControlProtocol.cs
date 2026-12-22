@@ -317,6 +317,8 @@ public sealed record AgentStatusDto
     public DeviceInfoDto? Device { get; init; }
     /// <summary>The last connection problem (or why the device was revoked).</summary>
     public string? Problem { get; init; }
+    /// <summary>The server refuses this agent until it is updated: the oldest version it takes. Null: fine, or an older agent.</summary>
+    public string? RequiredVersion { get; init; }
     public List<FolderStatusDto> Folders { get; init; } = [];
     /// <summary>A device-code enrollment waiting for approval (or the reason it ended without one).</summary>
     public PendingEnrollmentDto? Enrollment { get; init; }
@@ -377,6 +379,8 @@ public sealed record FolderStatusDto
     /// <summary>End-to-end and not set up yet: a device must create its repository with a passphrase (<c>init-encryption</c>).</summary>
     public bool NeedsSetup { get; init; }
     public FolderActivity Activity { get; init; }
+    /// <summary>When a run last found everything on both sides (kept over restarts); null: never yet, or an older agent.</summary>
+    public DateTimeOffset? CompleteAt { get; init; }
     /// <summary>Set while <see cref="Activity"/> is Syncing or BackingUp.</summary>
     public ProgressDto? Progress { get; init; }
     public FolderRunDto? LastResult { get; init; }
@@ -406,7 +410,7 @@ public sealed record ProgressDto(int Files, int? TotalFiles, long Bytes, long? T
 
 /// <summary>A run's result. <paramref name="Conflicts"/>: conflict copies the run made (TwoWay).</summary>
 /// <summary>A run's outcome. <paramref name="Deferred"/>: it did not run (conditions, or stopped) and runs again when next due.</summary>
-public sealed record FolderRunDto(int FolderId, string Name, bool Ok, string Message, bool Skipped, DateTimeOffset At, int Conflicts = 0, bool Deferred = false);
+public sealed record FolderRunDto(int FolderId, string Name, bool Ok, string Message, bool Skipped, DateTimeOffset At, int Conflicts = 0, bool Deferred = false, int Pending = 0);
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UseStringEnumConverter = true)]

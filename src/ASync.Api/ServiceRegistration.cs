@@ -58,11 +58,16 @@ public static class ServiceRegistration
         services.AddSingleton<PlainFileService>();
         services.AddSingleton(typeof(DownloadTickets<>));
         services.AddSingleton<UploadTickets>();
+        services.AddSingleton<DownloadTickets>();
+        services.AddSingleton<ClientRequirements>();
         services.AddSingleton<UploadLimits>();
         services.AddScoped<IUploadSessionRepository, UploadSessionRepository>();
         services.AddScoped<UploadService>();
         services.AddScoped<IFolderChangeRepository, FolderChangeRepository>();
         services.AddScoped<FolderChangeLog>();
+        services.AddScoped<IFileHashRepository, FileHashRepository>();
+        services.AddScoped<FileHashes>();
+        services.AddScoped<FileCheckService>();
         services.AddHostedService<CleanupScheduler>();
 
         services.AddSingleton<MaintenanceOptions>();
@@ -142,6 +147,7 @@ public static class ServiceRegistration
         services.AddSignalR(o => o.MaximumReceiveMessageSize = BrowseLimits.MaxReplyBytes) // a device's directory listing
             .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         services.AddSingleton<ISyncNotifier, SyncNotifier>();
+        services.AddSingleton<IDeviceLiveness, HubDeviceLiveness>();
         services.AddSingleton<DeviceConnections>();
         services.AddSingleton<IDeviceBrowseChannel, HubDeviceBrowseChannel>();
         services.AddScoped<IDeviceWaker, PushDeviceWaker>();

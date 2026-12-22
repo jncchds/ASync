@@ -15,13 +15,13 @@ namespace ASync.Api.Controllers;
 [Route("api/devices")]
 [Authorize(Roles = Roles.Users)]
 public class DevicesController(
-    IDeviceRepository devices, DeviceProvisioningService provisioning, PublicUrl publicUrl, PushService push, DeviceBrowseService browse) : ControllerBase
+    IDeviceRepository devices, DeviceProvisioningService provisioning, PublicUrl publicUrl, PushService push, DeviceBrowseService browse, ClientRequirements requirements) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<DeviceDto>>> GetAll() =>
         (await devices.GetForUserAsync(User.UserId())).Select(Dto).ToList();
 
-    private DeviceDto Dto(ASync.Core.Models.Device d) => DeviceProvisioningService.ToDto(d, push) with { Browse = browse.Availability(d) };
+    private DeviceDto Dto(ASync.Core.Models.Device d) => DeviceProvisioningService.ToDto(d, push) with { Browse = browse.Availability(d), RequiredVersion = requirements.RequiredOf(d) };
 
     /// <summary>
     /// Folder presets for a device's system: its own, or all of them for <c>Unknown</c> and <c>Cli</c> (the system is not

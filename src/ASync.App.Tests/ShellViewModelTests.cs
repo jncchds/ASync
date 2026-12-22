@@ -71,7 +71,7 @@ public class ShellViewModelTests
         f.Agent.PushStatus(Statuses.Connected());
         await ShellFixture.Until(() => f.Shell.Page is DashboardViewModel);
         Assert.Equal("laptop", f.Shell.Dashboard.DeviceName);
-        Assert.Equal(TrayStatus.Ok, f.Shell.TrayStatus);
+        await ShellFixture.Until(() => f.Shell.TrayStatus == TrayStatus.Ok); // set right after the page
         Assert.Equal("ASync: no folders yet", f.Shell.TrayToolTip);
         Assert.True(f.Shell.Dashboard.HasNoFolders);
     }
