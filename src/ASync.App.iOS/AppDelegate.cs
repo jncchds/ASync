@@ -107,7 +107,7 @@ public sealed class IosShellApp : App
                 Platform = new IosPlatform(IosAgent.Trees);
                 var settings = new JsonSettingsStore(Path.Combine(IosAgent.ConfigDirectory, "app-settings.json"));
                 Shell = new ShellViewModel(IosAgent.Connector, new NoAgentService("iOS"), Platform, settings,
-                    updates: new NoUpdates("Install a newer .ipa from the project's GitHub releases (SideStore or AltStore) to update."));
+                    updates: new NoUpdates("Update it in TestFlight, or install a newer .ipa from the project's GitHub releases (SideStore or AltStore)."));
                 Links.Attach(Shell);
                 Shell.Start();
             }

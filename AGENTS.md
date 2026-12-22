@@ -396,6 +396,21 @@ code lives in `Services/DeviceProvisioningService.cs` (API: `DevicesController` 
 Planned: certificate pinning (`fp=` in the pair URI) for self-signed servers; the push target is registered
 right after enrollment.
 
+### Apps that are too old
+
+`ClientRequirements` holds the oldest app version the server works with: `BuiltIn` (1.0.0; raise it in the commit that drops support for older apps)
+or a higher `Clients__MinimumVersion` (not above the server's own version, which would lock out every app: the server does not start then).
+- **Where it is checked:** `enroll` and `device-code` (before the code is used up) and `token`, after the signature: every device passes there at least
+  every 15 minutes, and apps have always sent their version there. The answer is **426** with `UpdateRequiredDto` (`message`, `minimumVersion`). An
+  app without a readable version is let through. Tickets iOS already has stay good; the app gets no new ones.
+- **The client** (`AsyncApiClient.UpdateRequired`, `UpdateRequiredException`): keeps the refusal, asks again after 5 minutes at the earliest, clears it when
+  a sign-in works. The agent keeps running (unlike a removed device): `AgentStatusDto.RequiredVersion`, and `AgentRuntime.UpdateRequired` once per app
+  version and minimum (`update-required` in the config directory), which the phones show as a notification, also without the app open.
+- **The app:** a banner without *Later* (`UpdatesViewModel.RequiredVersion`): install, check for updates, or open the download page, depending on what this copy
+  can do; no "Sync failed" notifications meanwhile. `async-cli status` has an *Update:* line. Apps before 1.10 show the message as the reason of
+  their failed runs.
+- **The web UI:** `DeviceDto.RequiredVersion`: *Update needed* on the Devices page.
+
 ## Storage back-ends (M1)
 
 `IStorageBackend` (`src/ASync.Engine/Storage`) is the only thing the layouts need. It has six methods:

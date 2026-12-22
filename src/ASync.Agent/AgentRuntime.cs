@@ -373,6 +373,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         using var api = new AsyncApiClient(identity.ServerUrl, identity)
         {
             AppVersion = _options.Version, TokenCache = _store, DeviceKeys = _options.DeviceKeys,
+            UpdateRequiredChanged = OnUpdateRequiredChanged,
             // Reclaimed after a reinstall (web UI): the same key, the earlier device's id and name from now on.
             IdentityReplaced = replaced =>
             {
@@ -576,6 +577,28 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     /// <summary>Why the device cannot work: it was removed from the account (null otherwise).</summary>
     public string? RevokedMessage => _revokedMessage ?? (_agent?.Connection == AgentConnection.Revoked ? _agent.ConnectionProblem : null);
 
+    /// <summary>
+    /// The server refuses this version until it is updated: the message for a notification. Once per version of the app and minimum,
+    /// also over restarts (a phone's process starts many times a day). For hosts whose window may not be there to say it.
+    /// </summary>
+    public event Action<string>? UpdateRequired;
+
+    private void OnUpdateRequiredChanged()
+    {
+        Publish(StatusEvent());
+        if (_api?.UpdateRequired is not { } e) return;
+        _logger.LogError("{Message}", e.Message);
+        var told = Path.Combine(_store.Root, "update-required");
+        var now = $"{_options.Version} {e.MinimumVersion}";
+        try
+        {
+            if (File.Exists(told) && File.ReadAllText(told) == now) return;
+            File.WriteAllText(told, now);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { _logger.LogDebug("Could not note the update notice: {Message}", x.Message); }
+        RaiseObserver(UpdateRequired is { } tell ? () => tell(e.Message) : null);
+    }
+
     /// <summary>A person asked for a sync here (<see cref="SyncAsync"/>), just before it starts. Handlers must be quick.</summary>
     public event Action? SyncRequested;
 
@@ -664,7 +687,8 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             ProcessId = Environment.ProcessId,
             StartedAt = _startedAt,
             Device = identity is null ? null : new DeviceInfoDto(identity.DeviceId, identity.DeviceName, identity.Username, identity.ServerUrl),
-            Problem = _revokedMessage ?? _failure ?? agent?.ConnectionProblem,
+            Problem = _revokedMessage ?? _failure ?? _api?.UpdateRequired?.Message ?? agent?.ConnectionProblem,
+            RequiredVersion = _api?.UpdateRequired is { } old ? old.MinimumVersion ?? "" : null,
             Folders = agent is null ? [] : [.. agent.Folders.Select(Map)],
             Enrollment = _enrollment,
             Browsing = BrowsingStatus(),

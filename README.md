@@ -562,6 +562,7 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 | `Uploads__MaxParallelParts` | Parts the server holds in memory at once, across all devices (default 4; the rest wait). |
 | `Uploads__AbandonAfterHours` | An unfinished upload without a new part for this long is thrown away (default 24). |
 | `Uploads__MaxSinglePutMB` | The largest upload accepted in one piece (default 256); devices send files over 32 MB in parts. |
+| `Clients__MinimumVersion` | The oldest app version that may sync, e.g. `1.9.0` (default: what the server itself needs, 1.0.0; not newer than the server). Older apps are refused when they sign in, say that they need an update, and are marked *Update needed* on the Devices page. |
 | `Alerts__MinimumGraceMinutes`, `Alerts__GraceFactor` | A device is overdue after the longer of these minutes (default 240) and its folder's interval times the factor (default 3) without a successful run. People can change both for themselves. |
 | `Alerts__FailureThreshold`, `Alerts__ReminderHours` | Failed runs in a row before a device counts as failing (default 3); how often open problems are repeated (default 24, 0 = never). Also per person. |
 | `Alerts__PollSeconds`, `Alerts__Enabled` | How often the server looks for problems (default 300); `false` turns alerts off. `Alerts__RetryMinutes` (15): wait after a message no channel took; `Alerts__KeepResolvedDays` (30): how long fixed problems stay listed. |

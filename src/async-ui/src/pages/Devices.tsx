@@ -109,7 +109,7 @@ export default function Devices() {
             <tbody>
               {active.map(d => (
                 <tr key={d.id}>
-                  <td className="title-cell"><span>{d.name}<span className="hint row-sub" title={formatDate(d.createdAt)}>added {formatDay(d.createdAt)}</span></span></td>
+                  <td className="title-cell"><span>{d.name}{d.requiredVersion && <> <StatusPill tone="danger" title={"Its app (" + (d.appVersion ?? "?") + ") is too old for this server, which needs " + d.requiredVersion + " or newer. It does not sync until it is updated."}>Update needed</StatusPill></>}<span className="hint row-sub" title={formatDate(d.createdAt)}>added {formatDay(d.createdAt)}</span></span></td>
                   <td data-label="Platform"><StatusPill>{PLATFORM_LABELS[d.platform]}</StatusPill></td>
                   <td data-label="Last seen" className="nowrap" title={d.lastSeenAt ? formatDate(d.lastSeenAt) : undefined}>
                     <span>{d.lastSeenAt ? relativeTime(d.lastSeenAt) : 'Never'} <PresencePill d={d} /></span>
@@ -162,7 +162,7 @@ function DetailsDialog({ device: d, onChanged, onClose }: { device: Device; onCh
     <Dialog title={d.name} onClose={onClose}>
       <dl>
         <dt>Platform</dt><dd>{PLATFORM_LABELS[d.platform]}</dd>
-        <dt>App version</dt><dd>{d.appVersion ?? '—'}</dd>
+        <dt>App version</dt><dd>{d.appVersion ?? '—'}{d.requiredVersion && <span className="hint error-text">Too old for this server: it needs {d.requiredVersion} or newer. The device does not sync until it is updated.</span>}</dd>
         <dt>Added</dt><dd title={formatDate(d.createdAt)}>{formatDay(d.createdAt)}</dd>
         <dt>Network</dt><dd>{(d.status && networkText(d.status)) ?? '—'}</dd>
         <dt>Battery</dt><dd>{(d.status && powerText(d.status)) ?? '—'}</dd>

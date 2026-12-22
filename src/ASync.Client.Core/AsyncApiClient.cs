@@ -16,6 +16,12 @@ public class ApiException(HttpStatusCode status, string message) : Exception(mes
 /// <summary>The server refused this device's signed sign-in: it was removed from the account (or never existed there).</summary>
 public sealed class DeviceRevokedException(string message) : ApiException(HttpStatusCode.Unauthorized, message);
 
+/// <summary>The server does not work with this version of the app any more (426): it has to be updated.</summary>
+public sealed class UpdateRequiredException(string message, string? minimumVersion) : ApiException(HttpStatusCode.UpgradeRequired, message)
+{
+    public string? MinimumVersion { get; } = minimumVersion;
+}
+
 /// <summary>
 /// The device side of the ASync API. Signs in by signing a server challenge with the device key and keeps the
 /// resulting 15-minute access token, renewing it a minute before it expires (or after a 401).
@@ -36,6 +42,18 @@ public sealed class AsyncApiClient : IDisposable
     public DeviceIdentity? Identity { get; private set; }
     public Uri Server { get; }
     public string? AppVersion { get; init; }
+
+    /// <summary>Set while the server refuses this version of the app; null again once a sign-in works (the server's minimum was lowered).</summary>
+    public UpdateRequiredException? UpdateRequired { get; private set; }
+
+    /// <summary><see cref="UpdateRequired"/> was set or cleared.</summary>
+    public Action? UpdateRequiredChanged { get; init; }
+
+    /// <summary>After such a refusal the server is not asked again for this long: every run and reconnect would.</summary>
+    public static readonly TimeSpan UpdateRequiredRecheck = TimeSpan.FromMinutes(5);
+
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+    private DateTimeOffset _refusedAt;
 
     /// <summary>Optional: where the access token is kept between processes (the CLI's config directory).</summary>
     public ITokenCache? TokenCache { get; init; }
@@ -140,6 +158,8 @@ public sealed class AsyncApiClient : IDisposable
                 _tokenExpires = cached.ExpiresAt.ToUniversalTime();
                 return _token;
             }
+            if (UpdateRequired is { } tooOld && Clock.GetUtcNow() - _refusedAt < UpdateRequiredRecheck)
+                throw new UpdateRequiredException(tooOld.Message, tooOld.MinimumVersion);
             var challenge = await SendAsync<DeviceChallengeDto>(HttpMethod.Post, "api/device-auth/challenge",
                 new DeviceChallengeRequest(identity.DeviceId), auth: false, ct);
             DeviceTokenDto token;
@@ -147,6 +167,12 @@ public sealed class AsyncApiClient : IDisposable
             {
                 token = await SendAsync<DeviceTokenDto>(HttpMethod.Post, "api/device-auth/token",
                     new DeviceTokenRequest(identity.DeviceId, challenge.Nonce, identity.Sign(challenge.Nonce, DeviceKeys), AppVersion), auth: false, ct);
+            }
+            catch (UpdateRequiredException e)
+            {
+                _refusedAt = Clock.GetUtcNow();
+                SetUpdateRequired(e);
+                throw;
             }
             catch (ApiException e) when (e.Status == HttpStatusCode.Unauthorized)
             {
@@ -161,6 +187,7 @@ public sealed class AsyncApiClient : IDisposable
                 Identity = identity;
                 IdentityReplaced?.Invoke(identity);
             }
+            SetUpdateRequired(null);
             _token = token.AccessToken;
             _tokenExpires = token.ExpiresAt.ToUniversalTime();
             TokenCache?.SaveToken(new CachedToken(identity.DeviceId, _token, _tokenExpires));
@@ -170,6 +197,13 @@ public sealed class AsyncApiClient : IDisposable
         {
             _tokenGate.Release();
         }
+    }
+
+    private void SetUpdateRequired(UpdateRequiredException? e)
+    {
+        var changed = UpdateRequired?.MinimumVersion != e?.MinimumVersion || UpdateRequired is null != e is null;
+        UpdateRequired = e;
+        if (changed) UpdateRequiredChanged?.Invoke();
     }
 
     public Task<DeviceDto> SelfAsync(CancellationToken ct = default) => SendAsync<DeviceDto>(HttpMethod.Get, "api/device-auth/self", null, true, ct);
@@ -319,13 +353,19 @@ public sealed class AsyncApiClient : IDisposable
     public static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
     {
         if (response.IsSuccessStatusCode) return;
-        string? message = null;
+        string? message = null, minimum = null;
         try
         {
             if (response.Content.Headers.ContentType?.MediaType?.Contains("json") == true)
-                message = (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).TryGetProperty("message", out var m) ? m.GetString() : null;
+            {
+                var body = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+                message = body.TryGetProperty("message", out var m) ? m.GetString() : null;
+                minimum = body.TryGetProperty("minimumVersion", out var v) ? v.GetString() : null;
+            }
         }
         catch (JsonException) { }
+        if (response.StatusCode == HttpStatusCode.UpgradeRequired && minimum is not null)
+            throw new UpdateRequiredException(message ?? $"This server needs ASync {minimum} or newer.", minimum);
         throw new ApiException(response.StatusCode, message ?? $"The server answered {(int)response.StatusCode} {response.ReasonPhrase}.");
     }
 

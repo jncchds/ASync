@@ -317,6 +317,8 @@ public sealed record AgentStatusDto
     public DeviceInfoDto? Device { get; init; }
     /// <summary>The last connection problem (or why the device was revoked).</summary>
     public string? Problem { get; init; }
+    /// <summary>The server refuses this agent until it is updated: the oldest version it takes. Null: fine, or an older agent.</summary>
+    public string? RequiredVersion { get; init; }
     public List<FolderStatusDto> Folders { get; init; } = [];
     /// <summary>A device-code enrollment waiting for approval (or the reason it ended without one).</summary>
     public PendingEnrollmentDto? Enrollment { get; init; }

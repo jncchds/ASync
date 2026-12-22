@@ -78,6 +78,8 @@ public static class IosBackground
         runtime.FoldersChanged += () => Safely(FoldersChanged);
         runtime.FolderChanged += _ => Safely(() => _keeper!.Update());
         runtime.FolderRan += r => Safely(() => Coordinator.FolderRan(r));
+        runtime.UpdateRequired += message => Safely(() =>
+            new NotificationReminders().Schedule(new IosReminder(0, TimeSpan.FromSeconds(1), "ASync needs an update", message)));
         runtime.SyncRequested += () => Safely(() =>
         {
             if (IosUploadWork.Uploads.AppOpen) _continued?.Requested(); // iOS takes it only from an app on the screen

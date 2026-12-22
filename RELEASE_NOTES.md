@@ -19,6 +19,9 @@
 - **iPhones are woken when a folder is due**, not only once it is overdue: silently, at most once an hour (`Push__DueMinutes`; needs
   `Push__Mode=Direct`). Apple decides how many of these arrive.
 - **"Transferring" instead of "Up to date"** in the apps while files are still on their way, with when the folder was last complete.
+- **Apps that are too old for the server are told to update:** the server knows the oldest app version it works with (1.0.0 now) and you can raise
+  it with `Clients__MinimumVersion`. An older app cannot sync until it is updated: it says so in a banner with the way to update, and once in a
+  notification; the Devices page marks it *Update needed*. Released apps before 1.10 show the reason as the error of their syncs.
 - **Clearer stop lines and folder sizes:** a run stopped for its Wi-Fi-only condition now says what the device saw at that moment (mobile
   data, a Wi-Fi that counts as metered, or a metered network), so it no longer seems to contradict the device's status at the end of the
   line, and the log no longer reads "stopped: Stopped: …". Open-layout Backup folders (photos) show their files and snapshots ("no

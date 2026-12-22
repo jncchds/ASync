@@ -137,6 +137,8 @@ export interface Device {
   replacedById: string | null
   /** Its network and battery as it last reported them (with a sync or a wake-up); null from older apps. */
   status: DeviceStatus | null
+  /** Its app is too old for this server, which refuses it: the oldest version it takes. */
+  requiredVersion: string | null
 }
 
 export type NetworkKind = 'Unknown' | 'None' | 'WiFi' | 'Cellular' | 'Ethernet' | 'Other'

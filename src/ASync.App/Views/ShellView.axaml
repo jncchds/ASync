@@ -87,7 +87,11 @@
           <Button Classes="small secondary" Name="InstallUpdateNow" Content="Don't wait: stop the sync and install"
                   Command="{Binding Updates.InstallNowCommand}" IsVisible="{Binding Updates.IsWaitingForSync}" />
           <Button Classes="small secondary" Name="UpdateLater" Content="Later" Command="{Binding Updates.LaterCommand}"
-                  IsVisible="{Binding Updates.CanInstall}" />
+                  IsVisible="{Binding Updates.CanPostpone}" />
+          <Button Classes="small" Name="CheckForNeededUpdate" Content="Check for updates" Command="{Binding Updates.CheckNowCommand}"
+                  IsVisible="{Binding Updates.OffersCheck}" />
+          <Button Classes="small" Name="OpenDownloadPage" Content="Open the download page" Command="{Binding Updates.OpenDownloadPageCommand}"
+                  IsVisible="{Binding Updates.OffersDownloadPage}" />
         </WrapPanel>
       </StackPanel>
     </Border>

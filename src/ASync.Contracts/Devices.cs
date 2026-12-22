@@ -7,7 +7,7 @@ namespace ASync.Contracts;
 public record DeviceDto(
     Guid Id, string Name, DevicePlatform Platform, string? AppVersion,
     DateTime CreatedAt, DateTime? LastSeenAt, DateTime? RevokedAt, DevicePushDto? Push = null, BrowseAvailability? Browse = null,
-    bool MayAddFolders = false, Guid? ReplacedById = null, DeviceStatusDto? Status = null);
+    bool MayAddFolders = false, Guid? ReplacedById = null, DeviceStatusDto? Status = null, string? RequiredVersion = null);
 
 /// <summary>
 /// <c>POST /api/devices/{id}/reclaim</c>: device {id}, a reinstall of the app, takes the place of <paramref name="DeviceId"/> (same
@@ -148,6 +148,12 @@ public record DeviceChallengeDto(string Nonce, DateTime ExpiresAt);
 /// <paramref name="Signature"/> is the base64 ECDSA P-256 / SHA-256 signature (IEEE P1363, 64 bytes) of
 /// <c>DeviceAuthMessage.Build(deviceId, nonce)</c>.
 /// </summary>
+/// <summary>
+/// The body of 426 Upgrade Required (enrolling, signing in): the app is older than the server works with. <paramref name="Message"/> is for people;
+/// apps before 1.10 show it as the reason of a failed sync.
+/// </summary>
+public record UpdateRequiredDto(string Message, string MinimumVersion);
+
 public record DeviceTokenRequest(Guid DeviceId, string Nonce, string Signature, string? AppVersion = null);
 
 /// <summary>

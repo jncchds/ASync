@@ -59,6 +59,7 @@ public static class ServiceRegistration
         services.AddSingleton(typeof(DownloadTickets<>));
         services.AddSingleton<UploadTickets>();
         services.AddSingleton<DownloadTickets>();
+        services.AddSingleton<ClientRequirements>();
         services.AddSingleton<UploadLimits>();
         services.AddScoped<IUploadSessionRepository, UploadSessionRepository>();
         services.AddScoped<UploadService>();

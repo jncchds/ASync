@@ -43,6 +43,7 @@ internal static class Routed
             return 0;
         }
         if (status.State == AgentState.Revoked) return 1;
+        if (status.RequiredVersion is not null) output.WriteLine($"Update:  {status.Problem}");
         FolderList.Print([.. status.Folders.Select(Line)], output);
         return 0;
     }

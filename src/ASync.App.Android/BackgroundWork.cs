@@ -182,6 +182,7 @@ internal static class BackgroundWork
         runtime.FoldersChanged += () => Safely(Apply);
         runtime.FolderChanged += _ => { if (runtime.AnyActive) Safely(KeepAlive); };
         runtime.FolderRan += r => Safely(() => FolderRan(r));
+        runtime.UpdateRequired += message => Safely(() => Notifications.Reminder(context, 0, "ASync needs an update", message));
     }
 
     private static void Safely(Action action)
