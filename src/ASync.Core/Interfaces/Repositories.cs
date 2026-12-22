@@ -146,6 +146,8 @@ public interface IUploadSessionRepository
     Task SavePartAsync(UploadSessionPart part, DateTime now);
     Task DeleteAsync(Guid id);
     /// <summary>Sessions not touched since <paramref name="idleSince"/>, with their folder and its back-end.</summary>
+    /// <summary>Whether every part of the upload is recorded now (read afresh: parts arrive in parallel requests).</summary>
+    Task<bool> IsWholeAsync(Guid id);
     Task<List<UploadSession>> GetIdleAsync(DateTime idleSince);
 }
 

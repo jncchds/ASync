@@ -56,6 +56,7 @@ public static class IosAgent
     /// </summary>
     private static void OnActive()
     {
+        IosUploadWork.Uploads.AppOpen = true; // before the runs: they hand over more while the app is open
         AppOpened();
         IosPhotos.Access.NotifyChanged(); // the permission may have changed in Settings
         IosCollections.AppActive();
@@ -69,6 +70,7 @@ public static class IosAgent
 
     private static void OnBackground()
     {
+        IosUploadWork.Uploads.AppOpen = false;
         _foreground?.Dispose();
         _foreground = null;
     }

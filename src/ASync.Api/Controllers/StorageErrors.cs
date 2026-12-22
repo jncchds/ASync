@@ -21,6 +21,10 @@ internal static class StorageErrors
             c.Response.Headers["X-Storage-Error"] = "quota";
             return c.StatusCode(StatusCodes.Status507InsufficientStorage, new { message = e.Message });
         }
+        catch (UploadConflictException e)
+        {
+            return c.Conflict(new { message = e.Message });
+        }
         catch (UploadGoneException e)
         {
             c.Response.Headers["X-Upload-Error"] = "gone";

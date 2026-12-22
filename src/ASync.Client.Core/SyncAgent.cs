@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using ASync.Client.Core.Media;
 using ASync.Client.Core.Sync;
 using ASync.Contracts;
+using ASync.Engine.Storage;
 using ASync.Engine.Local;
 using ASync.Engine.Maintenance;
 using ASync.Engine.Open;
@@ -355,12 +356,12 @@ public sealed class SyncAgent : IAsyncDisposable
     /// Null when the run uploads everything itself: no system uploads here, an old server, or a person started it to go now over mobile
     /// data although the folder runs on Wi-Fi only (the system's uploads would keep that rule and wait).
     /// </summary>
-    private GatewayHandOff? HandOffFor(DeviceFolderDto folder, OpenFolder open, RunGuard? guard)
+    private GatewayHandOff? HandOffFor(DeviceFolderDto folder, IStorageBackend live, RunGuard? guard)
     {
         var unmeteredOnly = folder.Conditions is { UnmeteredOnly: true };
         return SystemUploads is null || _noUploadTickets || unmeteredOnly && Conditions is not null && guard is not { KeepsUnmetered: true }
             ? null
-            : new GatewayHandOff(_api, folder.FolderId, open, SystemUploads, unmeteredOnly);
+            : new GatewayHandOff(_api, folder.FolderId, live, SystemUploads, unmeteredOnly);
     }
 
     /// <summary>Which library the sidecars name ("android-mediastore").</summary>
@@ -571,7 +572,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 {
                     var open = await RepositoryAccess.OpenFolderAsync(_api, _store, folder, backend, ct);
                     // Contacts and calendars are small: the run has sent them before the system would have begun.
-                    var handOff = collection is null ? HandOffFor(folder, open, guard) : null;
+                    var handOff = collection is null ? HandOffFor(folder, open.Live, guard) : null;
                     var fromIndex = photos is not null && Indexer is not null;
                     var run = await new OpenBackupJob(open, folder, identity.DeviceId, identity.DeviceName, tree, _store.StateDirectory(folder.FolderId))
                         { Changes = treeChanges, HandOff = handOff, LibraryReadElsewhere = fromIndex }.RunAsync(progress, ct);
@@ -629,6 +630,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 var lease = await _api.AcquireLeaseAsync(folder.FolderId, ct);
                 if (lease is null) return new FolderRunResult(folder.FolderId, folder.Name, true, "Another device is syncing; will retry", Skipped: true);
                 SyncResult result;
+                GatewayHandOff? handOff = null;
                 using (var renew = new CancellationTokenSource())
                 {
                     var renewing = RenewLeaseAsync(folder.FolderId, lease.LeaseId, renew.Token);
@@ -638,6 +640,7 @@ public sealed class SyncAgent : IAsyncDisposable
                         var remote = folder.Encryption == FolderEncryption.None || folder.Layout == FolderLayout.Repository
                             ? backend
                             : (await RepositoryAccess.OpenFolderAsync(_api, _store, folder, backend, ct)).Live;
+                        if (folder.Layout == FolderLayout.Open && folder.Direction != MirrorDirection.Download) handOff = HandOffFor(folder, remote, guard);
                         result = await new FolderSyncer(remote, LocalTrees.Open(folder.LocalPath), _store.StateDirectory(folder.FolderId), new SyncOptions
                         {
                             Mode = folder.Mode, Direction = folder.Direction, Excludes = folder.AllExcludes, DeviceName = identity.DeviceName,
@@ -651,6 +654,7 @@ public sealed class SyncAgent : IAsyncDisposable
                             LocalChanges = changes,
                             RemoteFeed = new GatewayChangeFeed(_api, folder.FolderId),
                             RemoteFullReason = fullRescan,
+                            HandOff = handOff,
                             SamePlace = previous => LocalTrees.SamePlace(previous, folder.LocalPath),
                         }) { Progress = progress }.RunAsync(ct);
                     }
@@ -661,6 +665,7 @@ public sealed class SyncAgent : IAsyncDisposable
                         await _api.ReleaseLeaseAsync(folder.FolderId, lease.LeaseId, CancellationToken.None);
                     }
                 }
+                if (handOff is { Unsupported: true }) _noUploadTickets = true;
                 if (result.ChangedRemote) await _api.NotifyChangedAsync(folder.FolderId, ct);
                 var message = $"{result.Uploaded} up, {result.Downloaded} down, {result.DeletedLocal + result.DeletedRemote} deleted" +
                               (result.Conflicts > 0 ? $", {result.Conflicts} conflicts" : "") +
@@ -672,6 +677,7 @@ public sealed class SyncAgent : IAsyncDisposable
                               (result.BytesResumed > 0
                                   ? $", continued download(s): {result.BytesResumed.ToString(CultureInfo.InvariantCulture)} bytes were already here"
                                   : "") +
+                              (result.HandedOff > 0 ? $", {Plural(result.HandedOff, "file")} left to the system to upload" : "") +
                               (result.Unsettled > 0 ? $", {result.Unsettled} still changing (next run)" : "") +
                               (result.Errors.Count > 0 ? $", {result.Errors.Count} errors: {result.Errors[0]}" : "");
                 outcome = new FolderRunResult(folder.FolderId, folder.Name, result.Ok, message, Conflicts: result.Conflicts, Unsettled: result.Unsettled,

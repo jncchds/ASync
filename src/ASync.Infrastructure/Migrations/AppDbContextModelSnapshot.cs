@@ -917,6 +917,9 @@ namespace ASync.Infrastructure.Migrations
                     b.Property<DateTime>("BackendVersion")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("ByTickets")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 

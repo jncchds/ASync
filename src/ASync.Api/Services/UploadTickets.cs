@@ -4,8 +4,10 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace ASync.Api.Services;
 
-/// <summary>What one upload ticket allows: this content (size and SHA-256) at this path of this folder, for this device.</summary>
-public sealed record UploadGrant(int FolderId, Guid DeviceId, string Path, long Size, long Mtime, string Sha256);
+/// <summary>What one upload ticket allows: this content (size and SHA-256) at this path of this folder, for this device. With an
+/// <paramref name="UploadId"/> it is one part of that upload, and <paramref name="FileSize"/> the size of the whole file.</summary>
+public sealed record UploadGrant(int FolderId, Guid DeviceId, string Path, long Size, long Mtime, string Sha256,
+    Guid? UploadId = null, int Part = 0, long FileSize = 0);
 
 /// <summary>
 /// Upload tickets: an <see cref="UploadGrant"/> sealed with the server's key ring, for uploads a phone's system carries out while

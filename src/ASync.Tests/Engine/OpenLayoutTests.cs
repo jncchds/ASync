@@ -105,6 +105,13 @@ public sealed class OpenLayoutTests : IDisposable
         var second = new byte[again.Length];
         again.ReadExactly(second);
         Assert.Equal(stored, second);
+        // Also from a source that only reads forward (the photo library), and any later piece of it alone (a part of a long video).
+        foreach (var from in new[] { 0, stored.Length / 2, stored.Length - 1 })
+        {
+            await using var forward = await cipher.EncryptAsync(() => new ForwardStream(new MemoryStream(data)), size);
+            forward.Position = from;
+            Assert.Equal(stored[from..], await ReadAllAsync(forward));
+        }
         stored[^1] ^= 1;
         await backend.WriteAllBytesAsync("f", stored);
         await Assert.ThrowsAnyAsync<CryptographicException>(async () =>

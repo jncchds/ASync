@@ -35,6 +35,15 @@ public class UploadSessionRepository(AppDbContext db) : IUploadSessionRepository
         await tx.CommitAsync();
     }
 
+    public async Task<bool> IsWholeAsync(Guid id)
+    {
+        if (await db.UploadSessions.AsNoTracking().Include(s => s.Parts).FirstOrDefaultAsync(s => s.Id == id) is not { } session) return false;
+        // The tracked copy is from before this request's part; what completes the upload reads the parts again.
+        foreach (var e in db.ChangeTracker.Entries().Where(e => e.Entity is UploadSession s && s.Id == id || e.Entity is UploadSessionPart p && p.SessionId == id).ToList())
+            e.State = EntityState.Detached;
+        return session.Parts.Count == session.PartCount;
+    }
+
     public Task DeleteAsync(Guid id) => db.UploadSessions.Where(s => s.Id == id).ExecuteDeleteAsync();
 
     public Task<List<UploadSession>> GetIdleAsync(DateTime idleSince) =>

@@ -53,12 +53,12 @@ public sealed class IosUploadsTests : IDisposable
     private IosUploads New() => new(_session, Path.Combine(_dir, "ios-uploads.json"), Spool, () => _free, _clock, _ => { });
     private string[] OnDisk => Directory.Exists(Spool) ? Directory.GetFiles(Spool) : [];
 
-    private bool Queue(IosUploads uploads, string path, int folder = 1, long? claimedSize = null)
+    private bool Queue(IosUploads uploads, string path, int folder = 1, long? claimedSize = null, int? part = null)
     {
         Directory.CreateDirectory(Spool);
         var body = Path.Combine(Spool, Guid.NewGuid().ToString("N") + ".body");
         File.WriteAllBytes(body, new byte[100]);
-        return uploads.Enqueue(new SystemUpload(folder, path, 100, 1, body, claimedSize ?? 100, new Uri("https://server.example/api/ticket-uploads"), "ticket", false));
+        return uploads.Enqueue(new SystemUpload(folder, path, 100, 1, body, claimedSize ?? 100, new Uri("https://server.example/api/ticket-uploads"), "ticket", false, part));
     }
 
     private string IdOf(string path) => _session.Tasks.Single(t => t.Value.Path == path).Key;
@@ -150,6 +150,50 @@ public sealed class IosUploadsTests : IDisposable
         File.Delete(Assert.Single(OnDisk)); // iOS emptied the caches
         uploads.Completed(IdOf("purged.jpg"), null, "file not found");
         Assert.Contains(5, uploads.TakeFoldersToRun());
+    }
+
+    [Fact]
+    public void AVideoInParts_IsOneUpload_DoneOnlyWhenTheServerHasTheFile()
+    {
+        var uploads = New();
+        var finished = new List<int>();
+        uploads.FolderFinished += finished.Add;
+        var video = new OfferedUpload("long.mov", 100, 1);
+        string Id(int part) => _session.Tasks.Single(t => t.Value.Part == part).Key;
+        Queue(uploads, "long.mov", part: 0);
+        Queue(uploads, "long.mov", part: 1);
+        Assert.Equal([0, 1], uploads.PartsOf(1, video).Order());
+        Assert.Empty(uploads.PartsOf(1, video with { Modified = 2 })); // changed on the phone: these are the old one's
+        Assert.Equal([new HandedUpload("long.mov", 100, 1, Done: false, Parts: true)], uploads.Of(1));
+
+        uploads.Completed(Id(0), 204, null);
+        Assert.Equal([1], uploads.PartsOf(1, video));
+        uploads.Completed(Id(1), 204, null);
+        Assert.Empty(uploads.Of(1)); // the run queues the next parts
+        Assert.Equal([1], finished);
+        Assert.Equal([1], New().TakeFoldersToRun());
+
+        uploads = New();
+        Queue(uploads, "long.mov", part: 2);
+        uploads.Completed(_session.Tasks.Last(t => t.Value.Part == 2).Key, 201, null);
+        Assert.Equal([new HandedUpload("long.mov", 100, 1, Done: true, Parts: true)], New().Of(1));
+        Assert.Empty(OnDisk);
+    }
+
+    [Fact]
+    public void WhileTheAppIsOpen_MoreMayWait_AndARunIsToldWhenThereIsRoomAgain()
+    {
+        var uploads = New();
+        uploads.AppOpen = true;
+        Assert.Equal((IosUploads.MaxFilesOpen, IosUploads.MaxBytesOpen), uploads.Room());
+        Queue(uploads, "a.mov", claimedSize: IosUploads.MaxBytesOpen - 100);
+        Assert.False(uploads.HasRoom);
+        Assert.True(uploads.IsBusy);
+        uploads.AppOpen = false;
+        Assert.Equal((0, 0L), uploads.Room()); // nothing more in the background, but what waits is not taken back
+        Assert.Equal(1, uploads.Waiting);
+        uploads.Completed(IdOf("a.mov"), 204, null);
+        Assert.True(uploads.HasRoom);
     }
 
     [Fact]

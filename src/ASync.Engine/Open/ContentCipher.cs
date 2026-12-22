@@ -54,6 +54,18 @@ public sealed class ContentCipher(OpenKeys keys)
         return (new EncryptingStream(this, plain, start, plain.Length - start, salt), fileId);
     }
 
+    /// <summary>
+    /// The same for a source that can only be read from its start (a phone's photo library), opened twice: once for the file id, once for
+    /// the content. The stream can be moved forward only; nothing is buffered on disk.
+    /// </summary>
+    public async Task<Stream> EncryptAsync(Func<Stream> open, long size, CancellationToken ct = default)
+    {
+        string fileId;
+        await using (var first = open()) fileId = await Open.FileId.ComputeAsync(keys.FileId, first, ct);
+        var salt = HMACSHA256.HashData(keys.Salt, Convert.FromHexString(fileId))[..SaltSize];
+        return new EncryptingStream(this, new ForwardStream(open()), 0, size, salt);
+    }
+
     /// <summary>The salt of a stored file, from its header; throws when the header is not this format's.</summary>
     public static byte[] ReadSalt(ReadOnlySpan<byte> header)
     {

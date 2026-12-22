@@ -51,6 +51,11 @@ internal sealed class FakeUploadSessions(Func<int, Folder?> folders) : IUploadSe
         return Task.CompletedTask;
     }
 
+    public Task<bool> IsWholeAsync(Guid id)
+    {
+        lock (Sessions) return Task.FromResult(Sessions.FirstOrDefault(s => s.Id == id) is { } s && s.Parts.Count == s.PartCount);
+    }
+
     public Task DeleteAsync(Guid id)
     {
         Sessions.RemoveAll(s => s.Id == id);
