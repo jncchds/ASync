@@ -27,6 +27,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
     private readonly EphemeralDataProtectionProvider _dataProtection = new();
     private readonly FakeFolderRepository _folders = new();
     private readonly RecordingNotifier _notifier = new();
+    private readonly FakeFileHashes _hashes = new();
     private ServiceProvider _services = null!;
     private FolderBackendCache _cache = null!;
     private SnapshotService _snapshots = null!;
@@ -58,7 +59,8 @@ public class FolderMaintenanceTests : IAsyncLifetime
         _claims = new MaintenanceClaims(_clock);
         _repositories = new BackupRepositoryService(_folders, _cache, _dataProtection, _notifier, _clock, NullLogger<BackupRepositoryService>.Instance);
         _folderService = new FolderService(_folders, backends, _cache, _repositories, _notifier, _clock, NullLogger<FolderService>.Instance);
-        _maintenance = new FolderMaintenanceService(_folders, _repositories, _cache, _snapshots, _claims, _notifier, _clock,
+        _maintenance = new FolderMaintenanceService(_folders, _repositories, _cache, _snapshots, _claims,
+            new FileCheckService(_hashes, _repositories, _clock, NullLogger<FileCheckService>.Instance), _notifier, _clock,
             NullLogger<FolderMaintenanceService>.Instance);
     }
 
@@ -148,7 +150,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var before = DataSize(folder);
         var revision = folder.Revision;
 
-        Assert.Equal(2, await _maintenance.RunDueAsync());
+        Assert.Equal(3, await _maintenance.RunDueAsync()); // prune, check, and the stored files
 
         Assert.True(DataSize(folder) < before - 2_500_000, $"{before} → {DataSize(folder)}");
         Assert.True(folder.LastPruneOk);
@@ -159,7 +161,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         Assert.Contains("1 snapshot", folder.LastCheckMessage);
         Assert.Contains("read back", folder.LastCheckMessage);
         Assert.Equal(revision, folder.Revision); // a status, not a settings change: devices need not reload
-        Assert.Equal(2, _notifier.ToUsers.Count(e => e.Name == SyncEvents.FolderStatus));
+        Assert.Equal(3, _notifier.ToUsers.Count(e => e.Name == SyncEvents.FolderStatus));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(RepositoryPath(folder), "locks")));
 
         // What is left restores byte-identically.
@@ -174,7 +176,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         Assert.Equal(1, await _maintenance.RunDueAsync()); // the weekly prune
         Assert.Equal("Nothing to remove", folder.LastPruneMessage);
         _clock.Advance(TimeSpan.FromDays(23));
-        Assert.Equal(2, await _maintenance.RunDueAsync()); // prune again, and the monthly check
+        Assert.Equal(3, await _maintenance.RunDueAsync()); // prune again, and the monthly checks
     }
 
     [Fact]
@@ -188,7 +190,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         await using (await device.LockAsync(exclusive: false, "backup of /home on laptop"))
         {
             // A backup is running: the prune waits; the check (read-only) shares the repository with it.
-            Assert.Equal(1, await _maintenance.RunDueAsync());
+            Assert.Equal(2, await _maintenance.RunDueAsync()); // the check, and the stored files
             Assert.Null(folder.LastPruneAt);
             Assert.True(folder.LastCheckOk);
             Assert.Equal(before, DataSize(folder));
@@ -202,7 +204,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         _clock.Advance(TimeSpan.FromDays(31));
         var lastCheck = folder.LastCheckAt;
         await using (await device.LockAsync(exclusive: true, "prune"))
-            Assert.Equal(0, await _maintenance.RunDueAsync());
+            Assert.Equal(1, await _maintenance.RunDueAsync()); // the stored files
         Assert.Equal(lastCheck, folder.LastCheckAt);
         Assert.Equal(2, await _maintenance.RunDueAsync());
     }
@@ -212,7 +214,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
     {
         var folder = await NewFolderAsync("laptop");
         await BackUpTwiceAndForgetTheFirstAsync(folder);
-        Assert.Equal(2, await _maintenance.RunDueAsync());
+        Assert.Equal(3, await _maintenance.RunDueAsync());
         Assert.True(folder.LastCheckOk);
 
         var pack = Directory.EnumerateFiles(Path.Combine(RepositoryPath(folder), "data"), "*", SearchOption.AllDirectories)
@@ -241,7 +243,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var fine = await NewFolderAsync("fine");
         Directory.Delete(RepositoryPath(broken), recursive: true);
 
-        Assert.Equal(4, await _maintenance.RunDueAsync());
+        Assert.Equal(6, await _maintenance.RunDueAsync());
         Assert.False(broken.LastPruneOk);
         Assert.StartsWith("Could not open the repository", broken.LastPruneMessage);
         Assert.False(broken.LastCheckOk);
@@ -256,7 +258,9 @@ public class FolderMaintenanceTests : IAsyncLifetime
         var e2e = await NewFolderAsync("secret", FolderEncryption.EndToEnd);
         e2e.RepositoryReady = true;
 
-        Assert.Equal(0, await _maintenance.RunDueAsync());
+        Assert.Equal(1, await _maintenance.RunDueAsync()); // an end-to-end folder's stored files need no key to be checked
+        Assert.True(e2e.LastFileCheckOk, e2e.LastFileCheckMessage);
+        Assert.Null(off.LastFileCheckAt);
         Assert.Null(off.LastPruneAt);
         Assert.Null(off.LastCheckAt);
         Assert.Null(e2e.LastPruneAt);

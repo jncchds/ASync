@@ -25,6 +25,10 @@ public static class MaintenanceSchedule
         ? IsDue(folder.PruneIntervalDays, folder.LastPruneAt, folder.LastPruneOk, now)
         : IsDue(folder.CheckIntervalDays, folder.LastCheckAt, folder.LastCheckOk, now);
 
+    /// <summary>The check of the stored files: with the integrity check's interval, but daily while files are left without a hash.</summary>
+    public static bool IsFileCheckDue(Folder folder, DateTime now) =>
+        IsDue(folder.FilesWithoutHash > 0 ? Math.Min(folder.CheckIntervalDays, 1) : folder.CheckIntervalDays, folder.LastFileCheckAt, folder.LastFileCheckOk, now);
+
     /// <summary>Folders with a repository that can be maintained at all.</summary>
     public static bool Applies(Folder folder) => folder.Mode == SyncMode.Backup && folder.RepositoryReady;
 }

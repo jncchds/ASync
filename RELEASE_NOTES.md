@@ -22,6 +22,13 @@
 - **Apps that are too old for the server are told to update:** the server knows the oldest app version it works with (1.0.0 now) and you can raise
   it with `Clients__MinimumVersion`. An older app cannot sync until it is updated: it says so in a banner with the way to update, and once in a
   notification; the Devices page marks it *Update needed*. Released apps before 1.10 show the reason as the error of their syncs.
+- **Every stored file is kept with its hash:** the server records a SHA-256 of each file it stores and compares it in three places. An upload that
+  arrives damaged, or changed while it was being sent, is not stored but sent again. A download that is not what was stored is refused, and the
+  file on the device stays. And the scheduled verification now reads the real files, in folders of every type, Two-way and Mirror
+  included (*Edit → Advanced*: every 30 days, 10% each time, the files not read for longest first). Before, it compared the files of a Backup folder
+  only by size and date, so *Verified* did not notice content that had gone bad. Damaged files are named on the folder's pill and in an alert.
+  Files that are already there are read once to record their hash (up to an hour a day per folder); in Backup folders they are compared with
+  the newest snapshot first. Changes made outside ASync, in Nextcloud for example, are not taken for damage.
 - **Clearer stop lines and folder sizes:** a run stopped for its Wi-Fi-only condition now says what the device saw at that moment (mobile
   data, a Wi-Fi that counts as metered, or a metered network), so it no longer seems to contradict the device's status at the end of the
   line, and the log no longer reads "stopped: Stopped: …". Open-layout Backup folders (photos) show their files and snapshots ("no

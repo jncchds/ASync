@@ -531,6 +531,8 @@ export interface Folder {
   checkReadDataPercent: number
   lastPrune: MaintenanceStatus | null
   lastCheck: MaintenanceStatus | null
+  /** The server's check of the stored files against their hashes (folders of every type). */
+  lastFileCheck: MaintenanceStatus | null
   /** Folders encrypted with the server's key: when the current recovery key was made (null = none yet). */
   recoveryKeyCreatedAt: string | null
   /** Only in the answer that created the folder: its recovery key, shown once. */

@@ -31,7 +31,8 @@ public class QuotaExceededException(string message) : Exception(message);
 /// <see cref="UsageService"/>); continuing an unfinished one is never refused.
 /// </remarks>
 public class UploadService(IUploadSessionRepository sessions, UploadLimits limits, FolderBackendCache backends, TimeProvider clock,
-    ILogger<UploadService> logger, UsageService usage, IMemoryCache cache, IDataProtectionProvider dataProtection)
+    ILogger<UploadService> logger, UsageService usage, IMemoryCache cache, IDataProtectionProvider dataProtection,
+    FileHashes hashes)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -158,6 +159,7 @@ public class UploadService(IUploadSessionRepository sessions, UploadLimits limit
             await sessions.DeleteAsync(session.Id);
             throw new UploadGoneException();
         }
+        await hashes.WrittenAsync(folder, backend, session.Path, session.Size, ContentHash.OfParts(parts.Select(p => Convert.FromHexString(p.Sha256))), session.PartSize, ct);
         await sessions.DeleteAsync(session.Id);
         logger.LogInformation(LogEvents.Internal, "Upload {Id} by device {DeviceId} completed: {Path} ({Size} bytes) for folder {FolderId}", session.Id, deviceId,
             session.Path, session.Size, session.FolderId);

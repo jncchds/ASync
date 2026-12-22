@@ -488,8 +488,10 @@ by a two-way one. To encrypt the folder later, use *Convert…*; Nextcloud then 
   no redirects, 10-second timeout). Like storage back-ends, they can point at machines on the server's own
   network. That is fine when you trust your users; don't offer ASync to strangers without a firewall rule for
   the server's outgoing traffic.
-- A scheduled verification reads back only a sample of the data. `async-cli check --read-data 100` reads
-  all of it.
+- The server keeps a hash of every stored file and verifies the files of all folders with it. A scheduled verification reads a sample (10% every
+  30 days, the files not read for longest first; *Edit → Advanced*; 100% reads everything each time). `async-cli check --read-data 100` reads all of
+  a Backup folder's history, not its current files.
+- Devices notice changes by a file's size and date. A program that changes a file and keeps both (some encrypted containers can) is not noticed.
 - End-to-end encrypted folders are only pruned and verified while one of their devices runs `async-cli run`
   with the folder unlocked.
 - Devices that share a Backup folder need roughly correct clocks (within half an hour). A device whose clock

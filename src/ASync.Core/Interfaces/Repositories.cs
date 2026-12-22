@@ -108,6 +108,8 @@ public interface IFolderRepository
     Task<List<Folder>> GetOnBackendAsync(int storageBackendId);
     /// <summary>Backup folders whose repository the server can open (Transport encryption), with their back-end.</summary>
     Task<List<Folder>> GetServerMaintainedAsync();
+    /// <summary>Folders whose stored files have hashes to check, with their back-end: all but Backup folders in the repository layout.</summary>
+    Task<List<Folder>> GetWithFileHashesAsync();
     /// <summary>Every folder with its devices (each with its <c>Device</c>), for overdue detection.</summary>
     Task<List<Folder>> GetAllWithDevicesAsync();
     Task<Folder> AddAsync(Folder folder);
@@ -117,6 +119,17 @@ public interface IFolderRepository
     /// <summary>Deletes the folder and, in the same transaction, adds the job that removes its stored data.</summary>
     Task DeleteAsync(Folder folder, PurgeJob? purge = null);
     Task RemoveDeviceAsync(FolderDevice membership);
+}
+
+/// <summary>The hashes of stored files (<see cref="FileHash"/>).</summary>
+public interface IFileHashRepository
+{
+    Task<FileHash?> GetAsync(int folderId, string path);
+    Task<List<FileHash>> GetAllAsync(int folderId);
+    /// <summary>Adds the file's hash or replaces the one at its path.</summary>
+    Task SaveAsync(FileHash hash);
+    Task DeleteAsync(int folderId, IReadOnlyCollection<string> paths);
+    Task ClearAsync(int folderId);
 }
 
 /// <summary>Plain folders' change logs (<see cref="FolderChange"/>).</summary>

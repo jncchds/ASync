@@ -9,4 +9,7 @@ public interface IContentHashing
 {
     /// <summary>The file's SHA-256 (32 bytes), or null when it is not there.</summary>
     Task<byte[]?> Sha256Async(string path, CancellationToken ct = default);
+
+    /// <summary>The hash recorded when the file was stored, without reading the file; null when there is none.</summary>
+    Task<RecordedHash?> RecordedAsync(string path, CancellationToken ct = default);
 }

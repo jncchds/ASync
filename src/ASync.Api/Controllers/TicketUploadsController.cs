@@ -19,7 +19,7 @@ namespace ASync.Api.Controllers;
 /// </summary>
 [ApiController]
 public class TicketUploadsController(IFolderRepository folders, IDeviceRepository devices, FolderBackendCache backends, UploadTickets tickets,
-    UploadLimits limits, UsageService usage, FolderChangeLog changes, UploadService uploads, FolderLeaseService leases) : ControllerBase
+    UploadLimits limits, UsageService usage, FolderChangeLog changes, UploadService uploads, FolderLeaseService leases, FileHashes hashes) : ControllerBase
 {
     private const long MemoryBufferLimit = 8 * 1024 * 1024;
 
@@ -90,6 +90,7 @@ public class TicketUploadsController(IFolderRepository folders, IDeviceRepositor
             if (await ThereAsync(backend, grant, ct) is { } meanwhile) return meanwhile;
             buffer.Position = 0;
             await backend.WriteAsync(grant.Path, buffer, DateTimeOffset.FromUnixTimeMilliseconds(grant.Mtime), ct);
+            await hashes.WrittenAsync(folder, backend, grant.Path, grant.Size, Convert.FromHexString(grant.Sha256), 0, ct);
             await usage.RecordAcceptedAsync(folder.Id, grant.Size);
             await changes.RecordAsync(folder, grant.DeviceId, grant.Path);
             return NoContent();

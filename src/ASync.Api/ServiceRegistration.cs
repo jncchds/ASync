@@ -65,6 +65,9 @@ public static class ServiceRegistration
         services.AddScoped<UploadService>();
         services.AddScoped<IFolderChangeRepository, FolderChangeRepository>();
         services.AddScoped<FolderChangeLog>();
+        services.AddScoped<IFileHashRepository, FileHashRepository>();
+        services.AddScoped<FileHashes>();
+        services.AddScoped<FileCheckService>();
         services.AddHostedService<CleanupScheduler>();
 
         services.AddSingleton<MaintenanceOptions>();

@@ -41,9 +41,9 @@ public class Folder : IUserOwned
     public DateTime? RecoveryKeyCreatedAt { get; set; }
     /// <summary>Backup folders: days between prunes (forgotten snapshots free space). 0 = never.</summary>
     public int PruneIntervalDays { get; set; } = MaintenanceDefaults.PruneIntervalDays;
-    /// <summary>Backup folders: days between integrity checks. 0 = never.</summary>
+    /// <summary>Days between integrity checks: of a Backup folder's repository, and of every folder's stored files. 0 = never.</summary>
     public int CheckIntervalDays { get; set; } = MaintenanceDefaults.CheckIntervalDays;
-    /// <summary>The share of packs (0–100) a scheduled check downloads and verifies.</summary>
+    /// <summary>The share of packs, and of the stored files' bytes (0–100), a scheduled check reads and verifies.</summary>
     public int CheckReadDataPercent { get; set; } = MaintenanceDefaults.CheckReadDataPercent;
     /// <summary>
     /// Wait after local changes (TwoWay and Mirror Upload): a run starts once no file changed for this many seconds
@@ -72,6 +72,12 @@ public class Folder : IUserOwned
     public bool? LastCheckOk { get; set; }
     public string? LastCheckMessage { get; set; }
     public string? LastCheckBy { get; set; }
+    /// <summary>The server's last check of the stored files against their hashes (<see cref="FileHash"/>), for folders of every type.</summary>
+    public DateTime? LastFileCheckAt { get; set; }
+    public bool? LastFileCheckOk { get; set; }
+    public string? LastFileCheckMessage { get; set; }
+    /// <summary>Files that check did not get to, which have no hash yet: it goes on the next day.</summary>
+    public int FilesWithoutHash { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 

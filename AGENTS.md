@@ -544,6 +544,25 @@ and the server skips the folder's prune and check. Going to `Transport` makes th
 start; the recovery key is shown once. An earlier version's Mirror or TwoWay folder without `layout.json` is adopted
 first.
 
+### Hashes of stored files
+
+`FileHash` (table `FileHashes`, key folder + SHA-256 of the path): size, modification time as the storage tells it, and SHA-256 **of the bytes as stored**, so
+encrypted folders, end-to-end ones too, are checked without a key. For a file uploaded in parts it is the SHA-256 of the parts' hashes with `PartSize`
+(`Engine/Storage/ContentHash`), known without reading the file again. Not kept for `.async/history/` (packs are named by their hash) and
+repository-layout folders.
+- **Recorded** by `FileHashes` in the gateway: single PUTs, ticket uploads, completed part uploads; it follows `move` (incoming → place →
+  versions/trash) and `delete`. What the server writes itself (conversions) clears the folder's hashes; the next check records them.
+- **Uploads:** the device sends `X-Content-SHA256` with a single PUT too; another content is answered 422 and sent again, so a small file that
+  changes while it is sent is never stored mixed. A large one can be, until the next run sees its new time and replaces it.
+- **Downloads:** reads carry `X-File-SHA256: <hash>;<size>;<mtime>;<part size>`. `FolderSyncer` compares it when size and time are those of the version it
+  downloads; a mismatch fails that file and leaves the local one alone. (Encrypted folders authenticate the content anyway.)
+- **The check** (`FileCheckService`, run by `FolderMaintenanceService` with the folder's `CheckIntervalDays` and `CheckReadDataPercent`, for every type):
+  same time but another size or hash = damaged (read twice first); another time = changed outside ASync, recorded anew. The files not read for
+  longest go first. Files without a hash are read once, at most an hour per check, continued daily (`Folder.FilesWithoutHash`); a Backup folder's are
+  compared with the newest snapshot's file ids, so damage from before is found. Result in `LastFileCheck*`, the folder's pill and the
+  `CheckFailed` alert.
+- **Not covered:** devices still notice local changes by size and time. A program that changes a file and puts both back is not seen.
+
 ### Old formats (existing folders and conversion only)
 
 New folders never get the repository layout, and nothing writes a new repository. What remains of it is reachable only

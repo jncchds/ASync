@@ -121,10 +121,13 @@ public static class AlertRules
                     findings.Add(finding);
             }
 
-            if (folder.Mode != SyncMode.Backup) continue;
             watched.Add(SubjectOf(AlertKind.CheckFailed, folder.Id, null));
+            if (folder.LastFileCheckOk == false)
+                findings.Add(new AlertFinding(AlertKind.CheckFailed, folder.Id, null, folder.Name, null,
+                    $"The check of the stored files {When(folder.LastFileCheckAt)} found problems: {folder.LastFileCheckMessage ?? "no details"}"));
+            if (folder.Mode != SyncMode.Backup) continue;
             watched.Add(SubjectOf(AlertKind.PruneFailed, folder.Id, null));
-            if (folder.LastCheckOk == false)
+            if (folder.LastCheckOk == false && folder.LastFileCheckOk != false) // one incident per folder
                 findings.Add(new AlertFinding(AlertKind.CheckFailed, folder.Id, null, folder.Name, null,
                     $"The integrity check{By(folder.LastCheckBy)} {When(folder.LastCheckAt)} found problems: {folder.LastCheckMessage ?? "no details"}"));
             if (folder.LastPruneOk == false)

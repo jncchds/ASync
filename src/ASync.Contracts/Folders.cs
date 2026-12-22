@@ -30,7 +30,7 @@ public record FolderDto(
     DateTime? RecoveryKeyCreatedAt = null, string? RecoveryKey = null, FolderUsageDto? Usage = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
     int FullRescanHours = ChangeDelayDefaults.FullRescanHours, FolderLayout Layout = FolderLayout.Repository, string? PathTemplate = null,
-    FolderConversionDto? Conversion = null);
+    FolderConversionDto? Conversion = null, MaintenanceStatusDto? LastFileCheck = null);
 
 /// <summary>What a conversion job changes (<c>docs/design/open-layout.md</c>, section 9).</summary>
 public enum ConversionKind

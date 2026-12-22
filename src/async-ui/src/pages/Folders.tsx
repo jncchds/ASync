@@ -47,7 +47,7 @@ function FolderSize({ usage, backup, open }: { usage: FolderUsage | null; backup
 }
 
 /**
- * A folder's one state pill: an end-to-end folder not set up yet; for a Backup folder, what needs doing or failed first (verify or freeing space failed, no
+ * A folder's one state pill: an end-to-end folder not set up yet; then what needs doing or failed (verify; for a Backup folder also freeing space, no
  * recovery key), else when it was last verified. The details are in its title.
  */
 function HealthPill({ f }: { f: Folder }) {
@@ -55,13 +55,21 @@ function HealthPill({ f }: { f: Folder }) {
     return f.encryption === 'EndToEnd'
       ? <StatusPill tone="warning" title="Set it up on one of its devices: the app asks for a passphrase (or async-cli init-encryption). Keep the passphrase and recovery key safe.">Not set up yet</StatusPill>
       : null
-  if (f.mode !== 'Backup') return null
+  const files = f.lastFileCheck
+  const filesLine = files
+    ? 'Stored files checked' + (files.ok ? ' ' : ' (failed) ') + formatDate(files.at) + (files.message ? ': ' + files.message : '')
+    : 'Stored files not checked yet'
+  if (files && !files.ok)
+    return <StatusPill tone="danger" title={filesLine}>⚠ Verify failed</StatusPill>
+  if (f.mode !== 'Backup')
+    return files ? <StatusPill tone="success" title={filesLine}>✓ Verified {relativeTime(files.at)}</StatusPill> : null
   const by = (s: { by: string | null }) => s.by ? ` by ${s.by}` : ''
   const lines = [
     f.lastCheck ? `Verified${f.lastCheck.ok ? '' : ' (failed)'} ${formatDate(f.lastCheck.at)}${by(f.lastCheck)}${f.lastCheck.message ? `: ${f.lastCheck.message}` : ''}` : 'Not verified yet',
     f.lastPrune ? `Space freed${f.lastPrune.ok ? '' : ' (failed)'} ${formatDate(f.lastPrune.at)}${by(f.lastPrune)}${f.lastPrune.message ? `: ${f.lastPrune.message}` : ''}` : 'Space not freed yet',
     `Verify ${f.checkIntervalDays > 0 ? `every ${plural(f.checkIntervalDays, 'day')}` : 'off'}, free space ${f.pruneIntervalDays > 0 ? `every ${plural(f.pruneIntervalDays, 'day')}` : 'off'} (Edit → Advanced).`,
   ]
+  if (f.layout === 'Open') lines.unshift(filesLine)
   const title = lines.join('\n')
   if (f.lastCheck && !f.lastCheck.ok)
     return <StatusPill tone="danger" title={`${title}\nSome backups in this folder may not restore.`}>⚠ Verify failed</StatusPill>

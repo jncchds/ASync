@@ -667,6 +667,8 @@ public sealed class FolderSyncer
         // next one, even after a restart) continues from what is already here with a ranged read.
         var temp = $"{LocalMeta}/tmp/{TransferKey(path, r.Size, r.Modified)}.part";
         var done = false;
+        RecordedHash? recorded = null;
+        var asked = false; // a read from the server said what hash the file should have, or that none is known
         try
         {
             for (var attempt = 1; ; attempt++)
@@ -681,6 +683,7 @@ public sealed class FolderSyncer
                         await using var input = system is null
                             ? await _remote.Backend.OpenReadAsync(PlainStore.CheckPath(path), have, ct: ct)
                             : await system.OpenReadAsync(path, r.Size, r.Modified, have, ct);
+                        if (input is IHasRecordedHash known) (recorded, asked) = (known.Recorded, true);
                         await using var output = _tree.OpenAppend(temp);
                         if (Progress is null)
                         {
@@ -712,6 +715,18 @@ public sealed class FolderSyncer
             {
                 _tree.DeleteFile(temp);
                 throw new IOException("The download did not match the size on the storage; it will be tried again next time.");
+            }
+            // Read from elsewhere (fetched by the system), or complete before this run: ask.
+            if (!asked && r.Size > 0 && _remote.Backend is IContentHashing hashing) recorded = await hashing.RecordedAsync(PlainStore.CheckPath(path), ct);
+            if (recorded is not null && recorded.Size == r.Size && recorded.Modified == r.Modified)
+            {
+                byte[] content;
+                await using (var stream = _tree.OpenRead(temp)) content = await ContentHash.ComputeAsync(stream, recorded.PartSize, ct: ct);
+                if (!string.Equals(Convert.ToHexStringLower(content), recorded.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    _tree.DeleteFile(temp);
+                    throw new IOException("The download is not the file that was stored: it was damaged on the way or on the storage. The file here was left as it is.");
+                }
             }
             // Trees that cannot set modification times (Android's document trees) keep the time of the download: the
             // sync state records what the file has afterwards, so it does not look changed next time.
