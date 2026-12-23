@@ -14,6 +14,8 @@
 - **Backups start uploading much sooner:** new files no longer wait until the folder's snapshots are read (a minute on a phone with a long
   history). The history is read beside the uploads, several files at a time, and a run with new photos lists the storage once instead of twice. A run
   that is stopped early has sent something.
+- **iPhone: the next uploads are always ready:** a backup keeps a list of the next 1,000 new files. Whenever ASync runs, even for seconds, it gives the first of
+  them to iOS at once, before it looks at the server's file list. Nothing is ever overwritten that way.
 - **iPhone: a sync is no longer stopped while ASync is open:** when iOS ended the permission to go on in the background, or a wake-up's time was over, ASync
   stopped its syncs even on the screen. iOS is also told about progress while there is no file to count yet.
 - **A stopped sync says what stopped it,** in the message and in the activity log. The advice to ignore a run condition only appears when a condition was

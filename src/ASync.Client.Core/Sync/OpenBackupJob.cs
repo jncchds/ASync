@@ -71,6 +71,8 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
 
     private async Task<Result> RunAsync(Lazy<Task<KnownHistory>> history, RunProgress? progress, CancellationToken ct)
     {
+        var next = HandOff is null ? null : NextUploads.Load(stateDirectory);
+
         // The storage is asked first while the history is not there yet: a new file has nothing to preserve, and does not wait for it.
         async Task<bool> PreserveAsync(string path, CancellationToken token)
         {
@@ -88,10 +90,12 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
             Listed = listed,
             Partial = partial,
             HandOff = HandOff,
+            Next = next,
         }) { Progress = progress }.RunAsync(ct);
 
         var photos = local as MediaTree;
         var media = photos is null ? null : OpenMedia.Load(stateDirectory);
+        if (next is { Files.Count: > 0 }) await HandOverNextAsync(next, photos, media, progress, ct);
         // Gives new photos their places; the storage's listing it made for that serves the sync too.
         async Task<(IReadOnlyList<StorageEntry>, IReadOnlyCollection<HandedUpload>)?> PlaceAsync(MediaTree tree)
         {
@@ -148,6 +152,29 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
         progress?.Step("Applying the retention policy");
         var forgotten = await new RepositoryMaintenance(open.History).ForgetAsync(BackupJob.Policy(folder), ct);
         return new Result(sync, new BackupJobResult(snapshot, forgotten.Count, Unchanged: false) { Scan = sync.Scan });
+    }
+
+    /// <summary>
+    /// What the last run would have sent next goes to the system before anything else: nothing of the storage has to be known for it (the
+    /// server refuses a path that has another file, and the comparison below then decides).
+    /// </summary>
+    private async Task HandOverNextAsync(NextUploads next, MediaTree? photos, OpenMedia? media, RunProgress? progress, CancellationToken ct)
+    {
+        progress?.Step("Handing the next files to the system");
+        var tree = local;
+        if (photos is not null)
+        {
+            // What is known of the library now, where earlier runs placed it.
+            var known = photos.Partial();
+            known.Placement = media!.Assets.ToDictionary(a => a.Key, a => a.Value.Path, StringComparer.Ordinal);
+            tree = known;
+        }
+        var excludes = new Glob(folder.AllExcludes);
+        var synced = SyncState.Load(Path.Combine(stateDirectory, FolderSyncer.StateFile)).Files;
+        var taken = await next.OfferAsync(HandOff!,
+            path => !excludes.Matches(path) && tree.Stat(path) is { IsFile: true } l ? (l.Size, l.Modified) : null,
+            synced.ContainsKey, tree.OpenRead, ct);
+        progress?.Detail($"{taken:N0} file{(taken == 1 ? "" : "s")}");
     }
 
     /// <summary>Whether the live file at <paramref name="path"/> is this photo (a tree adopted with the folder).</summary>

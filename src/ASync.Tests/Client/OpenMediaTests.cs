@@ -113,6 +113,7 @@ public sealed class OpenMediaTests : IDisposable
         private readonly Dictionary<string, (HandedUpload File, byte[] Bytes)> _files = [];
         public int Offers { get; private set; }
         public bool HasRoom => false;
+        public List<string> Taken { get; } = [];
         public IReadOnlyCollection<HandedUpload> Current => [.. _files.Values.Select(f => f.File)];
         public bool ArriveAtOnce { get; init; }
 
@@ -126,6 +127,7 @@ public sealed class OpenMediaTests : IDisposable
                 await using (var s = open(f.Path)) await s.CopyToAsync(buffer, ct);
                 _files[f.Path] = (new HandedUpload(f.Path, f.Size, f.Modified, Done: false), buffer.ToArray());
                 taken.Add(f.Path);
+                Taken.Add(f.Path);
             }
             if (ArriveAtOnce) await Arrive();
             return taken;
@@ -266,6 +268,75 @@ public sealed class OpenMediaTests : IDisposable
         using var bytes = new MemoryStream();
         await kept.CopyToAsync(bytes);
         Assert.Equal(TestData.Random(3_000, 1), bytes.ToArray()); // moved into the history
+    }
+
+    [Fact]
+    public async Task TheNextRun_HandsOverWhatWasNext_BeforeItAsksTheStorageAnything_AndNothingTwice()
+    {
+        for (var i = 1; i <= 9; i++) _lib.Add($"IMG_{i}.JPG", TestData.Random(3_000, i), March.AddHours(i), [], id: $"p{i}");
+        _lib.ScanPerSlice = 9; // as on the iPhone: what was read once is known at the next start
+        var open = await CreateAsync();
+        // The system takes two, the run is stopped after it sent one itself: six are next.
+        using var stop = new CancellationTokenSource();
+        var system = new FakeHandOff(open.Live, takes: 2);
+        var reads = 0;
+        _lib.Reading = _ => { if (++reads == 4) stop.Cancel(); };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Job(open, system).RunAsync(ct: stop.Token));
+        _lib.Reading = null;
+        Assert.Equal(["2026/03/IMG_1.JPG", "2026/03/IMG_2.JPG"], system.Taken);
+        var sent = (await LiveFilesAsync(open)).Where(f => !f.StartsWith('.')).ToList();
+        var next = NextUploads.Load(_state.Path).Files.Select(f => f.Path).ToList();
+        Assert.Contains("2026/03/IMG_3.JPG", sent);
+        Assert.DoesNotContain(next, sent.Contains);
+        Assert.DoesNotContain(next, system.Taken.Contains);
+        Assert.Equal(9, sent.Count + next.Count + 2);
+
+        // One of them is deleted on the phone. The storage does not answer its listing: the others go to the system all the same.
+        var gone = next[^1];
+        _lib.Remove($"p{gone[^5]}");
+        await system.Arrive();
+        var hangs = new HangingListing(new LocalBackend(_storage.Path));
+        var later = new FakeHandOff(open.Live, takes: 3);
+        using var over = new CancellationTokenSource();
+        var run = Job(await OpenFolder.OpenUnencryptedAsync(hangs), later).RunAsync(ct: over.Token);
+        await hangs.Asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(next.Take(3), later.Taken);
+        Assert.Equal(next.Skip(3).Where(p => p != gone), NextUploads.Load(_state.Path).Files.Select(f => f.Path));
+        over.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        // A run that gets through hands over the rest, and nothing is next any more.
+        await later.Arrive();
+        Assert.Equal(2, (await Job(open, later).RunAsync()).Sync.HandedOff);
+        Assert.Empty(NextUploads.Load(_state.Path).Files);
+        await later.Arrive();
+        var last = await Job(open, later).RunAsync();
+        Assert.Empty(last.Sync.Errors);
+        Assert.Equal(8, (await LiveFilesAsync(open)).Count(f => !f.StartsWith('.')));
+        Assert.Empty(NextUploads.Load(_state.Path).Files);
+        Assert.Equal(later.Taken.Count, later.Taken.Distinct().Count());
+    }
+
+    /// <summary>Never answers a listing of the whole folder.</summary>
+    private sealed class HangingListing(IStorageBackend inner) : IStorageBackend
+    {
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<StorageEntry?> StatAsync(string path, CancellationToken ct = default) => inner.StatAsync(path, ct);
+        public async IAsyncEnumerable<StorageEntry> ListAsync(string directory, bool recursive = false,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            if (directory.Length == 0 && recursive)
+            {
+                Asked.TrySetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            await foreach (var e in inner.ListAsync(directory, recursive, ct)) yield return e;
+        }
+        public Task<Stream> OpenReadAsync(string path, long offset = 0, long? length = null, CancellationToken ct = default) => inner.OpenReadAsync(path, offset, length, ct);
+        public Task WriteAsync(string path, Stream content, DateTimeOffset? lastModified = null, CancellationToken ct = default) => inner.WriteAsync(path, content, lastModified, ct);
+        public Task DeleteAsync(string path, CancellationToken ct = default) => inner.DeleteAsync(path, ct);
+        public Task MoveAsync(string from, string to, CancellationToken ct = default) => inner.MoveAsync(from, to, ct);
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
     [Fact]

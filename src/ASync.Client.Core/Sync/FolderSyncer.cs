@@ -76,6 +76,8 @@ public sealed record SyncOptions
     public bool Partial { get; init; }
     /// <summary>Takes uploads of new files over, so they go on without the app (Backup folders on iOS). Null: the run does them all.</summary>
     public IUploadHandOff? HandOff { get; init; }
+    /// <summary>Kept up to date with the new files that would go next (<see cref="HandOff"/>), for the start of the next run.</summary>
+    public NextUploads? Next { get; init; }
     /// <summary>
     /// The storage's files, listed moments ago by the caller, with <see cref="IUploadHandOff.Current"/> from before that listing: the
     /// run does not list them again. Null: it lists them itself.
@@ -140,6 +142,7 @@ public class SyncRefusedException(string message) : Exception(message);
 public sealed class FolderSyncer
 {
     private const string LocalMeta = ".async";
+    internal const string StateFile = "sync-state.json";
     private readonly PlainStore _remote;
     private readonly ILocalTree _tree;
     private readonly string _statePath;
@@ -158,7 +161,7 @@ public sealed class FolderSyncer
     {
         _remote = new PlainStore(remote, options.Preserve);
         _tree = local;
-        _statePath = Path.Combine(stateDirectory, "sync-state.json");
+        _statePath = Path.Combine(stateDirectory, StateFile);
         _options = options;
         _excludes = new Glob(options.Excludes);
         if (options.Mode == SyncMode.Backup && options.Preserve is null) throw new ArgumentException("A Backup folder's sync needs its history store.");
@@ -370,6 +373,13 @@ public sealed class FolderSyncer
     private async Task<SyncResult> ExecutePlanAsync(List<(string Path, Action Action)> plan, Dictionary<string, LocalFile> local,
         Dictionary<string, RemoteFile> remote, SyncResult result, CancellationToken ct)
     {
+        try { return await ExecuteAllAsync(plan, local, remote, result, ct); }
+        finally { _options.Next?.Save(); } // also when the run is stopped
+    }
+
+    private async Task<SyncResult> ExecuteAllAsync(List<(string Path, Action Action)> plan, Dictionary<string, LocalFile> local,
+        Dictionary<string, RemoteFile> remote, SyncResult result, CancellationToken ct)
+    {
         // Over the quota, the first refused upload says so and the rest are not tried this run (each would be refused);
         // downloads and deletions go on.
         var refusedByQuota = 0;
@@ -486,13 +496,18 @@ public sealed class FolderSyncer
         var offered = offer.Select(o => o.Path).ToHashSet(StringComparer.Ordinal);
         offer.AddRange(plan.Skip(from).Where(p => p.Action == Action.Upload && !result.Pending.Contains(p.Path) && !offered.Contains(p.Path) && !_notHandedOver.Contains(p.Path) && !remote.ContainsKey(p.Path) && !_state.Files.ContainsKey(p.Path) && !_tree.AlwaysRead(p.Path))
             .Select(p => new OfferedUpload(p.Path, local[p.Path].Size, local[p.Path].Modified)));
-        if (offer.Count == 0) return [];
+        if (offer.Count == 0)
+        {
+            _options.Next?.Set([]);
+            return [];
+        }
         Progress?.Step("Handing new files to the system");
         var taken = (await handOff.OfferAsync(offer, OpenLocal, ct)).ToHashSet(StringComparer.Ordinal);
         result.Pending.UnionWith(taken);
         _uploadedSinceOffer = false;
         // With room left, what was not taken cannot be (unreadable now, too large for the server): not asked again in this run.
         if (handOff.HasRoom) _notHandedOver.UnionWith(offer.Skip(known).Select(o => o.Path).Where(o => !taken.Contains(o)));
+        _options.Next?.Set(offer.Skip(known).Where(o => !taken.Contains(o.Path) && !_notHandedOver.Contains(o.Path)));
         Progress?.Detail(Count(taken.Count, "file"));
         if (taken.Count < offer.Count - known) Progress?.Step("Uploading the rest");
         return taken;
@@ -692,6 +707,7 @@ public sealed class FolderSyncer
         result.Uploaded++;
         result.Bytes += l.Size;
         _uploadedSinceOffer = true;
+        _options.Next?.Sent(path);
     }
 
     /// <summary>The run uploaded a file itself since it last offered any to the system.</summary>

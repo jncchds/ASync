@@ -3175,6 +3175,11 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   or not at all; a run with nothing but pending files saves no snapshot. Contacts and Calendars folders are not handed over (small files). The body is written
   to a file first, encrypted for Transport/EndToEnd folders; larger files go in parts (below). The tickets come in batches of 1, 2, 4,
   8 files, so that the first upload starts at once.
+- **What goes next is kept** (`NextUploads`, `next-uploads.json` in the folder's state directory; Backup folders with a hand-off): the first 1000 new
+  files of the plan the system did not take, written whenever a run offers files, as it uploads, and when it ends or is stopped. The next run offers them
+  first (`OpenBackupJob.HandOverNextAsync`), before the library's next slice, the history and the storage's listing, so a wake-up of seconds refills iOS's
+  queue. Only a hint: dropped are files that changed or left this device or the folder, and those the sync state or the queue has; the server refuses a path
+  that has another file (409), and the comparison decides. A file the system could not take although later ones went (only in iCloud) moves to the end.
 - **Large files go in parts** (over 64 MB; `GatewayHandOff.OfferPartsAsync`), so no limit on the temporary space limits a file. `POST
   storage/ticket-uploads` starts (or continues) an `UploadSession` at the file's **final** path (`ByTickets`: kept 7 days without a new part, not 24
   hours; parts of 32 MB), `POST …/{id}/tickets` gives a ticket per part (part number, size, hash), and the same `PUT /api/ticket-uploads` stores it:
