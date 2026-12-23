@@ -109,13 +109,28 @@ public sealed record SmbStorageSettings(string Host, string Share, string? Path,
 /// <paramref name="CheckFailures"/>: failed checks in a row (periodic and manual). <paramref name="UserQuotaBytes"/>: on a
 /// shared back-end, how much each user may keep there (null = no limit of its own). <paramref name="UsedBytes"/>: what the
 /// caller's folders use on it; <paramref name="TotalUsedBytes"/>: every user's together (admins only, else null).
+/// <paramref name="UserFolders"/>: how a shared back-end names each user's directory.
 /// </summary>
 public record StorageBackendDto(
     int Id, string Name, StorageBackendType Type, StorageSettings Settings, string[] SecretsSet, string Description, bool Shared,
     bool CanEdit, DateTime CreatedAt, DateTime? LastCheckedAt, bool? LastCheckOk, string? LastCheckError,
-    int CheckFailures = 0, long? UserQuotaBytes = null, long UsedBytes = 0, long? TotalUsedBytes = null);
+    int CheckFailures = 0, long? UserQuotaBytes = null, long UsedBytes = 0, long? TotalUsedBytes = null,
+    UserFolderLayout UserFolders = UserFolderLayout.UserId);
 
-public record SaveStorageBackendRequest(string Name, StorageSettings Settings, bool Shared = false);
+/// <summary>How a shared back-end names the directory each user's folders are in.</summary>
+public enum UserFolderLayout
+{
+    /// <summary><c>users/5</c>: the only one before 1.11.</summary>
+    UserId,
+    /// <summary><c>alice</c>, directly in the back-end's root.</summary>
+    UserName,
+}
+
+/// <param name="UserFolders">Shared back-ends: how users' directories are named (null: the server's default for a new one, unchanged
+/// for an existing one). It applies to new folders; existing ones stay where they are until they are moved.</param>
+/// <param name="DataMoved">Confirms a new path for a back-end that holds folders: the files are there already.</param>
+public record SaveStorageBackendRequest(string Name, StorageSettings Settings, bool Shared = false, UserFolderLayout? UserFolders = null,
+    bool DataMoved = false);
 
 public record StorageTestRequest(StorageSettings Settings, int? BackendId = null);
 

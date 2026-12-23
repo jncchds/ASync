@@ -50,4 +50,7 @@ public class UploadSessionRepository(AppDbContext db) : IUploadSessionRepository
         db.UploadSessions.Include(s => s.Folder!).ThenInclude(f => f.StorageBackend)
             .Where(s => s.UpdatedAt < idleSince)
             .ToListAsync();
+
+    public Task<List<UploadSession>> GetForFolderAsync(int folderId) =>
+        db.UploadSessions.AsNoTracking().Where(s => s.FolderId == folderId).ToListAsync();
 }

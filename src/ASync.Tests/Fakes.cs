@@ -73,6 +73,22 @@ internal sealed class FakeDeviceRepository(FakeUserRepository users) : IDeviceRe
     public Task<int> DeleteStaleAsync(DateTime olderThan) => Task.FromResult(0);
 }
 
+internal sealed class FakeUserAreas : IUserAreaRepository
+{
+    public readonly List<UserArea> Areas = [];
+
+    /// <summary>For tests on personal back-ends, or whose users need no real names.</summary>
+    public static ASync.Api.Services.UserAreaService Service(FakeUserRepository? users = null) => new(new FakeUserAreas(), users ?? new FakeUserRepository());
+
+    public Task<List<UserArea>> GetOnBackendAsync(int storageBackendId) => Task.FromResult(Areas.Where(a => a.StorageBackendId == storageBackendId).ToList());
+
+    public Task AddAsync(UserArea area)
+    {
+        Areas.Add(area);
+        return Task.CompletedTask;
+    }
+}
+
 internal sealed class FakeUserRepository : IUserRepository
 {
     public readonly List<AppUser> Users = [];

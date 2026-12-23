@@ -30,6 +30,8 @@ services:
       # ── Storage ───────────────────────────────────────────────────────────────
       # Where admins may create "Local" back-ends (comma-separated). Mount disks or NAS shares below these.
       # - Storage__LocalRoots=/data
+      # How NEW shared storage names each user's directory: UserName = <root>/alice, UserId = <root>/users/5.
+      # - Storage__UserFolders=UserName
       # ── Large files (Mirror and two-way folders) ──────────────────────────────
       # Files over 32 MB are uploaded in parts; an interrupted upload continues with the missing parts.
       # - Uploads__PartSizeMB=16                # 5–64

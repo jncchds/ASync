@@ -21,6 +21,8 @@ public class Folder : IUserOwned
     /// <summary>JSON of the running or last conversion job (<c>FolderConversionDto</c>); null when there was none.</summary>
     public string? ConversionJson { get; set; }
     public int StorageBackendId { get; set; }
+    /// <summary>On a shared back-end: the owner's directory this folder is in (<c>alice</c>, <c>users/5</c>); else empty. <see cref="RootPath"/> is inside it.</summary>
+    public string StorageArea { get; set; } = "";
     public string RootPath { get; set; } = "";
     public int IntervalMinutes { get; set; }
     public string[] Excludes { get; set; } = [];

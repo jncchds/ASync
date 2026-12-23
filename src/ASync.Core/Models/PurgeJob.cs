@@ -14,7 +14,7 @@ public class PurgeJob
     public Guid Id { get; set; }
     /// <summary>Who asked (the owner, or the admin who deleted the owner): only they see the job.</summary>
     public int RequestedByUserId { get; set; }
-    /// <summary>The folder's owner: their area (<c>users/&lt;id&gt;/</c>) on a shared back-end.</summary>
+    /// <summary>The folder's owner.</summary>
     public int OwnerUserId { get; set; }
     public string? OwnerName { get; set; }
     public int FolderId { get; set; }
@@ -24,6 +24,8 @@ public class PurgeJob
     public StorageBackendType StorageType { get; set; }
     public string ProtectedStorageSettings { get; set; } = "";
     public bool SharedStorage { get; set; }
+    /// <summary>The owner's directory on a shared back-end (<see cref="Folder.StorageArea"/>).</summary>
+    public string StorageArea { get; set; } = "";
     public string RootPath { get; set; } = "";
     /// <summary>Backup folders hold a repository: its live lock files make the job wait.</summary>
     public SyncMode Mode { get; set; }

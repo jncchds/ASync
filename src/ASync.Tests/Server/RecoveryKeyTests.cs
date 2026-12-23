@@ -75,7 +75,7 @@ public class RecoveryKeyTests : IDisposable
             server.Repositories = new BackupRepositoryService(server.Folders, server._cache, dataProtection, server.Notifier, clock,
                 NullLogger<BackupRepositoryService>.Instance);
             server.Service = new FolderService(server.Folders, backends, server._cache, server.Repositories, server.Notifier, clock,
-                NullLogger<FolderService>.Instance);
+                NullLogger<FolderService>.Instance, FakeUserAreas.Service(server.Users));
             return server;
         }
 
@@ -350,7 +350,7 @@ public class RecoveryKeyTests : IDisposable
         Assert.NotNull(created.Value!.RecoveryKey);
         Assert.Equal("no-store", controller.Response.Headers.CacheControl.ToString());
         Assert.Null((await Controller(server, Alice).Get(created.Value.Id)).Value!.RecoveryKey);
-        Assert.All((await Controller(server, Alice).GetAll(new FakeUsageRepository(server.Folders))).Value!, f => Assert.Null(f.RecoveryKey));
+        Assert.All((await Controller(server, Alice).GetAll(new FakeUsageRepository(server.Folders), FakeUserAreas.Service())).Value!, f => Assert.Null(f.RecoveryKey));
     }
 
     [Fact]

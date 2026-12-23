@@ -93,11 +93,12 @@ public class StorageBackendServiceTests
     public async Task SharedBackends_GiveEachUserTheirOwnArea()
     {
         var shared = (await _service.CreateAsync(Alice, true, new SaveStorageBackendRequest("disk", new LocalStorageSettings($"{Temp}/async-test-shared"), Shared: true))).Value!;
-        await using var forBob = _service.OpenForUser(shared, Bob);
-        Assert.Equal("users/2", Assert.IsType<PrefixedBackend>(forBob).Prefix);
+        await using var forBob = _service.OpenForUser(shared, Bob, "bob");
+        Assert.Equal("bob", Assert.IsType<PrefixedBackend>(forBob).Prefix);
 
         var personal = (await _service.CreateAsync(Alice, true, new SaveStorageBackendRequest("mine", new LocalStorageSettings($"{Temp}/async-test-alice")))).Value!;
-        Assert.Throws<UnauthorizedAccessException>(() => _service.OpenForUser(personal, Bob));
+        Assert.Throws<UnauthorizedAccessException>(() => _service.OpenForUser(personal, Bob, ""));
+        Assert.Throws<InvalidOperationException>(() => _service.OpenForUser(shared, Bob, "")); // never the whole storage by mistake
     }
 
     [Fact]

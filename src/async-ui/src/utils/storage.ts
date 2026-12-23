@@ -13,7 +13,7 @@ export const STORAGE_TYPES: SettingsType<StorageType>[] = [
 export const typeLabel = (t: StorageType) => STORAGE_TYPES.find(x => x.type === t)?.label ?? t
 
 export const STORAGE_FIELDS: Record<StorageType, SettingsField[]> = {
-  Local: [{ key: 'path', label: 'Path on the server', required: true, placeholder: '/data/backups' }],
+  Local: [{ key: 'path', label: 'Path on the server', required: true, placeholder: '/data/users' }],
   S3: [
     { key: 'endpoint', label: 'Endpoint', placeholder: 'https://s3.example.com', hint: 'Leave empty for AWS.' },
     { key: 'region', label: 'Region', required: true, placeholder: 'us-east-1' },
@@ -54,6 +54,13 @@ export const STORAGE_DEFAULTS: Record<StorageType, Record<string, FieldValue>> =
   WebDav: { url: '', username: '', password: '' },
   Sftp: { host: '', port: 22, username: '', password: '', privateKey: '', privateKeyPassphrase: '', path: '', hostKeyFingerprint: '' },
   Smb: { host: '', share: '', path: '', domain: '', username: '', password: '' },
+}
+
+/** Where the storage's root is, as typed: what users' directories are shown below. */
+export function rootOf(type: StorageType, v: Record<string, FieldValue>): string {
+  const parts = type === 'S3' ? [v.bucket, v.prefix] : type === 'WebDav' ? [v.url] : type === 'Smb' ? [v.share, v.path] : [v.path]
+  const root = parts.map(p => String(p ?? '').trim()).filter(Boolean).join('/')
+  return root.replace(/\/+$/, '') || (root ? '' : '…')
 }
 
 /** A quota typed in GB ("50", "0.5", "1,5"): bytes, null for an empty answer (no limit), undefined when it is not a size. */

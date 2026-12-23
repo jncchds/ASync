@@ -527,6 +527,11 @@ namespace ASync.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("StorageArea")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<int>("StorageBackendId")
                         .HasColumnType("integer");
 
@@ -831,6 +836,11 @@ namespace ASync.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("StorageArea")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<int>("StorageBackendId")
                         .HasColumnType("integer");
 
@@ -946,6 +956,13 @@ namespace ASync.Infrastructure.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("UserFolders")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("UserId");
+
                     b.Property<int?>("UserId")
                         .HasColumnType("integer");
 
@@ -1040,6 +1057,33 @@ namespace ASync.Infrastructure.Migrations
                     b.HasKey("SessionId", "Number");
 
                     b.ToTable("UploadSessionParts");
+                });
+
+            modelBuilder.Entity("ASync.Core.Models.UserArea", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("StorageBackendId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StorageBackendId", "Path")
+                        .IsUnique();
+
+                    b.ToTable("UserAreas");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
@@ -1234,6 +1278,15 @@ namespace ASync.Infrastructure.Migrations
                     b.HasOne("ASync.Core.Models.UploadSession", null)
                         .WithMany("Parts")
                         .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ASync.Core.Models.UserArea", b =>
+                {
+                    b.HasOne("ASync.Core.Models.StorageBackend", null)
+                        .WithMany()
+                        .HasForeignKey("StorageBackendId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

@@ -30,13 +30,15 @@ public static class FolderMapper
         f.RecoveryKeyCreatedAt,
         ChangeDelaySeconds: f.ChangeDelaySeconds, ChangeMaxDelaySeconds: f.ChangeMaxDelaySeconds, FullRescanHours: f.FullRescanHours, Layout: f.Layout,
         PathTemplate: f.PathTemplate, Conversion: Conversion(f),
-        LastFileCheck: f.LastFileCheckAt is { } files ? new MaintenanceStatusDto(files, f.LastFileCheckOk == true, f.LastFileCheckMessage, FolderMaintenanceService.ServerActor) : null);
+        LastFileCheck: f.LastFileCheckAt is { } files ? new MaintenanceStatusDto(files, f.LastFileCheckOk == true, f.LastFileCheckMessage, FolderMaintenanceService.ServerActor) : null,
+        Location: StorageLocation(f));
 
     public static DeviceFolderDto ToDeviceDto(Folder f, FolderDevice m) => new(
         f.Id, f.Name, f.Mode, f.Encryption, f.Kind, f.IntervalMinutes, f.Excludes, Retention(f), f.VersionsKeepDays, f.TrashKeepDays,
         f.Revision, f.RepositoryReady, m.LocalPath, m.Direction, m.Paused || Conversion(f) is { Running: true }, // devices pause during a conversion
         Conditions(m), Media(f.Kind, m), Collections(f.Kind, m),
-        f.ChangeDelaySeconds, f.ChangeMaxDelaySeconds, f.FullRescanHours, m.Excludes, f.Layout, f.PathTemplate, Conversion(f));
+        f.ChangeDelaySeconds, f.ChangeMaxDelaySeconds, f.FullRescanHours, m.Excludes, f.Layout, f.PathTemplate,
+        Conversion(f) is { Kind: not ConversionKind.Location } conversion ? conversion : null); // apps before 1.11 cannot read that kind
 
     /// <summary>The folder's running or last conversion job, or null.</summary>
     public static FolderConversionDto? Conversion(Folder f) =>
@@ -64,7 +66,7 @@ public static class FolderMapper
     public static CollectionCountsDto? CollectionCounts(FolderKind kind, FolderDevice m) =>
         kind is FolderKind.Contacts or FolderKind.Calendars && m.MediaPhotos is int items ? new CollectionCountsDto(items, m.MediaVideos ?? 0, m.MediaBytes ?? 0) : null;
 
-    /// <summary>Where the folder's data is, relative to its back-end's root (shared back-ends keep each user in <c>users/&lt;id&gt;/</c>).</summary>
+    /// <summary>Where the folder's data is, relative to its back-end's root (shared back-ends keep each user in a directory of their own).</summary>
     public static string StorageLocation(Folder folder) =>
-        (folder.StorageBackend?.IsShared == true ? $"users/{folder.UserId}/" : "") + folder.RootPath;
+        folder.StorageArea.Length == 0 ? folder.RootPath : $"{folder.StorageArea}/{folder.RootPath}";
 }

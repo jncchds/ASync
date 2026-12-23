@@ -1,6 +1,6 @@
 namespace ASync.Engine.Storage;
 
-/// <summary>Deleting a whole directory tree on a back-end (purging a deleted folder's data).</summary>
+/// <summary>Deleting a whole directory tree on a back-end (purging a deleted folder's data), or moving it to another place there.</summary>
 public static class StorageTree
 {
     /// <param name="Files">Files deleted.</param>
@@ -45,6 +45,47 @@ public static class StorageTree
         }
         progress?.Report((files, bytes));
 
+        await DeleteEmptyDirectoriesAsync(backend, prefix, directories, ct);
+        return new DeleteResult(files, bytes, left);
+    }
+
+    /// <summary>How far a move is: files moved, of those there were when it (last) started.</summary>
+    public sealed record MoveProgress(long Done, long Total);
+
+    /// <summary>
+    /// Moves every file under <paramref name="from"/> to the same path under <paramref name="to"/>, then removes the emptied directories,
+    /// and those above <paramref name="from"/> that are empty with it. Neither may lie in the other. File by file, so it works on every
+    /// back-end and goes on where it stopped when it is run again. Nothing else may use the tree meanwhile.
+    /// </summary>
+    public static async Task MoveAsync(IStorageBackend backend, string from, string to, IProgress<MoveProgress>? progress = null, CancellationToken ct = default)
+    {
+        var (source, target) = (StoragePath.Normalize(from), StoragePath.Normalize(to));
+        if (source.Length == 0 || target.Length == 0 || source == target || IsInside(source, target) || IsInside(target, source))
+            throw new ArgumentException($"Cannot move \"{from}\" to \"{to}\": they must be two separate directories.", nameof(to));
+        var files = new List<string>();
+        await foreach (var entry in backend.ListAsync(source, recursive: true, ct))
+            if (!entry.IsDirectory && IsInside(entry.Path, source)) files.Add(StoragePath.Normalize(entry.Path));
+
+        var directories = new HashSet<string> { source };
+        long done = 0;
+        progress?.Report(new MoveProgress(0, files.Count));
+        foreach (var file in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            await backend.MoveAsync(file, StoragePath.Combine(target, file[(source.Length + 1)..]), ct);
+            for (var dir = StoragePath.Parent(file); dir.Length > source.Length; dir = StoragePath.Parent(dir)) directories.Add(dir);
+            progress?.Report(new MoveProgress(++done, files.Count));
+        }
+        await foreach (var entry in backend.ListAsync(source, recursive: true, ct))
+            if (!entry.IsDirectory) throw new IOException($"\"{entry.Path}\" was written while its folder was being moved.");
+
+        await DeleteEmptyDirectoriesAsync(backend, source, directories, ct);
+        for (var dir = StoragePath.Parent(source); dir.Length > 0; dir = StoragePath.Parent(dir))
+            await backend.DeleteDirectoryIfEmptyAsync(dir, ct);
+    }
+
+    private static async Task DeleteEmptyDirectoriesAsync(IStorageBackend backend, string prefix, HashSet<string> directories, CancellationToken ct)
+    {
         // Directories that held no listed file (a released lock's locks/, an emptied .async/incoming…) are found by
         // walking what is left; recursive listings return files only.
         var pending = new Stack<string>([prefix]);
@@ -64,7 +105,6 @@ public static class StorageTree
         // Deepest first, so each parent is empty by the time it is reached; the root last.
         foreach (var dir in directories.OrderByDescending(d => d.Count(c => c == '/')).ThenByDescending(d => d.Length))
             await backend.DeleteDirectoryIfEmptyAsync(dir, ct);
-        return new DeleteResult(files, bytes, left);
     }
 
     /// <summary>Whether <paramref name="path"/> lies strictly inside the directory <paramref name="root"/>.</summary>

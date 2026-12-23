@@ -18,6 +18,8 @@ public record RetentionDto(int Last = 0, int Hourly = 0, int Daily = 7, int Week
 /// the folder or its device settings; edits send it back to detect conflicting edits.
 /// <paramref name="RecoveryKeyCreatedAt"/>: Transport Backup folders, when the current recovery key was made (null =
 /// none yet). <paramref name="RecoveryKey"/> is set only in the response that created the folder: it is shown once.
+/// <paramref name="Location"/>: where the data is, relative to the back-end's root (with the owner's directory on a shared one).
+/// <paramref name="MoveTo"/>: where it would be moved to, when the back-end names users' directories differently now (else null).
 /// </summary>
 public record FolderDto(
     int Id, string Name, SyncMode Mode, FolderEncryption Encryption, FolderKind Kind,
@@ -30,7 +32,8 @@ public record FolderDto(
     DateTime? RecoveryKeyCreatedAt = null, string? RecoveryKey = null, FolderUsageDto? Usage = null,
     int ChangeDelaySeconds = ChangeDelayDefaults.QuietSeconds, int ChangeMaxDelaySeconds = ChangeDelayDefaults.MaxSeconds,
     int FullRescanHours = ChangeDelayDefaults.FullRescanHours, FolderLayout Layout = FolderLayout.Repository, string? PathTemplate = null,
-    FolderConversionDto? Conversion = null, MaintenanceStatusDto? LastFileCheck = null);
+    FolderConversionDto? Conversion = null, MaintenanceStatusDto? LastFileCheck = null,
+    string Location = "", string? MoveTo = null);
 
 /// <summary>What a conversion job changes (<c>docs/design/open-layout.md</c>, section 9).</summary>
 public enum ConversionKind
@@ -39,15 +42,19 @@ public enum ConversionKind
     OpenLayout,
     /// <summary>An open-layout folder from encrypted to none, or the reverse, in place.</summary>
     Encryption,
+    /// <summary>A folder on shared storage into its owner's directory as the storage names it now. Never sent to devices (older apps do not know it).</summary>
+    Location,
 }
 
 /// <summary>
 /// A folder's running or last conversion job. <paramref name="Encryption"/>: what the folder has afterwards.
 /// <paramref name="RunBy"/>: <c>server</c>, or <c>device</c> for end-to-end folders (<c>async-cli convert</c> on one of them).
-/// While it runs, the folder's devices pause it.
+/// While it runs, the folder's devices pause it. <paramref name="Target"/> and <paramref name="Moving"/> are for
+/// <see cref="ConversionKind.Location"/>: the owner's directory it moves to, and whether files are on their way (nobody can use the folder then).
 /// </summary>
 public record FolderConversionDto(ConversionKind Kind, FolderEncryption Encryption, string? Snapshot, string RunBy, bool Running,
-    string Step, long Done, long Total, string? Error, DateTime Started, DateTime? Finished)
+    string Step, long Done, long Total, string? Error, DateTime Started, DateTime? Finished,
+    string? Target = null, bool Moving = false)
 {
     public const string Server = "server";
     public const string Device = "device";

@@ -1,3 +1,4 @@
+using ASync.Api.Options;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ASync.Contracts;
@@ -39,6 +40,9 @@ public class StorageBackendService(
             .Select(r => Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar))
             .ToList();
 
+    /// <summary>How a new shared back-end names users' directories (<c>Storage__UserFolders</c>).</summary>
+    public UserFolderLayout DefaultUserFolders => StorageOptions.UserFolders(configuration);
+
     // ── Settings ──────────────────────────────────────────────────────────────
 
     public StorageSettings Settings(StorageBackend backend) =>
@@ -63,7 +67,7 @@ public class StorageBackendService(
         return new StorageBackendDto(backend.Id, backend.Name, backend.Type, settings.WithoutSecrets(), settings.SetSecrets(),
             settings.Describe(), backend.IsShared, CanEdit(backend, userId, isAdmin), backend.CreatedAt, backend.LastCheckedAt,
             backend.LastCheckOk, backend.LastCheckError, backend.CheckFailures, backend.IsShared ? backend.UserQuotaBytes : null, usedBytes,
-            isAdmin ? totalUsedBytes ?? 0 : null);
+            isAdmin ? totalUsedBytes ?? 0 : null, backend.UserFolders);
     }
 
     // ── Create, update, delete ────────────────────────────────────────────────
@@ -77,6 +81,7 @@ public class StorageBackendService(
             Name = req.Name.Trim(),
             Type = req.Settings.Type,
             ProtectedSettings = Protect(Normalize(req.Settings)),
+            UserFolders = req.UserFolders ?? DefaultUserFolders,
             CreatedAt = Now,
             UpdatedAt = Now,
         });
@@ -93,6 +98,7 @@ public class StorageBackendService(
 
         backend.Name = req.Name.Trim();
         backend.ProtectedSettings = Protect(Normalize(req.Settings.WithSecretsFrom(Settings(backend))));
+        backend.UserFolders = req.UserFolders ?? backend.UserFolders;
         backend.UpdatedAt = Now;
         backend.LastCheckedAt = null;
         backend.LastCheckOk = null;
@@ -100,6 +106,24 @@ public class StorageBackendService(
         backend.CheckFailures = 0;
         await backends.UpdateAsync(backend);
         return ServiceResult<StorageBackend>.Ok(backend);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="settings"/> name another place than the back-end's now: another path, bucket or share. Another address of the
+    /// server (a new host name, https) is not one. The files of the folders there would have to be moved by hand first.
+    /// </summary>
+    public bool ChangesLocation(StorageBackend backend, StorageSettings settings)
+    {
+        static string Place(StorageSettings settings) => settings switch
+        {
+            LocalStorageSettings s => Path.GetFullPath(s.Path).TrimEnd('/', '\\'),
+            S3StorageSettings s => $"{s.Bucket}|{s.Prefix}",
+            WebDavStorageSettings s => Uri.TryCreate(s.Url, UriKind.Absolute, out var uri) ? Uri.UnescapeDataString(uri.AbsolutePath).Trim('/') : s.Url,
+            SftpStorageSettings s => s.Path ?? "",
+            SmbStorageSettings s => $"{s.Share}|{s.Path}".ToLowerInvariant(),
+            _ => "",
+        };
+        return settings.Type == backend.Type && Place(Normalize(settings)) != Place(Settings(backend));
     }
 
     public Task DeleteAsync(StorageBackend backend) => backends.DeleteAsync(backend);
@@ -178,13 +202,17 @@ public class StorageBackendService(
     // ── Opening ───────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// The back-end as seen by one user: a personal back-end as it is, a shared one under <c>users/&lt;id&gt;/</c>, so
-    /// users of a shared back-end never see each other's data.
+    /// The back-end as seen by one user: a personal back-end as it is, a shared one inside the user's directory
+    /// (<paramref name="area"/>, from <see cref="Folder.StorageArea"/>), so users of a shared back-end never see each other's data.
     /// </summary>
-    public IStorageBackend OpenForUser(StorageBackend backend, int userId)
+    public IStorageBackend OpenForUser(StorageBackend backend, int userId, string area)
     {
         if (!CanUse(backend, userId)) throw new UnauthorizedAccessException("This storage back-end belongs to someone else.");
-        var inner = StorageBackendFactory.Create(Settings(backend));
-        return backend.IsShared ? new PrefixedBackend(inner, $"users/{userId}") : inner;
+        if (backend.IsShared && string.IsNullOrEmpty(area)) throw new InvalidOperationException("A folder on shared storage needs its owner's directory.");
+        var inner = Open(backend);
+        return backend.IsShared ? new PrefixedBackend(inner, area) : inner;
     }
+
+    /// <summary>The whole back-end, all users' directories: only for moving a folder between them (<see cref="FolderMoveService"/>).</summary>
+    public IStorageBackend Open(StorageBackend backend) => StorageBackendFactory.Create(Settings(backend));
 }

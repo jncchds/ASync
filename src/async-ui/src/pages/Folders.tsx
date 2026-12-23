@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  cancelFolderDeviceRun, detachFolderDevice, getAlertIncidents, getDevices, getFolders, getStorageBackends, syncFolderDeviceNow,
+  cancelFolderDeviceRun, detachFolderDevice, getAlertIncidents, getDevices, getFolders, getStorageBackends, moveFolder, syncFolderDeviceNow,
   type AlertIncident, type Device, type Folder, type FolderDevice, type FolderUsage,
 } from '../api'
 import ConvertFolderDialog from '../components/ConvertFolderDialog'
@@ -121,6 +121,14 @@ export default function Folders() {
     })) await action.run(() => detachFolderDevice(f.id, d.deviceId))
   }
 
+  const move = async (f: Folder) => {
+    if (await dialogs.confirm({
+      title: `Move ${f.name} on the storage?`,
+      message: `Its files go from ${f.location} to ${f.moveTo} on ${f.storageBackendName}. The move waits for running syncs; the folder's devices then pause until it is done. They upload nothing again.${f.encryption !== 'None' ? ' If you noted the location with the recovery key, note the new one.' : ''}`,
+      confirmLabel: 'Move',
+    })) await action.run(() => moveFolder(f.id))
+  }
+
   const current = (id: number | null | undefined) => id == null ? undefined : folders?.find(f => f.id === id)
   const editingFolder = typeof editing === 'number' ? current(editing) : undefined
   const recoveryFolder = current(recoveryFor?.folderId)
@@ -209,7 +217,7 @@ export default function Folders() {
                     </div>
                     <div className="item-meta">
                       <span>{f.storageBackendName}</span>
-                      <code>{f.rootPath}</code>
+                      <code>{f.location}</code>
                       <span>every {formatMinutes(f.intervalMinutes)}</span>
                       <FolderSize usage={f.usage} backup={f.mode === 'Backup'} open={f.layout === 'Open'} />
                     </div>
@@ -223,6 +231,7 @@ export default function Folders() {
                     <MoreMenu items={[
                       f.encryption === 'Transport' && browsable && { label: 'Recovery key…', onClick: () => setRecoveryFor({ folderId: f.id }) },
                       !f.conversion?.running && (f.repositoryReady || f.mode !== 'Backup') && { label: 'Convert…', onClick: () => setConverting(f.id) },
+                      !f.conversion?.running && f.moveTo !== null && { label: 'Move on the storage…', onClick: () => void move(f) },
                       { label: 'Delete folder…', danger: true, onClick: () => setDeleting(f.id) },
                     ]} />
                   </div>
@@ -265,10 +274,11 @@ export default function Folders() {
 function ConversionPill({ f }: { f: Folder }) {
   const c = f.conversion
   if (!c?.running) return null
+  const moving = c.kind === 'Location'
   const share = c.total > 0 ? ` ${Math.floor(100 * c.done / c.total)}%` : ''
   return c.error
-    ? <StatusPill tone="danger" title={`${c.step}\n${c.error}\nIt is tried again${c.runBy === 'device' ? ' when async-cli convert runs again' : ' every minute'}.`}>Conversion stopped</StatusPill>
-    : <StatusPill tone="warning" title={`${c.step}. The folder's devices pause it until it is done.`}>Converting{share}</StatusPill>
+    ? <StatusPill tone="danger" title={`${c.step}\n${c.error}\nIt is tried again${c.runBy === 'device' ? ' when async-cli convert runs again' : ' every minute'}.`}>{moving ? 'Move stopped' : 'Conversion stopped'}</StatusPill>
+    : <StatusPill tone="warning" title={`${c.step}. The folder's devices pause it until it is done.`}>{moving ? 'Moving' : 'Converting'}{share}</StatusPill>
 }
 
 /** "Wi-Fi · charging": the run conditions as one pill, or nothing. */

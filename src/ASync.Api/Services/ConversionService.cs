@@ -128,7 +128,7 @@ public class ConversionService(IFolderRepository folders, FolderBackendCache bac
     /// <summary>Runs (or continues) a job the server runs, saving its progress as it goes; the worker calls it.</summary>
     public async Task RunAsync(Folder folder, Func<FolderConversionDto, Task> saveProgress, CancellationToken ct)
     {
-        if (Get(folder) is not { Running: true, RunBy: FolderConversionDto.Server } conversion) return;
+        if (Get(folder) is not { Running: true, RunBy: FolderConversionDto.Server, Kind: not ConversionKind.Location } conversion) return;
         var latest = conversion;
         try
         {

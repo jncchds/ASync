@@ -1,8 +1,9 @@
+import { isAxiosError } from 'axios'
 import { useState } from 'react'
 import {
   createStorageBackend, deleteStorageBackend, getStorageBackends, getStorageOptions, getUsage, setStorageQuota, testStorageBackend,
   testStorageSettings, updateStorageBackend,
-  type StorageBackend, type StorageOptions, type StorageType, type Usage,
+  type StorageBackend, type StorageOptions, type StorageType, type Usage, type UserFolderLayout,
 } from '../api'
 import SettingsForm from '../components/SettingsForm'
 import UsageSummary from '../components/UsageSummary'
@@ -13,7 +14,7 @@ import { useAction } from '../hooks/useAction'
 import { useAuth } from '../hooks/useAuth'
 import { useDialogs } from '../hooks/useDialogs'
 import { useResource } from '../hooks/useResource'
-import { askQuota, STORAGE_DEFAULTS, STORAGE_FIELDS, STORAGE_TYPES, typeLabel } from '../utils/storage'
+import { askQuota, rootOf, STORAGE_DEFAULTS, STORAGE_FIELDS, STORAGE_TYPES, typeLabel } from '../utils/storage'
 import { formatBytes, formatDate, quotaText, relativeTime } from '../utils/format'
 
 /** Working or failing: the server tests every back-end hourly (and again within minutes after a failure). */
@@ -94,7 +95,9 @@ export default function Storage() {
 
 /** Add or edit a storage back-end, with a connection test before saving. */
 function StorageForm({ options, existing, onSaved, onCancel }: { options: StorageOptions; existing?: StorageBackend; onSaved: () => void; onCancel: () => void }) {
+  const dialogs = useDialogs()
   const [shared, setShared] = useState(existing?.shared ?? false)
+  const [userFolders, setUserFolders] = useState<UserFolderLayout>(existing?.userFolders ?? options.userFolders)
   return (
     <SettingsForm<StorageType>
       title={existing ? `Edit ${existing.name}` : 'Add storage'}
@@ -118,17 +121,51 @@ function StorageForm({ options, existing, onSaved, onCancel }: { options: Storag
         }
       }}
       onSave={async (name, settings) => {
-        const req = { name, settings, shared }
-        await (existing ? updateStorageBackend(existing.id, req) : createStorageBackend(req))
+        const req = { name, settings, shared, userFolders: shared ? userFolders : undefined }
+        try {
+          await (existing ? updateStorageBackend(existing.id, req) : createStorageBackend(req))
+        } catch (e) {
+          // Another place for storage that holds folders: only when the files are there already.
+          if (!existing || !isAxiosError(e) || e.response?.status !== 409 || !await dialogs.confirm({
+            title: 'Are the files at the new location?',
+            message: 'Folders are stored here, and ASync does not move their files when the location changes. If the files are not there yet, two-way folders would take them for deleted. Continue only if you have moved them yourself.',
+            confirmLabel: 'The files are there', danger: true,
+          })) throw e
+          await updateStorageBackend(existing.id, { ...req, dataMoved: true })
+        }
         onSaved()
       }}
       onCancel={onCancel}>
-      {options.canCreateShared && !existing && (
-        <label className="checkbox">
-          <input type="checkbox" checked={shared} onChange={e => setShared(e.target.checked)} />
-          Shared: every user can keep folders here
-        </label>
-      )}
+      {(type, values) => {
+        const root = rootOf(type, values)
+        return (
+          <>
+            {type === 'Local' && options.localRoots.includes(root) && (
+              <p className="error-text small-text">
+                This is the whole storage area of the server. Use a directory in it, such as <code>{root}/users</code>, so other storage can be added beside it.
+              </p>
+            )}
+            {options.canCreateShared && !existing && (
+              <label className="checkbox">
+                <input type="checkbox" checked={shared} onChange={e => setShared(e.target.checked)} />
+                Shared: every user can keep folders here
+              </label>
+            )}
+            {shared && (
+              <label>
+                Each user's folders are in
+                <select value={userFolders} onChange={e => setUserFolders(e.target.value as UserFolderLayout)}>
+                  <option value="UserName">{root}/&lt;user name&gt;</option>
+                  <option value="UserId">{root}/users/&lt;user id&gt;</option>
+                </select>
+              </label>
+            )}
+            {shared && existing && userFolders !== existing.userFolders && (
+              <p className="hint">This is for new folders. Existing ones stay where they are until their owner moves them: <em>Folders → ⋯ → Move on the storage…</em></p>
+            )}
+          </>
+        )
+      }}
     </SettingsForm>
   )
 }

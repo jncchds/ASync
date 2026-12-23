@@ -4,7 +4,7 @@ namespace ASync.Core.Models;
 
 /// <summary>
 /// A configured storage back-end. <see cref="UserId"/> null = shared: set up by an admin, usable by every user
-/// (each under <c>users/&lt;id&gt;/</c>). The settings, secrets included, are stored encrypted with ASP.NET Data
+/// (each in a directory of their own, see <see cref="UserFolders"/>). The settings, secrets included, are stored encrypted with ASP.NET Data
 /// Protection (<see cref="ProtectedSettings"/>), whose key ring lives in the same database — so a database dump
 /// alone still exposes them; keep the database private. See AGENTS.md "Storage back-ends".
 /// </summary>
@@ -24,6 +24,9 @@ public class StorageBackend
     public int CheckFailures { get; set; }
     /// <summary>Shared back-ends: the most each user may keep on it (null = only their own quota applies).</summary>
     public long? UserQuotaBytes { get; set; }
+
+    /// <summary>Shared back-ends: how the directory of each user is named for new folders. Existing ones keep theirs (<see cref="Folder.StorageArea"/>).</summary>
+    public UserFolderLayout UserFolders { get; set; } = UserFolderLayout.UserId;
 
     public AppUser? User { get; set; }
 

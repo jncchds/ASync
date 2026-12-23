@@ -58,7 +58,7 @@ public class FolderMaintenanceTests : IAsyncLifetime
         _snapshots = new SnapshotService(_cache, _clock);
         _claims = new MaintenanceClaims(_clock);
         _repositories = new BackupRepositoryService(_folders, _cache, _dataProtection, _notifier, _clock, NullLogger<BackupRepositoryService>.Instance);
-        _folderService = new FolderService(_folders, backends, _cache, _repositories, _notifier, _clock, NullLogger<FolderService>.Instance);
+        _folderService = new FolderService(_folders, backends, _cache, _repositories, _notifier, _clock, NullLogger<FolderService>.Instance, FakeUserAreas.Service());
         _maintenance = new FolderMaintenanceService(_folders, _repositories, _cache, _snapshots, _claims,
             new FileCheckService(_hashes, _repositories, _clock, NullLogger<FileCheckService>.Instance), _notifier, _clock,
             NullLogger<FolderMaintenanceService>.Instance);

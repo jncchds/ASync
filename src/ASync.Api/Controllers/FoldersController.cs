@@ -22,11 +22,16 @@ public class FoldersController(IFolderRepository folders, FolderService service,
 
     /// <summary>The person's folders, each with its storage usage as last counted (see <see cref="UsageService"/>).</summary>
     [HttpGet]
-    public async Task<ActionResult<List<FolderDto>>> GetAll([FromServices] IUsageRepository usage, [FromServices] Hubs.DeviceConnections? live = null)
+    public async Task<ActionResult<List<FolderDto>>> GetAll([FromServices] IUsageRepository usage, [FromServices] UserAreaService areas, [FromServices] Hubs.DeviceConnections? live = null)
     {
         var counted = (await usage.GetForUserAsync(User.UserId())).ToDictionary(u => u.FolderId);
-        return (await folders.GetForUserAsync(User.UserId()))
-            .Select(f => WithLive(FolderMapper.ToDto(f), live) with { Usage = counted.TryGetValue(f.Id, out var u) ? UsageService.ToDto(u) : null })
+        var mine = await folders.GetForUserAsync(User.UserId());
+        var moves = await areas.MoveTargetsAsync(mine);
+        return mine
+            .Select(f => WithLive(FolderMapper.ToDto(f), live) with
+            {
+                Usage = counted.TryGetValue(f.Id, out var u) ? UsageService.ToDto(u) : null, MoveTo = moves.GetValueOrDefault(f.Id),
+            })
             .ToList();
     }
 
@@ -102,6 +107,21 @@ public class FoldersController(IFolderRepository folders, FolderService service,
         return result.Value;
     }
 
+    /// <summary>
+    /// Moves the folder's data on shared storage into the owner's directory as the storage names it now (<see cref="FolderDto.MoveTo"/>).
+    /// Runs in the background as a conversion; the folder cannot be used while its files are on their way.
+    /// </summary>
+    [HttpPost("{id:int}/move")]
+    public async Task<ActionResult<FolderConversionDto>> Move(int id, [FromServices] FolderMoveService moves, [FromServices] ConversionSignal signal,
+        CancellationToken ct)
+    {
+        if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        var result = await moves.StartAsync(folder, ct);
+        if (!result.Success) return result.ToActionResult();
+        signal.Notify();
+        return result.Value!;
+    }
+
     [HttpPut("{id:int}")]
     public async Task<ActionResult<FolderDto>> Update(int id, [FromBody] SaveFolderRequest req)
     {
@@ -121,6 +141,7 @@ public class FoldersController(IFolderRepository folders, FolderService service,
         [FromServices] PurgeService purges, [FromServices] PurgeSignal signal, CancellationToken ct)
     {
         if (User.Owned(await folders.GetAsync(id)) is not { } folder) return ServiceResult.NotFound("folder");
+        if (FolderMoveService.IsMoving(folder)) return Conflict(new { message = "The folder's files are being moved on the storage. Try again when that has finished." });
         if (!purge)
         {
             await service.DeleteAsync(folder);

@@ -1,5 +1,17 @@
 # Release notes
 
+## v1.11.0 — 2026-12-23
+
+- **Shared storage names each user's directory after their user name:** `<root>/alice` instead of `<root>/users/5`. You choose it per storage in its
+  form, which shows the resulting path. `Storage__UserFolders` (`UserName` or `UserId`) sets the default for new storage. Storage and folders you
+  have already stay at `users/<id>`: the update moves nothing.
+- **Move on the storage…** (*Folders → ⋯*) moves an existing folder to the new place after you changed its storage's setting. It waits for running
+  syncs, closes the folder until every file is moved, and goes on after a restart. Devices upload nothing again; end-to-end folders move too. The location
+  for a restore without the server changes with it.
+- **Changing the path of storage that holds folders asks first:** ASync does not move the files with it, and two-way folders would have taken the
+  missing files for deleted ones.
+- **The form advises against using all of `/data` as one storage:** use a directory in it, such as `/data/users`.
+
 ## v1.10.0 — 2026-12-22
 
 - **iPhone: files of any size upload with the app closed:** files over 64 MB are handed to iOS in parts of 32 MB. The phone needs temporary
