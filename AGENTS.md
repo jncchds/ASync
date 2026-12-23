@@ -490,6 +490,10 @@ An unencrypted folder's history store has a `KeyKind.Open` key file, so it opens
   (`SetUpAsync`; `Transport` with a server key and a recovery key, as before); a device makes an end-to-end one with
   `init-encryption` (or the app's set-up), in any mode, and the folder's other devices unlock it. An unencrypted
   directory that already holds files (or an earlier unencrypted ASync folder) is adopted as it is.
+- **Uploads before the history:** `OpenBackupJob` reads the index, the newest snapshot and its trees beside the run (`Repository.ParallelReads` = 6 through
+  the gateway; 1 for the server's own storages). New files go first in a Backup plan (`FolderSyncer.NewFilesFirst`) and need none of it; replacing or
+  deleting a file waits for it (`PreserveAsync`), as do the sidecars and the snapshot. A run while the photo library is still being read does not read the
+  history unless it replaces something. The listing `OpenMedia.PlaceAsync` made serves the sync too (`SyncOptions.Listed`).
 - **Backup runs** (`Client.Core/Sync/OpenBackupJob`): `FolderSyncer` in `SyncMode.Backup` (uploads local changes; keeps
   files that appeared on the storage; deletes on the storage only what this device put there and is unchanged;
   `SyncOptions.Preserve` moves a replaced or deleted file into `pending/` instead of making a version), then
@@ -3057,7 +3061,13 @@ changes in `IosAgent.cs`.
   submits a `BGContinuedProcessingTask` (`ua.pp.chds.async.sync.<guid>`, the wildcard in Info.plist, registered when needed, strategy *Fail*: at
   once or not at all). While it is active `RunKeeper` does not stop the runs when the background time is up; progress goes to iOS every
   second and never backwards; its expiration (the person's stop, or iOS) stops the runs as a background task's does. Never for
-  automatic runs: iOS allows it only for what a person started. Not tried on a device.
+  automatic runs: iOS allows it only for what a person started. Not tried on a device. Progress goes out of 1,000,000; while there is no
+  total yet it moves by 100 a second when the run did something (`ProgressSnapshot.Work` counts the requests to the storage), as iOS may end a task that
+  stands still.
+- **Nothing iOS ends stops a run while the app is on the screen** (`IosStop`, in `IosBackground.StopRuns`, the one way iOS's limits stop runs: the
+  continued task, `RunKeeper`, background tasks, silent pushes, the uploads' wake-up). `StopRuns` names what ended; the run's message carries it
+  (`CancelRuns(why:)`: "Stopped: iOS ended …; it continues on the next run (…)"). `FolderRunResult.Conditions` tells a run held back by its
+  conditions from one that was stopped: only then do the apps offer to ignore a condition.
 - **PhotoKit's upload extension (iOS 26.1/27) is not used:** its Info.plist must name the server's base URL (`BackgroundUploadURLBase`) at build time, but
   everyone's server is another one; it uploads the library's files as they are (no encrypted folders); it needs an App ID and a profile of its
   own and does not run in the simulator.

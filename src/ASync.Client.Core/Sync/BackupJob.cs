@@ -128,6 +128,9 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
     /// <summary>How the last run walked the folder ("full scan (why)", "N changed paths"), for the log.</summary>
     public string Scan { get; private set; } = "full scan";
 
+    /// <summary>How many of the history's files a device reads at a time through the gateway.</summary>
+    internal const int GatewayReads = 6;
+
     /// <summary>One device's backups of a folder form one source (retention applies per source).</summary>
     public string Source => deviceId.ToString("N");
 
@@ -139,6 +142,7 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
         var steps = progress as RunProgress;
         (tree as Media.MediaTree)?.ReadLibrary(steps, ct); // before anything lists it: this can be stopped, and goes on next time
         steps?.Step("Reading the snapshots");
+        repository.ParallelReads = GatewayReads;
         var parent = (await repository.ListSnapshotsAsync(ct)).LastOrDefault(s => s.Source == Source);
         RefuseEmptySource(tree, parent is not null);
         var options = new BackupOptions
@@ -195,15 +199,24 @@ public sealed class BackupJob(Repo repository, DeviceFolderDto folder, Guid devi
     /// </summary>
     internal static void RefuseEmptySource(ILocalTree tree, bool hasSnapshot)
     {
-        if (tree is Media.MediaTree photos && hasSnapshot && photos.Counts() is { Photos: 0, Videos: 0 })
+        if (!hasSnapshot || !ShowsNothing(tree)) return;
+        if (tree is Media.MediaTree)
             throw new SyncRefusedException(
                 "The photo library shows nothing of what this folder backs up now (were the photos deleted or moved, or ASync's access " +
                 "narrowed?). No snapshot was made: the last one keeps them. Restore it, or choose other albums.");
-        if (tree is Collections.CollectionTree collection && hasSnapshot && collection.Counts() is { Items: 0 })
+        if (tree is Collections.CollectionTree collection)
             throw new SyncRefusedException(collection.Kind == FolderKind.Contacts
                 ? "The phone shows none of the contacts this folder backs up now (was the account removed, or the contacts deleted?). " +
                   "No snapshot was made: the last one keeps them. Restore it, or choose other accounts."
                 : "The phone shows no events in the calendars this folder backs up now (was the calendar removed or emptied?). " +
                   "No snapshot was made: the last one keeps them. Restore it, or choose other calendars.");
     }
+
+    /// <summary>A photo library, contacts or calendars without a single item of the selection.</summary>
+    internal static bool ShowsNothing(ILocalTree tree) => tree switch
+    {
+        Media.MediaTree photos => photos.Counts() is { Photos: 0, Videos: 0 },
+        Collections.CollectionTree collection => collection.Counts() is { Items: 0 },
+        _ => false,
+    };
 }

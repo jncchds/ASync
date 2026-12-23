@@ -324,9 +324,11 @@ public sealed partial class FolderViewModel(ShellViewModel shell, int id) : Obse
         return $"{result.Name}: {result.Message}";
     });
 
-    /// <summary>A Sync now that waits for the run conditions it kept: why, and what happens next.</summary>
-    internal static string WaitText(FolderRunDto result) =>
-        $"{result.Message}. It syncs by itself once that holds, or press Sync now and tick that condition to ignore it.";
+    /// <summary>A Sync now that did not get through: why, and what happens next. Only a run condition can be ignored; a run the
+    /// system stopped says in its message that it goes on.</summary>
+    internal static string WaitText(FolderRunDto result) => result.Conditions
+        ? $"{result.Message}. It syncs by itself once that holds, or press Sync now and tick that condition to ignore it."
+        : $"{result.Message}. Press Sync now to go on at once.";
 
     private bool CanStop() => IsRunning;
 

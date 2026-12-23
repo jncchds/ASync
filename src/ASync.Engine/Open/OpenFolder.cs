@@ -150,14 +150,21 @@ public sealed class OpenFolder : ILiveTreeAccess
     {
         var files = new Dictionary<string, TreeNode>(StringComparer.Ordinal);
         if (snapshot is null) return files;
-        var stack = new Stack<(string Path, BlobId Tree)>([("", snapshot.Tree)]);
-        while (stack.TryPop(out var dir))
-            foreach (var node in (await History.LoadTreeAsync(dir.Tree, ct)).Nodes)
-            {
-                var path = dir.Path.Length == 0 ? node.Name : $"{dir.Path}/{node.Name}";
-                if (node.Subtree is BlobId sub) stack.Push((path, sub));
-                else if (node.Type == NodeType.File) files[path] = node;
-            }
+        // Level by level, so that the trees of one level can be read at the same time (Repository.ParallelReads).
+        List<(string Path, BlobId Tree)> level = [("", snapshot.Tree)];
+        while (level.Count > 0)
+        {
+            var trees = await History.ReadAllAsync(level, (dir, token) => History.LoadTreeAsync(dir.Tree, token), ct);
+            List<(string Path, BlobId Tree)> next = [];
+            for (var i = 0; i < trees.Length; i++)
+                foreach (var node in trees[i].Nodes)
+                {
+                    var path = level[i].Path.Length == 0 ? node.Name : $"{level[i].Path}/{node.Name}";
+                    if (node.Subtree is BlobId sub) next.Add((path, sub));
+                    else if (node.Type == NodeType.File) files[path] = node;
+                }
+            level = next;
+        }
         return files;
     }
 

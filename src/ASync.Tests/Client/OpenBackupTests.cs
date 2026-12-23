@@ -45,6 +45,22 @@ public sealed class OpenBackupTests : IDisposable
         new OpenBackupJob(open, Folder(encrypted ? FolderEncryption.Transport : FolderEncryption.None), Device, "Laptop",
             new FileSystemTree(_local.Path), _state.Path).RunAsync();
 
+    [Fact]
+    public async Task AFileThatBecameADirectory_IsReplaced_ThoughNewFilesGoFirst()
+    {
+        var open = await CreateAsync(false);
+        _local.File("a", System.Text.Encoding.UTF8.GetBytes("file"), T0);
+        await RunAsync(open, false);
+        File.Delete(Path.Combine(_local.Path, "a"));
+        _local.File("a/x", System.Text.Encoding.UTF8.GetBytes("in a directory now"), T0);
+        _local.File("new", System.Text.Encoding.UTF8.GetBytes("new"), T0);
+
+        var run = await RunAsync(open, false);
+
+        Assert.Empty(run.Sync.Errors);
+        Assert.Equal(["a/x", "new"], (await open.FilesAsync(run.Backup.Snapshot)).Keys.Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

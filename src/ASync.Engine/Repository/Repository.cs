@@ -36,6 +36,35 @@ public sealed partial class Repository
     public RepositoryKeys Keys { get; }
     public FastCdc Chunker { get; }
 
+    /// <summary>
+    /// How many index files, snapshots and trees are read at a time. 1 by default: a storage may answer one request at a time (SFTP).
+    /// A device raises it: through the gateway each read is a round trip, and a folder with a long history needs hundreds.
+    /// </summary>
+    public int ParallelReads { get; set; } = 1;
+
+    /// <summary><paramref name="read"/> of each item, <see cref="ParallelReads"/> at a time; the results in the items' order.</summary>
+    internal async Task<R[]> ReadAllAsync<T, R>(IReadOnlyList<T> items, Func<T, CancellationToken, Task<R>> read, CancellationToken ct)
+    {
+        var results = new R[items.Count];
+        if (ParallelReads <= 1 || items.Count <= 1)
+        {
+            for (var i = 0; i < items.Count; i++) results[i] = await read(items[i], ct);
+            return results;
+        }
+        await Parallel.ForEachAsync(Enumerable.Range(0, items.Count), new ParallelOptions { MaxDegreeOfParallelism = ParallelReads, CancellationToken = ct },
+            async (i, token) => results[i] = await read(items[i], token));
+        return results;
+    }
+
+    /// <summary>The files directly in a directory of the repository.</summary>
+    private async Task<List<StorageEntry>> FilesInAsync(string directory, CancellationToken ct)
+    {
+        var files = new List<StorageEntry>();
+        await foreach (var entry in Backend.ListAsync(directory, ct: ct))
+            if (!entry.IsDirectory) files.Add(entry);
+        return files;
+    }
+
     private Repository(IStorageBackend backend, RepositoryConfig config, RepositoryKeys keys)
     {
         Backend = backend;
@@ -159,13 +188,8 @@ public sealed partial class Repository
 
     internal async Task<List<(string Id, IndexFile File)>> ReadIndexFilesAsync(CancellationToken ct = default)
     {
-        var result = new List<(string, IndexFile)>();
-        await foreach (var entry in Backend.ListAsync("index", ct: ct))
-        {
-            if (entry.IsDirectory) continue;
-            result.Add((entry.Name, await ReadEncryptedAsync(entry.Path, EngineJson.Default.IndexFile, "index", ct)));
-        }
-        return result;
+        return [.. await ReadAllAsync(await FilesInAsync("index", ct),
+            async (entry, token) => (entry.Name, await ReadEncryptedAsync(entry.Path, EngineJson.Default.IndexFile, "index", token)), ct)];
     }
 
     /// <summary>
@@ -342,10 +366,7 @@ public sealed partial class Repository
     /// <summary>All snapshots, oldest first.</summary>
     public async Task<List<Snapshot>> ListSnapshotsAsync(CancellationToken ct = default)
     {
-        var result = new List<Snapshot>();
-        await foreach (var entry in Backend.ListAsync("snapshots", ct: ct))
-            if (!entry.IsDirectory)
-                result.Add(await LoadSnapshotAsync(entry.Name, ct));
+        var result = await ReadAllAsync(await FilesInAsync("snapshots", ct), (entry, token) => LoadSnapshotAsync(entry.Name, token), ct);
         return [.. result.OrderBy(s => s.Time)];
     }
 

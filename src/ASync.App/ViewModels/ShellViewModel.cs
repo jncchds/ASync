@@ -471,14 +471,16 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable
         ShowMessage("Syncing every folder…");
         var results = await s.SyncAsync(null, ct, ignore);
         var failed = results.Count(r => !r.Ok && !r.Skipped);
-        // Folders that wait for the conditions this run kept: said at the top and as a notification.
+        // Folders that wait for the conditions this run kept, or were stopped: said at the top and as a notification.
         var waiting = ignore is null ? [] : results.Where(r => r.Deferred).ToList();
         var ran = results.Count - waiting.Count;
         var text = failed == 0 ? $"Synced {ran} folder{(ran == 1 ? "" : "s")}." : $"{failed} of {results.Count} folders failed.";
         if (waiting.Count == 0) return text;
         var why = string.Join("; ", waiting.Select(r => $"{r.Name}: {r.Message}"));
         Platform.Notify(waiting.Count == 1 ? $"{waiting[0].Name} did not sync" : $"{waiting.Count} folders did not sync", why);
-        return $"{text} Not now, they sync by themselves once their conditions hold — {why}.";
+        return waiting.All(r => r.Conditions)
+            ? $"{text} Not now, they sync by themselves once their conditions hold — {why}."
+            : $"{text} Not finished, they go on by themselves — {why}.";
     });
 
     [RelayCommand]

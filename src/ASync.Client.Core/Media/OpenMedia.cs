@@ -50,15 +50,22 @@ public sealed class OpenMedia
     /// a file with the same size and time or the same content is this asset (adopting a tree that is already there).
     /// </summary>
     /// <param name="sameContent">Whether the live file at a path has the content of an asset's resource.</param>
-    public async Task PlaceAsync(MediaTree tree, IStorageBackend live, string? template, string? device,
+    /// <returns>The storage's listing when it was needed, for the sync that follows (<see cref="Sync.SyncOptions.Listed"/>); else null.</returns>
+    public async Task<IReadOnlyList<StorageEntry>?> PlaceAsync(MediaTree tree, IStorageBackend live, string? template, string? device,
         Func<string, MediaAsset, MediaResource, CancellationToken, Task<bool>> sameContent, CancellationToken ct = default)
     {
         var selected = tree.Selected;
+        List<StorageEntry>? listed = null;
         if (selected.Any(a => !_assets.ContainsKey(a.Id)))
         {
             var existing = new Dictionary<string, StorageEntry>(StringComparer.OrdinalIgnoreCase); // SMB, Nextcloud and macOS ignore case
             await foreach (var e in live.ListAsync("", recursive: true, ct))
-                if (!e.IsDirectory && !PlainStore.IsMeta(e.Path)) existing[e.Path] = e;
+                if (!e.IsDirectory && !PlainStore.IsMeta(e.Path))
+                {
+                    existing[e.Path] = e;
+                    (listed ??= []).Add(e);
+                }
+            listed ??= [];
             var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var asset in selected)
                 if (_assets.TryGetValue(asset.Id, out var placed))
@@ -93,6 +100,7 @@ public sealed class OpenMedia
             Save();
         }
         tree.Placement = _assets.ToDictionary(a => a.Key, a => a.Value.Path, StringComparer.Ordinal);
+        return listed;
     }
 
     /// <summary>

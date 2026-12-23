@@ -127,7 +127,7 @@ public static class IosBackgroundPlan
     public static bool Succeeded(IEnumerable<FolderRunResult> results, bool expired) =>
         !expired && results.All(r => r.Ok && (!r.Skipped || r.Deferred && !IsStopped(r)));
 
-    /// <summary>A run that <c>SyncAgent.CancelRuns</c> stopped ("Stopped; it continues on the next run").</summary>
+    /// <summary>A run that <c>SyncAgent.CancelRuns</c> stopped ("Stopped: …; it continues on the next run").</summary>
     public static bool IsStopped(FolderRunResult r) => r is { Deferred: true } && r.Message.StartsWith("Stopped", StringComparison.Ordinal);
 }
 
@@ -672,6 +672,20 @@ public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive,
     }
 }
 
+/// <summary>
+/// Whether the end of some background time (a task's, a silent push's, the uploads' wake-up, the continued sync's) may stop the runs:
+/// not while the app is on the screen. iOS lets it go on then, whatever ended, and the person is looking at the sync.
+/// </summary>
+public static class IosStop
+{
+    public static int Runs(bool appOpen, string why, Func<string, int> stop, Action<string> log)
+    {
+        if (!appOpen) return stop(why);
+        log($"Background: {why}; the app is open, so the runs go on.");
+        return 0;
+    }
+}
+
 /// <summary>iOS 26's <c>BGContinuedProcessingTask</c>, as thin as it can be (the iOS head; the tests: a fake).</summary>
 public interface IIosContinuedTask
 {
@@ -681,7 +695,9 @@ public interface IIosContinuedTask
     /// </summary>
     bool Submit(string title, string subtitle, Action started, Action expired);
 
-    void Report(int thousandths, string subtitle);
+    /// <param name="millionths">How far it is, of 1,000,000: iOS may end a task that does not get on, and a thousandth of a first backup
+    /// takes minutes.</param>
+    void Report(int millionths, string subtitle);
 
     void Complete(bool success);
 }
@@ -691,7 +707,8 @@ public interface IIosContinuedTask
 /// iOS allows this only for something a person asked for, so automatic runs never use it. Without it, or once iOS ends it, everything is
 /// as before: about 30 seconds, then the runs stop cleanly and continue later.
 /// </summary>
-/// <param name="stopRuns">Ends the runs cleanly; called when iOS or the person ends the task.</param>
+/// <param name="stopRuns">Ends the runs cleanly; called when iOS or the person ends the task. Leaves them alone while the app is on the
+/// screen (<see cref="IosStop"/>): the task is only about the time after leaving it.</param>
 public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActive, Func<IReadOnlyList<(string Folder, ProgressSnapshot? Progress)>> running,
     Func<int> stopRuns, Action<string> log, TimeSpan? tick = null)
 {
@@ -730,14 +747,20 @@ public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActiv
     private async Task FollowAsync()
     {
         // A run ends and the next one of the same request begins: over only when nothing ran for two looks.
+        IReadOnlyList<(string Folder, ProgressSnapshot? Progress)> before = [];
         for (var idle = 0; idle < 2;)
         {
             await Task.Delay(_tick);
             if (!Active) return; // expired
             idle = anyActive() ? 0 : idle + 1;
             if (idle > 0) continue;
-            var (thousandths, subtitle) = Describe(running());
-            _reached = Math.Max(_reached, thousandths); // more to do may turn up; the display never goes back
+            var now = running();
+            var (millionths, subtitle) = Describe(now);
+            // More to do may turn up, and the display never goes back. Work without a number (reading the snapshots, the storage's list)
+            // moves it a little: only when something was done.
+            var worked = !now.SequenceEqual(before);
+            before = now;
+            _reached = millionths > _reached ? millionths : worked ? Math.Min(990_000, _reached + 100) : _reached;
             try { task.Report(_reached, subtitle); }
             catch (Exception e) { log($"Going on in the background: {e.Message}"); }
         }
@@ -762,8 +785,8 @@ public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActiv
         }
     }
 
-    /// <summary>How far all running folders are (by bytes, else by files; at most 990 until they are through), and in words.</summary>
-    public static (int Thousandths, string Subtitle) Describe(IReadOnlyList<(string Folder, ProgressSnapshot? Progress)> running)
+    /// <summary>How far all running folders are (of 1,000,000, by bytes, else by files; at most 990,000 until they are through), and in words.</summary>
+    public static (int Millionths, string Subtitle) Describe(IReadOnlyList<(string Folder, ProgressSnapshot? Progress)> running)
     {
         if (running.Count == 0) return (0, "Finishing");
         double sum = 0;
@@ -775,8 +798,8 @@ public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActiv
                 _ => 0,
             };
         var (folder, first) = running[0];
-        var count = first is { TotalFiles: > 0 } f ? $": {f.Files:N0} of {f.TotalFiles:N0} files" : "";
-        return ((int)Math.Min(990, sum / running.Count * 1000), $"{folder}{count}{(running.Count > 1 ? $", and {running.Count - 1} more" : "")}");
+        var count = first is { TotalFiles: > 0 } f ? $": {f.Files:N0} of {f.TotalFiles:N0} files" : first?.Step is { } step ? $": {step}" : "";
+        return ((int)Math.Min(990_000, sum / running.Count * 1_000_000), $"{folder}{count}{(running.Count > 1 ? $", and {running.Count - 1} more" : "")}");
     }
 }
 

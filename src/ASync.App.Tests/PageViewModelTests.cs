@@ -248,12 +248,17 @@ public class PageViewModelTests
         Assert.True(choice.WillWait);
         Assert.Equal("Sync when they hold", choice.ConfirmText);
         f.Agent.SyncResult = id => [new FolderRunDto(1, "Docs", true, "Waiting for Wi-Fi (this folder syncs only on unmetered networks)", true,
-            DateTimeOffset.UtcNow, Deferred: true)];
+            DateTimeOffset.UtcNow, Deferred: true, Conditions: true)];
         await choice.ConfirmCommand.ExecuteAsync(null);
         Assert.Null(f.Shell.CurrentDialog);
         Assert.Equal(RunConditionsDto.None, f.Agent.LastIgnore);
         Assert.StartsWith("Docs did not sync: Waiting for Wi-Fi", f.Shell.Message);
         Assert.Equal("Docs did not sync", f.Platform.Notifications[^1].Title);
+        Assert.Contains("tick that condition", f.Shell.Message);
+
+        // Stopped by the system: no condition to tick.
+        Assert.DoesNotContain("condition", FolderViewModel.WaitText(new FolderRunDto(1, "Docs", true, "Stopped: iOS ended the background task; it continues on the next run",
+            true, DateTimeOffset.UtcNow, Deferred: true)));
     }
 
     [Fact]
@@ -287,7 +292,7 @@ public class PageViewModelTests
         choice.Apply(new DeviceStatusDto(NetworkKind.WiFi, Metered: false, Charging: true, BatteryPercent: 80, BatteryLow: false));
         Assert.True(choice.Choices[0].Ignore);
         choice.Choices[0].Ignore = false;
-        f.Agent.SyncResult = id => [new FolderRunDto(1, "Docs", true, "Waiting: the battery is low", true, DateTimeOffset.UtcNow, Deferred: true)];
+        f.Agent.SyncResult = id => [new FolderRunDto(1, "Docs", true, "Waiting: the battery is low", true, DateTimeOffset.UtcNow, Deferred: true, Conditions: true)];
         await choice.ConfirmCommand.ExecuteAsync(null);
         Assert.Equal(RunConditionsDto.None, f.Agent.LastIgnore);
         Assert.Contains("Docs: Waiting: the battery is low", f.Shell.Message);
