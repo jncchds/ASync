@@ -68,6 +68,8 @@ internal sealed class FakeUploadSessions(Func<int, Folder?> folders) : IUploadSe
         foreach (var s in idle) s.Folder = folders(s.FolderId);
         return Task.FromResult(idle);
     }
+
+    public Task<List<UploadSession>> GetForFolderAsync(int folderId) => Task.FromResult(Sessions.Where(s => s.FolderId == folderId).ToList());
 }
 
 /// <summary>
@@ -638,6 +640,7 @@ public class UploadTests : IAsyncLifetime
     public async Task ASharedBackEnd_HoldsEachUserToItsOwnLimit()
     {
         _folder.StorageBackend!.UserId = null; // shared
+        _folder.StorageArea = "alice";
         _folder.StorageBackend.UserQuotaBytes = 3 * MB;
         var client = Client();
         await client.WriteAsync("a.bin", new MemoryStream(new byte[2 * MB]));

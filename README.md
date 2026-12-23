@@ -40,8 +40,10 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
   - Removing a device in the web UI cuts it off immediately.
 - **Storage:** each user adds where their data goes: S3-compatible (AWS, Backblaze B2, Cloudflare R2, Wasabi,
   MinIO…), WebDAV/Nextcloud, SFTP or SMB.
-  - Admins can also add directories on the server itself and shared storage. Each user gets their own area
-    on shared storage.
+  - Admins can also add directories on the server itself and shared storage. Each user gets their own
+    directory on shared storage, named after their user name (or `users/<id>`), as set in the storage's form. To change it later, change the
+    setting, then use *Folders → ⋯ → Move on the storage…* on each folder. Devices upload nothing again.
+  - Give storage on the server a directory of its own, such as `/data/users`, not `/data` itself.
   - Connections are tested before saving, and every hour after that: storage that stops answering gets you an
     alert (admins, for shared storage), and another one when it works again.
   - Passwords and keys are stored encrypted and never shown again.
@@ -71,6 +73,8 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
     server does it in the background and the card shows how far it is; the folder's devices pause it meanwhile. A
     conversion to or from end-to-end encryption runs on one of the folder's devices: `async-cli convert --folder N`.
     Going from *None* to encrypted keeps the history's keys, which anyone with the storage could read until then.
+  - **Move on the storage…** (in the ⋯ menu when the shared storage names users' directories differently now) moves the folder's files into
+    your present directory there. It waits for running syncs, and the folder is closed until all files are moved.
   - Each card's and row's less common actions are in its **⋯** menu (*Recovery key…*, *Convert…*, *Delete folder…*,
     *Remove from folder…*).
   - **Wait after changes** (two-way and mirror folders): how long a device waits after you change files before it
@@ -479,8 +483,8 @@ by a two-way one. To encrypt the folder later, use *Convert…*; Nextcloud then 
   settings, which a recovery key does not bring back. End-to-end encrypted backups never depend on the
   server: the passphrase or the recovery key opens them.
 - Taking backups over on a new server needs the folder's directory at the same place relative to the
-  storage. On *shared* storage each user's area is `users/<id>/`, and a new server may give the person a
-  different id: move the directory into their new area first.
+  storage. On *shared* storage that is inside the user's directory: `<user name>/`, so give the person the same user name on the new
+  server. If the storage names them `users/<id>/`, the new server may give the person a different id: move the directory first.
 - Alerts only know what devices report. A device that is switched off and one that cannot reach the server
   look the same (both are *Overdue*), and a device is never woken up to catch up: push wake-ups come with the
   mobile apps.
@@ -558,6 +562,7 @@ Open http://localhost:5100 and create the admin account. Settings are environmen
 | `Oidc__DisplayName` | Text on the sign-in button. |
 | `Oidc__AutoCreateUsers` | `true` (default): a new SSO user gets an account on first sign-in. `Oidc__RequireHttpsMetadata=false` allows an identity provider on plain http (testing only). |
 | `Storage__LocalRoots` | Where admins may create back-ends on the server's own disk (default `/data`, the `async_data` volume). Comma-separated. |
+| `Storage__UserFolders` | How **new** shared storage names each user's directory: `UserName` (default, `<root>/alice`) or `UserId` (`<root>/users/5`). Each storage can be set in its form; storage that is already there keeps its own setting. |
 | `Maintenance__PollSeconds` | How often the server looks for Backup folders due for pruning or verifying (default 900). |
 | `Maintenance__Enabled` | `false` stops the server from pruning and verifying on its own. |
 | `Uploads__PartSizeMB` | Files over 32 MB are uploaded in parts of this size (default 16, 5–64); an interrupted upload continues with the parts that are missing. |
@@ -1287,7 +1292,7 @@ and exit with code 1 when a backup or another prune is using the folder: run the
 ### Restoring without the server
 
 You need the folder's directory on the storage (the web UI shows it with the recovery key: on shared storage it
-is inside `users/<id>/`) and its recovery key. Nothing else: no server, no database, no enrolled device.
+is inside the user's directory; a folder that was moved has a new one) and its recovery key. Nothing else: no server, no database, no enrolled device.
 
 ```bash
 async-cli snapshots --repo /mnt/backup-disk/photos                 # asks for the recovery key

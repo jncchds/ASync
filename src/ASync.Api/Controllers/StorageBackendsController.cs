@@ -39,9 +39,9 @@ public class StorageBackendsController(IStorageBackendRepository backends, Stora
         return service.ToDto(backend, User.UserId(), IsAdmin);
     }
 
-    /// <summary>What the add-back-end form needs to know: where Local back-ends may live.</summary>
+    /// <summary>What the add-back-end form needs to know: where Local back-ends may live, and how a new shared one names users' directories.</summary>
     [HttpGet("options")]
-    public IActionResult Options() => Ok(new { localRoots = service.LocalRoots, canCreateLocal = IsAdmin, canCreateShared = IsAdmin });
+    public IActionResult Options() => Ok(new { localRoots = service.LocalRoots, canCreateLocal = IsAdmin, canCreateShared = IsAdmin, userFolders = service.DefaultUserFolders });
 
     [HttpPost]
     public async Task<ActionResult<StorageBackendDto>> Create([FromBody] SaveStorageBackendRequest req)
@@ -51,11 +51,14 @@ public class StorageBackendsController(IStorageBackendRepository backends, Stora
     }
 
     [HttpPut("{id:int}")]
-    public async Task<ActionResult<StorageBackendDto>> Update(int id, [FromBody] SaveStorageBackendRequest req)
+    public async Task<ActionResult<StorageBackendDto>> Update(int id, [FromBody] SaveStorageBackendRequest req, [FromServices] IFolderRepository folders)
     {
         var backend = await backends.GetAsync(id);
         if (backend is null || !StorageBackendService.CanUse(backend, User.UserId())) return NotFound();
         if (!StorageBackendService.CanEdit(backend, User.UserId(), IsAdmin)) return Forbid();
+        // The folders there would look empty at the new place, and two-way folders would take that for deletions.
+        if (!req.DataMoved && req.Settings is not null && service.ChangesLocation(backend, req.Settings) && await folders.AnyUsingBackendAsync(id))
+            return Conflict(new { message = "Folders are stored here, and their files do not move by themselves. Move the files on the storage first, then confirm the new location." });
         var result = await service.UpdateAsync(backend, IsAdmin, req);
         return result.ToActionResult(v => Ok(service.ToDto(v, User.UserId(), IsAdmin)));
     }

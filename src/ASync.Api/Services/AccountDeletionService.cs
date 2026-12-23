@@ -50,6 +50,8 @@ public class AccountDeletionService(
             return ServiceResult<UserDeletedDto>.Fail("Type the username to confirm that their stored data should be deleted too.");
 
         var owned = await folders.GetForUserAsync(userId);
+        if (owned.FirstOrDefault(FolderMoveService.IsMoving) is { } moving)
+            return ServiceResult<UserDeletedDto>.Fail($"The files of \"{moving.Name}\" are being moved on the storage. Try again when that has finished.");
         var jobs = new List<PurgeJob>();
         if (purge)
         {

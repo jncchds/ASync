@@ -36,7 +36,7 @@ interface Props<T extends string> {
   /** Under the type picker (what is not offered, and why). */
   note?: (type: T) => ReactNode
   /** More fields after the type's own (a "Shared" or "Send alerts here" box). */
-  children?: ReactNode
+  children?: ReactNode | ((type: T, values: Record<string, FieldValue>) => ReactNode)
   testLabel: string
   onTest: (settings: { type: T } & Record<string, FieldValue | null>) => Promise<TestOutcome>
   onSave: (name: string, settings: { type: T } & Record<string, FieldValue | null>) => Promise<unknown>
@@ -134,7 +134,7 @@ export default function SettingsForm<T extends string>(props: Props<T>) {
         })}
       </div>
 
-      {children}
+      {typeof children === 'function' ? children(type, values) : children}
 
       {test && <p className={test.ok ? 'success-msg' : 'error-msg'}>{test.message}</p>}
       <ErrorMessage error={action.error} />

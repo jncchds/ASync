@@ -6,9 +6,10 @@ namespace ASync.Engine.Storage;
 /// A sub-directory of another back-end, used as a back-end of its own (a folder's root on a shared back-end,
 /// a user's area on a shared bucket). Paths are mapped in and out; nothing above the prefix is reachable.
 /// </summary>
-public sealed class PrefixedBackend(IStorageBackend inner, string prefix, bool ownsInner = true) : IStorageBackend, IPartUploadBackend
+public sealed class PrefixedBackend(IStorageBackend inner, string prefix, bool ownsInner = true, Action? onDispose = null) : IStorageBackend, IPartUploadBackend
 {
     private readonly IPartUploadBackend _parts = PartUploads.For(inner);
+    private Action? _onDispose = onDispose;
 
     private readonly string _prefix = StoragePath.Normalize(prefix);
 
@@ -55,5 +56,9 @@ public sealed class PrefixedBackend(IStorageBackend inner, string prefix, bool o
     public Task<int> AbortStalePartsAsync(string directory, DateTimeOffset startedBefore, CancellationToken ct = default) =>
         _parts.AbortStalePartsAsync(In(directory), startedBefore, ct);
 
-    public ValueTask DisposeAsync() => ownsInner ? inner.DisposeAsync() : ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        Interlocked.Exchange(ref _onDispose, null)?.Invoke();
+        return ownsInner ? inner.DisposeAsync() : ValueTask.CompletedTask;
+    }
 }

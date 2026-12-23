@@ -10,7 +10,7 @@ namespace ASync.Api.HostedServices;
 public sealed class ConversionSignal : WorkSignal;
 
 /// <summary>
-/// Runs the conversion jobs the server holds the key for (see <see cref="ConversionService"/>), one at a time: at start (a job a
+/// Runs the conversion jobs the server holds the key for (see <see cref="ConversionService"/>) and moves folders (<see cref="FolderMoveService"/>), one at a time: at start (a job a
 /// restart interrupted continues where it stopped), when signalled, and every minute (a job that failed is tried again).
 /// </summary>
 public class ConversionWorker(IServiceScopeFactory scopes, ConversionSignal signal, ILogger<ConversionWorker> logger) : BackgroundService
@@ -39,13 +39,14 @@ public class ConversionWorker(IServiceScopeFactory scopes, ConversionSignal sign
         await using var scope = scopes.CreateAsyncScope();
         var folders = scope.ServiceProvider.GetRequiredService<IFolderRepository>();
         var service = scope.ServiceProvider.GetRequiredService<ConversionService>();
+        var moves = scope.ServiceProvider.GetRequiredService<FolderMoveService>();
         foreach (var folder in await folders.GetAllWithBackendAsync())
         {
             ct.ThrowIfCancellationRequested();
-            if (ConversionService.Get(folder) is not { Running: true, RunBy: FolderConversionDto.Server }) continue;
+            if (ConversionService.Get(folder) is not { Running: true, RunBy: FolderConversionDto.Server } job) continue;
             var full = await folders.GetAsync(folder.Id);
             if (full is null) continue;
-            await service.RunAsync(full, async progress =>
+            Func<FolderConversionDto, Task> save = async progress =>
             {
                 // Through a context of its own: the job's context is busy with the run.
                 await using var progressScope = scopes.CreateAsyncScope();
@@ -54,7 +55,8 @@ public class ConversionWorker(IServiceScopeFactory scopes, ConversionSignal sign
                 row.ConversionJson = JsonSerializer.Serialize(progress, JsonSerializerOptions.Web);
                 await repo.SaveAsync();
                 await progressScope.ServiceProvider.GetRequiredService<ISyncNotifier>().ToUserAsync(row.UserId, SyncEvents.FolderStatus, row.Id);
-            }, ct);
+            };
+            await (job.Kind == ConversionKind.Location ? moves.RunAsync(full, save, ct) : service.RunAsync(full, save, ct));
         }
     }
 }

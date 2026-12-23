@@ -1105,7 +1105,7 @@ async Task<int> RunAsync()
     Check(goneFolderRes.Status == HttpStatusCode.OK && attachC.Status == HttpStatusCode.OK,
         $"{goneName} creates a TwoWay folder on the shared back-end with C", goneFolderRes.Raw + attachC.Raw);
     await Sync(agentC, goneFolderId, "C syncs it");
-    var goneArea = $"{storageRoot}-shared/users/{goneId}/docs";
+    var goneArea = $"{storageRoot}-shared/{goneName}/docs";
     if (serverContainer is not null) Check(await OnStorage($"{goneArea}/letter.txt") == true, $"the file is in {goneName}'s area of the shared back-end");
     var runC = Start(agentC, ["run", "--verbose"]);
     Check(await WaitFor(() => runC.Log.Contains("Syncing \"gone-docs\""), 30), "C's agent runs", runC.Log.ToString());
@@ -1186,7 +1186,7 @@ async Task<int> RunAsync()
         Write(agentD.Path("quota", "more.bin"), RandomBytes(100 * 1024));
         var quotaRefused = await Cli(agentD, ["sync", "--folder", $"{quotaFolder}"]);
         Check(quotaRefused.Exit != 0 && quotaRefused.Output.Contains("Storage quota exceeded"), "D's next upload is refused: the sync fails and says why", quotaRefused.Output);
-        if (serverContainer is not null) Check(await OnStorage($"{storageRoot}-shared/users/{quotaId}/quota/more.bin") == false, "the refused file is not on the storage");
+        if (serverContainer is not null) Check(await OnStorage($"{storageRoot}-shared/{quotaName}/quota/more.bin") == false, "the refused file is not on the storage");
         bool Quota(JsonNode? body, string list) =>
             body?[list]?.AsArray().Any(i => i?["kind"]?.GetValue<string>() == "overQuota" && i?["folderId"] is null) == true;
         var overAlert = await WaitFor(() => hook.Received.Any(r => Quota(r.Body, "opened")), 60);
@@ -1214,7 +1214,7 @@ async Task<int> RunAsync()
         var resolvedAlert = await WaitFor(() => hook.Received.Any(r => Quota(r.Body, "resolved")), 60);
         Check(resolvedAlert, "the webhook gets a \"back to normal\" message for the quota", string.Join("\n", hook.Received.Select(r => r.Raw)));
         await Sync(agentD, quotaFolder, "D's upload now goes through");
-        if (serverContainer is not null) Check(await OnStorage($"{storageRoot}-shared/users/{quotaId}/quota/more.bin") == true, "more.bin is on the storage");
+        if (serverContainer is not null) Check(await OnStorage($"{storageRoot}-shared/{quotaName}/quota/more.bin") == true, "more.bin is on the storage");
 
         // ── Health checks: a back-end that cannot be reached alerts its owner without anyone pressing "Test" ──
         Section("storage health checks");

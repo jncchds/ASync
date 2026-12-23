@@ -366,13 +366,20 @@ export interface StorageBackend {
   /** What your folders use on it; `totalUsedBytes`: everyone's (admins only). */
   usedBytes: number
   totalUsedBytes: number | null
+  /** Shared: how each user's directory is named for new folders. */
+  userFolders: UserFolderLayout
 }
 
-export interface StorageOptions { localRoots: string[]; canCreateLocal: boolean; canCreateShared: boolean }
+/** How shared storage names each user's directory: `UserName` = `<root>/alice`, `UserId` = `<root>/users/5`. */
+export type UserFolderLayout = 'UserName' | 'UserId'
+
+/** `userFolders`: the server's default for new shared storage. */
+export interface StorageOptions { localRoots: string[]; canCreateLocal: boolean; canCreateShared: boolean; userFolders: UserFolderLayout }
 
 interface StorageTestResult { ok: boolean; error: string | null; latencyMs: number | null; hostKeyFingerprint: string | null }
 
-interface SaveStorageBackend { name: string; settings: StorageSettings; shared: boolean }
+/** `dataMoved` confirms a new path for storage that holds folders (409 without it): the files are there already. */
+interface SaveStorageBackend { name: string; settings: StorageSettings; shared: boolean; userFolders?: UserFolderLayout; dataMoved?: boolean }
 
 export const getStorageBackends = () => api.get<StorageBackend[]>('/storage-backends').then(r => r.data)
 export const getStorageOptions = () => api.get<StorageOptions>('/storage-backends/options').then(r => r.data)
@@ -548,6 +555,10 @@ export interface Folder {
   pathTemplate: string | null
   /** The running or last conversion (to the open layout, or to another encryption); null when there was none. */
   conversion: FolderConversion | null
+  /** Where the data is on the storage, with the owner's directory on shared storage. */
+  location: string
+  /** Where it would be moved to, when the storage names users' directories differently now; else null. */
+  moveTo: string | null
 }
 
 /**
@@ -555,7 +566,7 @@ export interface Folder {
  * folders (`async-cli convert` on one of its devices). While it runs, the folder's devices pause it.
  */
 export interface FolderConversion {
-  kind: 'OpenLayout' | 'Encryption'
+  kind: 'OpenLayout' | 'Encryption' | 'Location'
   encryption: FolderEncryption
   snapshot: string | null
   runBy: 'server' | 'device'
@@ -681,6 +692,8 @@ export const updateFolder = (id: number, req: SaveFolder) => api.put<Folder>(`/f
 /** Starts a conversion; a folder that gets the server's key answers with its new recovery key (shown once). */
 export const convertFolder = (id: number, req: { encryption: FolderEncryption; snapshot?: string }) =>
   api.post<{ conversion: FolderConversion; recoveryKey: string | null }>(`/folders/${id}/convert`, req).then(r => r.data)
+/** Moves the folder's data on shared storage to `moveTo`, in the background. */
+export const moveFolder = (id: number) => api.post<FolderConversion>(`/folders/${id}/move`).then(r => r.data)
 /** With `purge`, `confirm` must be the folder's name: the server answers 202 with the job that removes its stored data. */
 export const deleteFolder = (id: number, purge = false, confirm?: string) =>
   api.delete<PurgeJob | ''>(`/folders/${id}`, { params: purge ? { purge: true, confirm } : {} }).then(r => r.data || null)

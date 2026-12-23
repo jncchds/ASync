@@ -48,7 +48,7 @@ public sealed class ConversionServiceTests : IAsyncDisposable
             .BuildServiceProvider();
         _cache = new FolderBackendCache(_services.GetRequiredService<IServiceScopeFactory>(), _clock);
         _repositories = new BackupRepositoryService(_folders, _cache, _dataProtection, _notifier, _clock, NullLogger<BackupRepositoryService>.Instance);
-        _folderService = new FolderService(_folders, backends, _cache, _repositories, _notifier, _clock, NullLogger<FolderService>.Instance);
+        _folderService = new FolderService(_folders, backends, _cache, _repositories, _notifier, _clock, NullLogger<FolderService>.Instance, FakeUserAreas.Service());
         _conversions = new ConversionService(_folders, _cache, _dataProtection, _notifier, _clock, NullLogger<ConversionService>.Instance, new FakeFileHashes());
     }
 

@@ -162,6 +162,14 @@ public interface IUploadSessionRepository
     /// <summary>Whether every part of the upload is recorded now (read afresh: parts arrive in parallel requests).</summary>
     Task<bool> IsWholeAsync(Guid id);
     Task<List<UploadSession>> GetIdleAsync(DateTime idleSince);
+    Task<List<UploadSession>> GetForFolderAsync(int folderId);
+}
+
+/// <summary>Who has which directory of a shared back-end (<see cref="UserArea"/>).</summary>
+public interface IUserAreaRepository
+{
+    Task<List<UserArea>> GetOnBackendAsync(int storageBackendId);
+    Task AddAsync(UserArea area);
 }
 
 /// <summary>What one usage scan of a folder counted (see <see cref="FolderUsage"/>).</summary>

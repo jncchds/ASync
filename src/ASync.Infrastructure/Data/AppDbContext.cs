@@ -18,6 +18,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<EnrollmentToken> EnrollmentTokens => Set<EnrollmentToken>();
     public DbSet<PendingDeviceCode> PendingDeviceCodes => Set<PendingDeviceCode>();
     public DbSet<StorageBackend> StorageBackends => Set<StorageBackend>();
+    public DbSet<UserArea> UserAreas => Set<UserArea>();
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<FolderDevice> FolderDevices => Set<FolderDevice>();
     public DbSet<AlertIncident> AlertIncidents => Set<AlertIncident>();
@@ -74,12 +75,23 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(s => s.Name).HasMaxLength(100);
             e.Property(s => s.Type).HasConversion<string>().HasMaxLength(20);
             e.Property(s => s.LastCheckError).HasMaxLength(1000);
+            // Back-ends from before the setting named the directories by user id.
+            e.Property(s => s.UserFolders).HasConversion<string>().HasMaxLength(20).HasDefaultValue(UserFolderLayout.UserId).HasSentinel(UserFolderLayout.UserId);
             e.HasIndex(s => s.UserId);
             e.HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        // No foreign key to the user: a deleted user's directory is not given to someone else.
+        b.Entity<UserArea>(e =>
+        {
+            e.Property(a => a.Path).HasMaxLength(200);
+            e.HasIndex(a => new { a.StorageBackendId, a.Path }).IsUnique();
+            e.HasOne<StorageBackend>().WithMany().HasForeignKey(a => a.StorageBackendId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         b.Entity<Folder>(e =>
         {
+            e.Property(f => f.StorageArea).HasMaxLength(200);
             e.Property(f => f.Name).HasMaxLength(100);
             e.Property(f => f.RootPath).HasMaxLength(500);
             e.Property(f => f.Mode).HasConversion<string>().HasMaxLength(20);
@@ -194,6 +206,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.Property(j => j.OwnerName).HasMaxLength(100);
             e.Property(j => j.FolderName).HasMaxLength(100);
+            e.Property(j => j.StorageArea).HasMaxLength(200);
             e.Property(j => j.RootPath).HasMaxLength(500);
             e.Property(j => j.StorageType).HasConversion<string>().HasMaxLength(20);
             e.Property(j => j.Mode).HasConversion<string>().HasMaxLength(20);

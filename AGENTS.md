@@ -131,7 +131,8 @@ scripts/
 - **Services/** hold the logic; controllers stay thin. Folders are split by job: `FolderService` (create, edit, list,
   delete), `FolderMembershipService` (devices joining and leaving, their settings and reports), `BackupRepositoryService`
   (creating or adopting a repository, the server key, recovery keys), `FolderMaintenanceService` (prune and check, by
-  the server or claimed by a device), `ConversionService` (conversion jobs, see "Conversions") and the static
+  the server or claimed by a device), `ConversionService` (conversion jobs, see "Conversions"), `FolderMoveService` (into the
+  owner's present directory on shared storage) and the static
   `FolderMapper` (entity → DTO). `DeviceListService` serves the
   lists phones report (albums, contact accounts, calendars) for `DeviceListsController` and the devices' own uploads.
 - **ServiceResult<T>** (`Services/ServiceResult.cs`): `Ok(value)` or `Fail(message, ErrorKind)` with `BadRequest`,
@@ -166,6 +167,8 @@ Implemented (M1):
   `ASync.StorageBackend.Settings.v1`), CreatedAt, UpdatedAt, LastCheckedAt, LastCheckOk, LastCheckError, and (gap
   item 7) CheckFailures (failed connection tests in a row, periodic or manual; 0 after a success or an edit) and
   UserQuotaBytes (shared back-ends only: the most each user may keep on it; null = no limit of its own).
+  UserFolders (shared: `UserId` or `UserName`, how users' directories are named for new folders; rows from before 1.11 are `UserId`).
+- **UserArea**: StorageBackendId, UserId (no foreign key), Path (unique per back-end): who has which directory of a shared back-end.
 
 Implemented (M2), both in `src/ASync.Core/Models/Folder.cs`:
 
@@ -173,7 +176,7 @@ Implemented (M2), both in `src/ASync.Core/Models/Folder.cs`:
   (`None`/`Transport`/`EndToEnd`), Kind (`Files`/`Photos`/`Contacts`/`Calendars`), Layout (`Open`/`Repository`, see
   "Open layout"; the column's default is `Repository`, for rows from before it), PathTemplate (Photos folders: where a
   new photo goes; null = `{yyyy}/{MM}/{name}`), ConversionJson (jsonb, a `FolderConversionDto`: the running or last
-  conversion), StorageBackendId, RootPath,
+  conversion), StorageBackendId, StorageArea (shared back-ends: the owner's directory the folder is in; else empty), RootPath (inside it),
   IntervalMinutes, Excludes (gitignore-style patterns), RetentionJson (a `RetentionDto`), VersionsKeepDays,
   TrashKeepDays, Revision (grows with every change to the folder or its device settings), RepositoryReady
   (false until a device has initialised an end-to-end repository), ProtectedRepositoryKey (Transport folders
@@ -452,7 +455,7 @@ users").
 | `Smb` | `SmbBackend` (SMBLibrary) | Managed SMB 2/3, no mount needed. Always port 445. Rename uses `FileRenameInformation` with replace |
 
 - `PrefixedBackend` scopes a back-end to a sub-directory. It is used for an S3 bucket prefix and for each
-  user's `users/<id>/` area on shared back-ends.
+  user's own directory on shared back-ends (`Folder.StorageArea`, see "Users' directories on shared storage").
 - **Management** (`StorageBackendService`, `/api/storage-backends`):
   - Users manage their own back-ends. Shared back-ends, and all Local ones, are admin-only.
   - Settings are polymorphic JSON (`StorageSettings`, `type` discriminator), encrypted with Data Protection.
@@ -543,6 +546,34 @@ directory that still holds something). While a job runs, `DeviceFolderDto.Paused
 and the server skips the folder's prune and check. Going to `Transport` makes the server and recovery key files at the
 start; the recovery key is shown once. An earlier version's Mirror or TwoWay folder without `layout.json` is adopted
 first.
+
+### Users' directories on shared storage
+
+A shared back-end keeps each user's folders in a directory of their own, named by `StorageBackend.UserFolders`: `UserName`
+(`<root>/alice`) or `UserId` (`<root>/users/5`, the only one before 1.11). `Storage__UserFolders` (`Options/StorageOptions`, default
+`UserName`) is only the default for a **new** back-end. `UserAreaService` turns the setting into a path:
+- The name is made safe for every back-end (`DirectoryName`: no separators, hidden or reserved names).
+- Two users' directories never overlap, compared without case (SMB, macOS): the second gets `-<id>` appended. `UserArea` rows are kept
+  when a user is deleted, since their data may still be there, so nobody else is given the directory. A new server has no rows and
+  takes up the directories it finds under the same names.
+- Every folder stores its own directory (`Folder.StorageArea`; purge jobs have a copy). Changing the setting moves nothing: it applies
+  to new folders, and `FolderDto.MoveTo` then says where an existing one can be moved. The migration gave existing folders `users/<id>`.
+
+**Moving** (`POST api/folders/{id}/move`, owner; `FolderMoveService`) is a conversion of the kind `Location` in the same
+`ConversionJson`, run by `ConversionWorker`. Nothing is decrypted, so the server moves end-to-end folders too. A device that saw a half-moved
+tree would take the missing files for deleted ones, so:
+1. The devices pause; the job waits (retried every minute) while a device holds the lease or the repository has a live lock.
+2. `FolderBackendCache` is the only way to a folder's storage. The job holds the folder there: new uses are refused
+   (`FolderMovingException`, 503), and those under way are waited for (requests count until they are answered). Unfinished uploads are aborted.
+3. `FolderConversionDto.Moving` is saved before the first file moves, so the folder stays closed after a restart too.
+4. `StorageTree.MoveAsync` moves file by file (a rename; on S3 a copy inside the service), which also resumes a job that broke off.
+5. `StorageArea` changes and the folder opens again. A request that loaded the folder before the move is refused.
+
+It is refused up front when files, another folder or a running purge are at the target. A folder cannot be deleted while its files move.
+Devices are never sent the kind `Location` (apps before 1.11 cannot parse it), only `Paused`.
+
+A new path, bucket or share for a back-end that holds folders is refused (409) unless the request says `DataMoved`: the files do not
+move with the setting. Another host name for the same path is allowed.
 
 ### Hashes of stored files
 
@@ -670,7 +701,7 @@ The repository format is unchanged: a Transport repository simply gets a second 
   - People with a password must send it (checked like sign-in, under the `Auth` rate limit); accounts that only
     use single sign-on cannot re-authenticate here and send `confirm: true` instead.
   - The answer carries `storagePath`: the repository's directory relative to the back-end's root (inside
-    `users/<id>/` on a shared back-end), which is what an offline restore opens.
+    their own directory, `Folder.StorageArea`, on a shared back-end), which is what an offline restore opens.
   - Replacing a key does not change the repository keys themselves: whoever used an old key to open the
     repository could have kept them. Rotating those would mean re-encrypting everything, which no key file
     change can do.
@@ -1158,7 +1189,7 @@ Gap item 4. Code: `Services/PurgeService.cs`, `Services/AccountDeletionService.c
      time. Before deleting anything it checks again for overlap and for a lease or live lock: while busy the job
      is `Waiting` (retried every 30 seconds, failed after 45 minutes).
   4. `StorageTree.DeleteAsync` lists the root recursively on the back-end opened for the owner (inside
-     `users/<id>/` on a shared back-end) and deletes each file **only if its path lies strictly inside the root**
+     their own directory, `Folder.StorageArea`, on a shared back-end) and deletes each file **only if its path lies strictly inside the root**
      (`root/…`; a sibling such as `root-old` is not inside, whatever the listing returns), then removes the
      emptied directories deepest first. It refuses an empty root (the whole storage). Two passes, so files
      written meanwhile are caught; what is still there is reported as `FilesLeft`.

@@ -29,7 +29,7 @@ namespace ASync.Api.Services;
 /// </summary>
 public class FolderService(
     IFolderRepository folders, IStorageBackendRepository backends, FolderBackendCache backendCache, BackupRepositoryService repositories,
-    ISyncNotifier notifier, TimeProvider clock, ILogger<FolderService> logger, IPurgeJobRepository? purges = null, Push.PushQueue? push = null)
+    ISyncNotifier notifier, TimeProvider clock, ILogger<FolderService> logger, UserAreaService areas, IPurgeJobRepository? purges = null, Push.PushQueue? push = null)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -82,7 +82,8 @@ public class FolderService(
                 ? "An end-to-end folder needs no recovery key here: create it, and its devices unlock the existing repository with `async-cli unlock`."
                 : "An unencrypted folder needs no recovery key: what is in the directory is adopted as it is.");
 
-        // Folders of this user on this back-end (on a shared back-end, other users have their own areas).
+        var area = await areas.ForAsync(backend, userId);
+        // Folders of this user on this back-end, also in an earlier directory of theirs, so each can be moved into the present one (on a shared back-end, other users have their own areas).
         foreach (var other in await folders.GetOnBackendAsync(backend.Id))
         {
             if (backend.IsShared && other.UserId != userId) continue;
@@ -90,7 +91,7 @@ public class FolderService(
                 return ServiceResult<CreatedFolder>.Fail($"\"{root}\" overlaps the folder \"{other.Name}\" ({other.RootPath}) on this storage.");
         }
         // A deleted folder's data still being removed there would take the new folder's data with it.
-        if (purges is not null && PurgeService.BeingPurged(await purges.GetUnfinishedAsync(), backend, userId, root))
+        if (purges is not null && PurgeService.BeingPurged(await purges.GetUnfinishedAsync(), backend, StoragePath.Combine(area, root)))
             return ServiceResult<CreatedFolder>.Fail($"The data of a deleted folder in \"{root}\" is still being removed. Try again when that has finished.");
 
         var folder = new Folder
@@ -103,6 +104,7 @@ public class FolderService(
             Layout = FolderLayout.Open,
             StorageBackendId = backend.Id,
             StorageBackend = backend,
+            StorageArea = area,
             RootPath = root,
             Revision = 1,
             CreatedAt = Now,

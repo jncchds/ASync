@@ -11,7 +11,7 @@ namespace ASync.Api.Services;
 /// Removing a deleted folder's stored data (its root on its storage: the repository or the plain files). Rules:
 /// <list type="bullet">
 /// <item>Only inside the folder's root: <see cref="StorageTree.DeleteAsync"/> checks every path, on the back-end opened
-///   for the owner (inside their <c>users/&lt;id&gt;/</c> area on a shared back-end).</item>
+///   for the owner (inside their directory on a shared back-end).</item>
 /// <item>Never another folder's data: before it starts (and again before each run) the physical location of every other
 ///   folder, on any back-end row, is compared with this root (<see cref="Location"/>); any overlap refuses the purge.
 ///   Folder roots on one back-end never overlap already, but two back-end rows may point at the same place.</item>
@@ -52,6 +52,7 @@ public class PurgeService(
             StorageType = backend.Type,
             ProtectedStorageSettings = backend.ProtectedSettings,
             SharedStorage = backend.IsShared,
+            StorageArea = folder.StorageArea,
             RootPath = folder.RootPath,
             Mode = folder.Mode,
             Status = PurgeStatus.Pending,
@@ -68,7 +69,7 @@ public class PurgeService(
 
     private string? Overlap(PurgeJob job, IEnumerable<Folder> all, IEnumerable<int>? alsoGoing = null)
     {
-        var target = Location(storage.SettingsOf(job.StorageType, job.ProtectedStorageSettings), job.SharedStorage, job.OwnerUserId, job.RootPath);
+        var target = Location(storage.SettingsOf(job.StorageType, job.ProtectedStorageSettings), job.StorageArea, job.RootPath);
         var skip = new HashSet<int>(alsoGoing ?? []) { job.FolderId };
         foreach (var other in all)
         {
@@ -76,7 +77,7 @@ public class PurgeService(
             StorageSettings settings;
             try { settings = storage.Settings(other.StorageBackend); }
             catch (Exception e) when (e is not OperationCanceledException) { continue; } // unreadable settings: it cannot reach anything
-            var location = Location(settings, other.StorageBackend.IsShared, other.UserId, other.RootPath);
+            var location = Location(settings, other.StorageArea, other.RootPath);
             if (Overlaps(target, location))
                 return other.UserId == job.OwnerUserId
                     ? $"The folder \"{other.Name}\" keeps its data in or around this directory on the same storage, so nothing was deleted."
@@ -109,13 +110,13 @@ public class PurgeService(
         UserId = job.SharedStorage ? null : job.OwnerUserId,
         Type = job.StorageType,
         ProtectedSettings = job.ProtectedStorageSettings,
-    }, job.OwnerUserId);
+    }, job.OwnerUserId, job.StorageArea);
 
-    /// <summary>Whether a new folder at <paramref name="root"/> would land in data that is still being purged.</summary>
-    public static bool BeingPurged(IEnumerable<PurgeJob> unfinished, StorageBackend backend, int userId, string root) =>
-        unfinished.Any(j => j.StorageBackendId == backend.Id && (!backend.IsShared || j.OwnerUserId == userId)
-                            && (j.RootPath == root || j.RootPath.StartsWith(root + "/", StringComparison.Ordinal)
-                                || root.StartsWith(j.RootPath + "/", StringComparison.Ordinal)));
+    /// <summary>Whether a folder at <paramref name="location"/> (relative to the back-end's root) would land in data that is still being purged.</summary>
+    public static bool BeingPurged(IEnumerable<PurgeJob> unfinished, StorageBackend backend, string location) =>
+        unfinished.Any(j => j.StorageBackendId == backend.Id && StoragePath.Combine(j.StorageArea, j.RootPath) is var going
+                            && (going == location || going.StartsWith(location + "/", StringComparison.Ordinal)
+                                || location.StartsWith(going + "/", StringComparison.Ordinal)));
 
     // ── Physical locations ────────────────────────────────────────────────────
 
@@ -127,9 +128,9 @@ public class PurgeService(
     /// bucket, share or server are compared as one. Best effort: an SFTP path relative to different users' home
     /// directories, or two host names for one server, look like different places.
     /// </summary>
-    public static StorageLocation Location(StorageSettings settings, bool shared, int ownerId, string root)
+    public static StorageLocation Location(StorageSettings settings, string area, string root)
     {
-        var inside = StoragePath.Combine(shared ? $"users/{ownerId}" : "", root);
+        var inside = StoragePath.Combine(area, root);
         return settings switch
         {
             LocalStorageSettings s => new("local", Join(Path.GetFullPath(s.Path).Replace('\\', '/').Trim('/'), inside)),

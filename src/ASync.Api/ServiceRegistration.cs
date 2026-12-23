@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using ASync.Api.HostedServices;
 using ASync.Api.Hubs;
 using ASync.Api.Options;
+using ASync.Api.Controllers;
 using ASync.Api.Services;
 using ASync.Api.Services.Alerts;
 using ASync.Api.Services.Push;
@@ -45,12 +46,15 @@ public static class ServiceRegistration
         services.AddScoped<DeviceProvisioningService>();
         services.AddScoped<IStorageBackendRepository, StorageBackendRepository>();
         services.AddScoped<StorageBackendService>();
+        services.AddScoped<IUserAreaRepository, UserAreaRepository>();
+        services.AddScoped<UserAreaService>();
 
         services.AddScoped<IFolderRepository, FolderRepository>();
         services.AddScoped<FolderService>();
         services.AddScoped<FolderMembershipService>();
         services.AddScoped<BackupRepositoryService>();
         services.AddSingleton<FolderLeaseService>();
+        services.AddHttpContextAccessor();
         services.AddSingleton<FolderBackendCache>();
         services.AddHostedService<FolderBackendSweeper>();
 
@@ -100,6 +104,7 @@ public static class ServiceRegistration
         services.AddHostedService<PurgeWorker>();
         // Conversions of folders to the open layout or another encryption, also in the background.
         services.AddScoped<ConversionService>();
+        services.AddScoped<FolderMoveService>();
         services.AddSingleton<ConversionSignal>();
         return services.AddHostedService<ConversionWorker>();
     }
@@ -159,7 +164,7 @@ public static class ServiceRegistration
     /// <summary>Controllers (enums as strings, as in SignalR), the health check, and forwarded headers behind a reverse proxy.</summary>
     public static IServiceCollection AddApi(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddControllers().AddJsonOptions(o =>
+        services.AddControllers(o => o.Filters.Add<FolderMovingFilter>()).AddJsonOptions(o =>
         {
             o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
             // Polymorphic DTOs (storage settings) carry a "type" discriminator that need not come first.

@@ -161,9 +161,9 @@ public class StorageLocationTests
     [Fact]
     public void Two_local_back_ends_on_one_disk_are_one_place()
     {
-        var outer = PurgeService.Location(new LocalStorageSettings("/data"), false, 1, "sub/photos");
-        var inner = PurgeService.Location(new LocalStorageSettings("/data/sub"), false, 1, "photos/2026");
-        var beside = PurgeService.Location(new LocalStorageSettings("/data/sub"), false, 1, "photos-old");
+        var outer = PurgeService.Location(new LocalStorageSettings("/data"), "", "sub/photos");
+        var inner = PurgeService.Location(new LocalStorageSettings("/data/sub"), "", "photos/2026");
+        var beside = PurgeService.Location(new LocalStorageSettings("/data/sub"), "", "photos-old");
         Assert.True(PurgeService.Overlaps(outer, inner));
         Assert.False(PurgeService.Overlaps(outer, beside));
     }
@@ -172,19 +172,19 @@ public class StorageLocationTests
     public void Users_of_a_shared_back_end_have_separate_areas()
     {
         var s3 = new S3StorageSettings("http://s3.local:8333/", "us-east-1", "bucket", "async", "key", null);
-        var alice = PurgeService.Location(s3, true, 1, "docs");
-        var bob = PurgeService.Location(s3, true, 2, "docs");
-        var personal = PurgeService.Location(s3 with { Endpoint = "HTTP://S3.LOCAL:8333", Prefix = "async/users/1" }, false, 1, "docs/old");
+        var alice = PurgeService.Location(s3, "users/1", "docs");
+        var bob = PurgeService.Location(s3, "users/2", "docs");
+        var personal = PurgeService.Location(s3 with { Endpoint = "HTTP://S3.LOCAL:8333", Prefix = "async/users/1" }, "", "docs/old");
         Assert.False(PurgeService.Overlaps(alice, bob));
         Assert.True(PurgeService.Overlaps(alice, personal));
-        Assert.False(PurgeService.Overlaps(alice, PurgeService.Location(s3 with { Bucket = "other" }, true, 1, "docs")));
+        Assert.False(PurgeService.Overlaps(alice, PurgeService.Location(s3 with { Bucket = "other" }, "users/1", "docs")));
     }
 
     [Fact]
     public void Smb_paths_compare_without_case()
     {
-        var a = PurgeService.Location(new SmbStorageSettings("NAS", "Backup", "ASync", null, "u", null), false, 1, "Docs");
-        var b = PurgeService.Location(new SmbStorageSettings("nas", "backup", null, null, "v", null), false, 2, "async/docs/x");
+        var a = PurgeService.Location(new SmbStorageSettings("NAS", "Backup", "ASync", null, "u", null), "", "Docs");
+        var b = PurgeService.Location(new SmbStorageSettings("nas", "backup", null, null, "v", null), "", "async/docs/x");
         Assert.True(PurgeService.Overlaps(a, b));
     }
 }
@@ -227,7 +227,7 @@ public class PurgeTests : IAsyncLifetime
         _leases = new FolderLeaseService(_clock);
         _folderService = new FolderService(_folders, _backends, _cache,
             new BackupRepositoryService(_folders, _cache, _dataProtection, _notifier, _clock, NullLogger<BackupRepositoryService>.Instance),
-            _notifier, _clock, NullLogger<FolderService>.Instance, _jobs);
+            _notifier, _clock, NullLogger<FolderService>.Instance, FakeUserAreas.Service(_users), _jobs);
         _purges = new PurgeService(_jobs, _folders, Storage, _leases, _notifier, _clock, NullLogger<PurgeService>.Instance);
     }
 
@@ -406,14 +406,14 @@ public class PurgeTests : IAsyncLifetime
         var shared = await AddBackendAsync(Path.Combine(_store.Path, "shared"), shared: true);
         var bobs = await CreateAsync("docs", "docs", backend: shared, user: Bob);
         await CreateAsync("docs", "docs", backend: shared, user: Alice);
-        _store.File($"shared/users/{Bob}/docs/a.txt", [1]);
-        _store.File($"shared/users/{Alice}/docs/a.txt", [1]);
+        _store.File("shared/bob/docs/a.txt", [1]);
+        _store.File("shared/alice/docs/a.txt", [1]);
 
         var job = await DeleteAndPurgeAsync(bobs);
 
         Assert.Equal(PurgeStatus.Done, job.Status);
-        Assert.False(File.Exists(At($"shared/users/{Bob}/docs/a.txt")));
-        Assert.True(File.Exists(At($"shared/users/{Alice}/docs/a.txt")));
+        Assert.False(File.Exists(At("shared/bob/docs/a.txt")));
+        Assert.True(File.Exists(At("shared/alice/docs/a.txt")));
     }
 
     // ── Deleting accounts ─────────────────────────────────────────────────────
@@ -429,7 +429,7 @@ public class PurgeTests : IAsyncLifetime
         devices.Devices.Add(phone);
         var shared = await AddBackendAsync(Path.Combine(_store.Path, "shared"), shared: true);
         var docs = await CreateAsync("docs", "bob-docs", backend: shared, user: Bob);
-        _store.File($"shared/users/{Bob}/bob-docs/a.txt", [1]);
+        _store.File("shared/bob/bob-docs/a.txt", [1]);
         var deletion = Deletion(devices);
 
         Assert.False((await deletion.DeleteAsync(Alice, Alice, false, null)).Success);
