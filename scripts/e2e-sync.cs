@@ -466,6 +466,12 @@ async Task<int> RunAsync()
     // ── Open layout: the folder is an ordinary tree on the storage ─────────────
     Section("open layout");
     var openBackup = await Folder("open", "Backup", "None", (a, "open", null));
+    // The server's first prune of a new folder holds its repository: a restore at that moment is refused.
+    Check(await WaitForAsync(async () =>
+    {
+        var f = (await Send(HttpMethod.Get, $"/api/folders/{openBackup}", token: token)).Body;
+        return f?["lastPrune"]?["by"]?.GetValue<string>() == "server" && f?["lastCheck"]?["ok"]?.GetValue<bool>() == true;
+    }, 60, 1), "the server prunes and checks the new unencrypted folder");
     Write(a.Path("open", "letters/first.txt"), "dear storage");
     Write(a.Path("open", "big.bin"), RandomBytes(2 * 1024 * 1024));
     var openFirst = await Sync(a, openBackup, "A backs up an unencrypted folder");
