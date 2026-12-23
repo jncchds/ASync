@@ -3,7 +3,8 @@ using ASync.Engine.Backup;
 namespace ASync.Client.Core.Sync;
 
 /// <summary>A point-in-time copy of a <see cref="RunProgress"/>.</summary>
-public sealed record ProgressSnapshot(int Files, int? TotalFiles, long Bytes, long? TotalBytes, string? CurrentFile, string? Step = null);
+/// <param name="Work">Goes up with everything the run does, requests to the storage included: whether it gets on before there is a file to count.</param>
+public sealed record ProgressSnapshot(int Files, int? TotalFiles, long Bytes, long? TotalBytes, string? CurrentFile, string? Step = null, long Work = 0);
 
 /// <summary>
 /// How far a running sync or backup is. The syncer only writes plain fields (no events, no locks, no allocation per
@@ -21,6 +22,7 @@ public sealed class RunProgress : IProgress<BackupProgress>
     private string? _current;
     private string? _step;
     private string? _detail;
+    private long _work;
     private readonly System.Diagnostics.Stopwatch _stepTime = new();
 
     /// <summary>
@@ -44,6 +46,9 @@ public sealed class RunProgress : IProgress<BackupProgress>
 
     /// <summary>How far the current step is ("12,345 files"), or what it does to the current file; shown, not logged.</summary>
     public void Detail(string? detail) => Volatile.Write(ref _detail, detail);
+
+    /// <summary>The run did something that no other number shows (a request to the storage).</summary>
+    public void Worked() => Interlocked.Increment(ref _work);
 
     /// <summary>The run is over: logs how long its last step took.</summary>
     public void Finish() => EndStep();
@@ -109,6 +114,7 @@ public sealed class RunProgress : IProgress<BackupProgress>
         var totalBytes = Volatile.Read(ref _totalBytes);
         return new ProgressSnapshot(Files, totalFiles < 0 ? null : totalFiles, Volatile.Read(ref _bytesDone) + Volatile.Read(ref _currentBytes),
             totalBytes < 0 ? null : totalBytes, Volatile.Read(ref _current),
-            Volatile.Read(ref _step) is { } step ? Volatile.Read(ref _detail) is { } detail ? $"{step}: {detail}" : step : null);
+            Volatile.Read(ref _step) is { } step ? Volatile.Read(ref _detail) is { } detail ? $"{step}: {detail}" : step : null,
+            Volatile.Read(ref _work));
     }
 }

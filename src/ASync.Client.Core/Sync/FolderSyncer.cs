@@ -76,6 +76,13 @@ public sealed record SyncOptions
     public bool Partial { get; init; }
     /// <summary>Takes uploads of new files over, so they go on without the app (Backup folders on iOS). Null: the run does them all.</summary>
     public IUploadHandOff? HandOff { get; init; }
+    /// <summary>Kept up to date with the new files that would go next (<see cref="HandOff"/>), for the start of the next run.</summary>
+    public NextUploads? Next { get; init; }
+    /// <summary>
+    /// The storage's files, listed moments ago by the caller, with <see cref="IUploadHandOff.Current"/> from before that listing: the
+    /// run does not list them again. Null: it lists them itself.
+    /// </summary>
+    public (IReadOnlyList<StorageEntry> Files, IReadOnlyCollection<HandedUpload> Handed)? Listed { get; init; }
     /// <summary>Takes over what is left of large downloads when the app is left. Null: the run does them all.</summary>
     public IDownloadHandOff? Downloads { get; init; }
 }
@@ -135,6 +142,7 @@ public class SyncRefusedException(string message) : Exception(message);
 public sealed class FolderSyncer
 {
     private const string LocalMeta = ".async";
+    internal const string StateFile = "sync-state.json";
     private readonly PlainStore _remote;
     private readonly ILocalTree _tree;
     private readonly string _statePath;
@@ -153,7 +161,7 @@ public sealed class FolderSyncer
     {
         _remote = new PlainStore(remote, options.Preserve);
         _tree = local;
-        _statePath = Path.Combine(stateDirectory, "sync-state.json");
+        _statePath = Path.Combine(stateDirectory, StateFile);
         _options = options;
         _excludes = new Glob(options.Excludes);
         if (options.Mode == SyncMode.Backup && options.Preserve is null) throw new ArgumentException("A Backup folder's sync needs its history store.");
@@ -260,7 +268,7 @@ public sealed class FolderSyncer
         }
         else remoteFull ??= "no change log";
         // Asked before the storage is listed: what had arrived by now is in the listing.
-        var handed = _options.HandOff?.Current ?? [];
+        var handed = _options.Listed?.Handed ?? _options.HandOff?.Current ?? [];
         Dictionary<string, RemoteFile> remote;
         if (remoteFull is null)
         {
@@ -275,6 +283,13 @@ public sealed class FolderSyncer
             Progress?.Step($"Looking at {Count(changed.Count, "remote change")}");
             remote = await ScanRemoteChangedAsync(changed, ct);
             result.RemoteScan = $"{changed.Count} remote change{(changed.Count == 1 ? "" : "s")}";
+        }
+        else if (_options.Listed is { } before)
+        {
+            remote = new Dictionary<string, RemoteFile>(StringComparer.Ordinal);
+            foreach (var e in before.Files)
+                if (!_excludes.Matches(e.Path)) remote[e.Path] = new RemoteFile(e.Size, e.LastModified?.ToUnixTimeMilliseconds() ?? 0);
+            result.RemoteScan = $"full listing ({remoteFull})";
         }
         else
         {
@@ -325,10 +340,44 @@ public sealed class FolderSyncer
             _options.FirstSeenChanging?.Remove(path);
             plan.Add((path, action));
         }
-        return (plan, local, remote, result);
+        return (_options.Mode == SyncMode.Backup ? NewFilesFirst(plan, remote) : plan, local, remote, result);
+    }
+
+    /// <summary>
+    /// The uploads of files the storage does not have come first: they need nothing from the history, which may still be being read
+    /// (<see cref="OpenBackupJob"/>). Not those at, above or below a path the plan deletes (a file that became a directory, a name that
+    /// changed its case): they keep their place after the deletion.
+    /// </summary>
+    private static List<(string Path, Action Action)> NewFilesFirst(List<(string Path, Action Action)> plan, Dictionary<string, RemoteFile> remote)
+    {
+        var deleted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var above = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, action) in plan)
+            if (action == Action.DeleteRemote)
+            {
+                deleted.Add(path);
+                for (var up = StoragePath.Parent(path); up.Length > 0; up = StoragePath.Parent(up)) above.Add(up);
+            }
+        bool First((string Path, Action Action) p)
+        {
+            if (p.Action != Action.Upload || remote.ContainsKey(p.Path)) return false;
+            if (deleted.Count == 0) return true;
+            if (above.Contains(p.Path)) return false;
+            for (var at = p.Path; at.Length > 0; at = StoragePath.Parent(at))
+                if (deleted.Contains(at)) return false;
+            return true;
+        }
+        return [.. plan.OrderBy(p => First(p) ? 0 : 1)]; // stable
     }
 
     private async Task<SyncResult> ExecutePlanAsync(List<(string Path, Action Action)> plan, Dictionary<string, LocalFile> local,
+        Dictionary<string, RemoteFile> remote, SyncResult result, CancellationToken ct)
+    {
+        try { return await ExecuteAllAsync(plan, local, remote, result, ct); }
+        finally { _options.Next?.Save(); } // also when the run is stopped
+    }
+
+    private async Task<SyncResult> ExecuteAllAsync(List<(string Path, Action Action)> plan, Dictionary<string, LocalFile> local,
         Dictionary<string, RemoteFile> remote, SyncResult result, CancellationToken ct)
     {
         // Over the quota, the first refused upload says so and the rest are not tried this run (each would be refused);
@@ -447,13 +496,18 @@ public sealed class FolderSyncer
         var offered = offer.Select(o => o.Path).ToHashSet(StringComparer.Ordinal);
         offer.AddRange(plan.Skip(from).Where(p => p.Action == Action.Upload && !result.Pending.Contains(p.Path) && !offered.Contains(p.Path) && !_notHandedOver.Contains(p.Path) && !remote.ContainsKey(p.Path) && !_state.Files.ContainsKey(p.Path) && !_tree.AlwaysRead(p.Path))
             .Select(p => new OfferedUpload(p.Path, local[p.Path].Size, local[p.Path].Modified)));
-        if (offer.Count == 0) return [];
+        if (offer.Count == 0)
+        {
+            _options.Next?.Set([]);
+            return [];
+        }
         Progress?.Step("Handing new files to the system");
         var taken = (await handOff.OfferAsync(offer, OpenLocal, ct)).ToHashSet(StringComparer.Ordinal);
         result.Pending.UnionWith(taken);
         _uploadedSinceOffer = false;
         // With room left, what was not taken cannot be (unreadable now, too large for the server): not asked again in this run.
         if (handOff.HasRoom) _notHandedOver.UnionWith(offer.Skip(known).Select(o => o.Path).Where(o => !taken.Contains(o)));
+        _options.Next?.Set(offer.Skip(known).Where(o => !taken.Contains(o.Path) && !_notHandedOver.Contains(o.Path)));
         Progress?.Detail(Count(taken.Count, "file"));
         if (taken.Count < offer.Count - known) Progress?.Step("Uploading the rest");
         return taken;
@@ -653,6 +707,7 @@ public sealed class FolderSyncer
         result.Uploaded++;
         result.Bytes += l.Size;
         _uploadedSinceOffer = true;
+        _options.Next?.Sent(path);
     }
 
     /// <summary>The run uploaded a file itself since it last offered any to the system.</summary>

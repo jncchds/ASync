@@ -622,7 +622,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     public void TriggerAll(string reason) => _agent?.TriggerAll(reason);
 
     /// <summary>Stops running runs (all, or one folder's); returns how many. <paramref name="cause"/>: see <see cref="SyncAgent.CancelRuns"/>.</summary>
-    public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person) => _agent?.CancelRuns(folderId, cause) ?? 0;
+    public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person, string? why = null) => _agent?.CancelRuns(folderId, cause, why) ?? 0;
 
     private ControlEvent StatusEvent() => new() { Kind = ControlEventKinds.Status, Status = BuildStatus() };
 
@@ -767,7 +767,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
         };
     }
 
-    private static FolderRunDto Map(FolderRunResult r, DateTimeOffset at) => new(r.FolderId, r.Name, r.Ok, r.Message, r.Skipped, at, r.Conflicts, r.Deferred, r.Pending);
+    private static FolderRunDto Map(FolderRunResult r, DateTimeOffset at) => new(r.FolderId, r.Name, r.Ok, r.Message, r.Skipped, at, r.Conflicts, r.Deferred, r.Pending, r.Conditions);
 
     // ── Control requests ──────────────────────────────────────────────────────
 

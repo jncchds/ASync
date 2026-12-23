@@ -22,7 +22,7 @@ internal sealed class ContinuedTask : IIosContinuedTask
         {
             _task = task;
             task.ExpirationHandler = expired;
-            if (task is BGContinuedProcessingTask t) t.Progress.TotalUnitCount = 1000;
+            if (task is BGContinuedProcessingTask t) t.Progress.TotalUnitCount = 1_000_000;
             started();
         });
         if (!registered) return false;
@@ -35,16 +35,16 @@ internal sealed class ContinuedTask : IIosContinuedTask
         return submitted;
     }
 
-    public void Report(int thousandths, string subtitle)
+    public void Report(int millionths, string subtitle)
     {
         if (_task is not BGContinuedProcessingTask task) return;
-        task.Progress.CompletedUnitCount = thousandths;
+        task.Progress.CompletedUnitCount = millionths;
         task.UpdateTitle(Title, subtitle);
     }
 
     public void Complete(bool success)
     {
-        if (success && _task is BGContinuedProcessingTask t) t.Progress.CompletedUnitCount = 1000;
+        if (success && _task is BGContinuedProcessingTask t) t.Progress.CompletedUnitCount = t.Progress.TotalUnitCount;
         _task?.SetTaskCompleted(success);
         _task = null;
     }

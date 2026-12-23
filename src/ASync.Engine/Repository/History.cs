@@ -57,13 +57,8 @@ public sealed partial class Repository
 
     internal async Task<List<(string Id, ContentsFile File)>> ReadContentsFilesAsync(CancellationToken ct = default)
     {
-        var result = new List<(string, ContentsFile)>();
-        await foreach (var entry in Backend.ListAsync("contents", ct: ct))
-        {
-            if (entry.IsDirectory) continue;
-            result.Add((entry.Name, await ReadEncryptedAsync(entry.Path, EngineJson.Default.ContentsFile, "contents", ct)));
-        }
-        return result;
+        return [.. await ReadAllAsync(await FilesInAsync("contents", ct),
+            async (entry, token) => (entry.Name, await ReadEncryptedAsync(entry.Path, EngineJson.Default.ContentsFile, "contents", token)), ct)];
     }
 
     internal async Task WriteContentsFileAsync(ContentsFile file, CancellationToken ct = default)

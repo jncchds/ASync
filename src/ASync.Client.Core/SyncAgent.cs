@@ -18,11 +18,12 @@ namespace ASync.Client.Core;
 /// One run's outcome. <paramref name="Deferred"/>: it did not run and is no failure to retry soon: the folder's run
 /// conditions do not hold (a Wi-Fi-only folder on mobile data), or the run was stopped (cancelled, or the system ended the
 /// background work); the next scheduled run picks it up. <paramref name="Unsettled"/>: files left for the next run because
-/// they changed moments ago (<see cref="Sync.SyncOptions.SettleTime"/>).
+/// they changed moments ago (<see cref="Sync.SyncOptions.SettleTime"/>). <paramref name="Conditions"/>: it is deferred because of the
+/// folder's run conditions (never began, or stopped by one), and goes on once they hold.
 /// </summary>
 public sealed record FolderRunResult(int FolderId, string Name, bool Ok, string Message, bool Skipped = false, int Conflicts = 0,
     bool Deferred = false, int Unsettled = 0, MediaCountsDto? Media = null, CollectionCountsDto? Collections = null,
-    DateTimeOffset? SettlesAt = null)
+    DateTimeOffset? SettlesAt = null, bool Conditions = false)
 {
     /// <summary>
     /// How the local side was scanned ("full scan (why)", "N changed paths"; task 26), for the log line. Null: no scan (skipped,
@@ -187,10 +188,11 @@ public sealed class SyncAgent : IAsyncDisposable
     /// </summary>
     /// <param name="cause">When not a person stops it, what is left of a person's Sync now still ignores the conditions they chose
     /// (<see cref="IgnoreKept"/>).</param>
-    public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person)
+    /// <param name="why">What stopped it, for the run's message ("iOS ended the background time"); null: a person or the system, from the cause.</param>
+    public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person, string? why = null)
     {
         if (cause == StopCause.Person) SystemUploads?.Cancel(folderId); // what a person stops does not go on in the background
-        return _workers.Values.Where(w => folderId is null || w.Folder.FolderId == folderId).Count(w => w.CancelRun(cause));
+        return _workers.Values.Where(w => folderId is null || w.Folder.FolderId == folderId).Count(w => w.CancelRun(cause, why));
     }
 
     /// <summary>
@@ -568,7 +570,11 @@ public sealed class SyncAgent : IAsyncDisposable
                 progress.FileBytes(stored);
                 UploadProgress?.Invoke(path, stored, size);
             };
-        var backend = new RemoteStorageBackend(_api, folder.FolderId) { PartUploaded = partUploaded, BeforeRequest = guard is null ? null : guard.CheckNetwork };
+        var backend = new RemoteStorageBackend(_api, folder.FolderId) { PartUploaded = partUploaded, BeforeRequest = () =>
+        {
+            guard?.CheckNetwork();
+            progress?.Worked();
+        } };
         FolderRunResult outcome;
         SyncReportRequest report;
         try
@@ -1239,6 +1245,7 @@ public sealed class SyncAgent : IAsyncDisposable
         private volatile KeptIgnore? _kept;
 
         private volatile StopCause _stopCause;
+        private volatile string? _stopWhy;
 
         private sealed record KeptIgnore(RunConditionsDto Ignore, DateTimeOffset Until);
 
@@ -1337,14 +1344,23 @@ public sealed class SyncAgent : IAsyncDisposable
             catch (ObjectDisposedException) { }
         }
 
+        /// <summary>Who stopped the run, when it was not one of its conditions.</summary>
+        private string StoppedBy => _stopWhy ?? _stopCause switch
+        {
+            StopCause.Person => "on request",
+            StopCause.Network => "the network went away",
+            _ => "the system ended its background work",
+        };
+
         public bool Busy => _activity != WorkerActivity.Idle;
 
         /// <summary>Stops the run in progress (true when there was one).</summary>
-        public bool CancelRun(StopCause cause)
+        public bool CancelRun(StopCause cause, string? why = null)
         {
             if (_run is not { } run || run.IsCancellationRequested) return false;
             if (cause == StopCause.Person) _kept = null;
             _stopCause = cause;
+            _stopWhy = why;
             try { run.Cancel(); }
             catch (ObjectDisposedException) { return false; }
             return true;
@@ -1495,7 +1511,7 @@ public sealed class SyncAgent : IAsyncDisposable
                     var rules = RulesNow;
                     if (MustWait(rules, requests.Count > 0) is { } why)
                     {
-                        var deferred = new FolderRunResult(Folder.FolderId, Folder.Name, true, why, Skipped: true, Deferred: true);
+                        var deferred = new FolderRunResult(Folder.FolderId, Folder.Name, true, why, Skipped: true, Deferred: true, Conditions: true);
                         // To the server's log when the reason is new or something asked for this run (a wake-up, a background
                         // slot), not on every look at the conditions.
                         if (_waiting != why || requests.Count > 0) _ = _agent.Attempts.Report(Folder.FolderId, RunAttemptOutcome.Waiting, why, trigger);
@@ -1542,6 +1558,7 @@ public sealed class SyncAgent : IAsyncDisposable
                         ? new RunGuard(rules, watched, _agent.Clock, run, _agent.NetworkRecheck)
                         : null;
                     _stopCause = StopCause.Person;
+                    _stopWhy = null;
                     _run = run;
                     _guard = guard;
                     if (!Folder.Paused)
@@ -1566,7 +1583,8 @@ public sealed class SyncAgent : IAsyncDisposable
                             guard.Look();
                         }
                         var lost = guard?.Lost;
-                        result = new FolderRunResult(Folder.FolderId, Folder.Name, true, lost ?? $"Stopped; it continues on the next run ({progress.Reached()})", Skipped: true, Deferred: true);
+                        result = new FolderRunResult(Folder.FolderId, Folder.Name, true, lost ?? $"Stopped: {StoppedBy}; it continues on the next run ({progress.Reached()})",
+                            Skipped: true, Deferred: true, Conditions: lost is not null);
                         if (lost is not null) StoppedByConditions(lost);
                     }
                     catch (Exception e)
@@ -1611,7 +1629,8 @@ public sealed class SyncAgent : IAsyncDisposable
                     foreach (var r in requests) r.TrySetResult(result);
                     _agent.RaiseFolder(Folder.FolderId);
                     var scan = result.Scan is { } how ? $" [{how}{(result.RemoteScan is { } remoteHow ? $"; {remoteHow}" : "")}]" : "";
-                    if (result.Skipped) _logger.LogDebug("\"{Name}\": {Message}.", Folder.Name, result.Message);
+                    if (result.Deferred) _logger.LogInformation("\"{Name}\": {Message}.", Folder.Name, result.Message);
+                    else if (result.Skipped) _logger.LogDebug("\"{Name}\": {Message}.", Folder.Name, result.Message);
                     else if (result.Ok) _logger.LogInformation("\"{Name}\": {Message}.{Scan}", Folder.Name, result.Message, scan);
                     else _logger.LogWarning("\"{Name}\" failed: {Message}{Scan}", Folder.Name, result.Message, scan);
                     if (result.Unsettled > 0) ScheduleSettled(result.SettlesAt);

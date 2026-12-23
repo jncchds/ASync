@@ -92,7 +92,7 @@ public static class IosUploadWork
     {
         if (_runtime is not { } runtime) return;
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(18)); // of iOS's 30, with the wait above
-        using var stop = limit.Token.Register(() => IosBackground.StopRuns(runtime));
+        using var stop = limit.Token.Register(() => IosBackground.StopRuns(runtime, "iOS's time after its uploads is over"));
         if (!await IosBackground.WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), limit.Token)) return;
         var ids = Uploads.TakeFoldersToRun();
         Log($"Uploads: iOS finished; {ids.Count} folder(s) to run.");

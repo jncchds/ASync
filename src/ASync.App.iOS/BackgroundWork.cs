@@ -64,12 +64,17 @@ public static class IosBackground
             _runtime = runtime;
             Coordinator = new IosBackgroundCoordinator(Tasks, new NotificationReminders(), new IosBackgroundStore(Path.Combine(configDirectory, "ios-background.json")),
                 TimeProvider.System, Log);
-            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => StopRuns(runtime), Log, keptAlive: () => _continued?.Active == true);
+            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => StopRuns(runtime, "iOS ended the time after leaving the app"), Log, keptAlive: () => _continued?.Active == true);
             if (OperatingSystem.IsIOSVersionAtLeast(26))
 #pragma warning disable CA1416 // checked above; the analyzer takes that check for Mac Catalyst too, which this app is never built for
                 _continued = new IosContinuedSync(new ContinuedTask(), () => runtime.AnyActive,
                     () => [.. runtime.Folders.Where(f => f.Activity is WorkerActivity.BackingUp or WorkerActivity.Syncing).Select(f => (f.Folder.Name, f.Progress))],
-                    () => StopRuns(runtime), Log);
+                    () =>
+                    {
+                        var stopped = StopRuns(runtime, "iOS ended the sync that went on in the background");
+                        _keeper.Update(); // the runs that go on hold the usual background time for when the app is left
+                        return stopped;
+                    }, Log);
 #pragma warning restore CA1416
             IosUploadWork.Uploads.GoesOn = () => _continued?.Active == true;
             Push = ApnsEntitlement.Decide(Runtime.Arch == Arch.SIMULATOR, ReadProfile());
@@ -88,11 +93,17 @@ public static class IosBackground
         MoveWake.Instance.Apply(Coordinator.Store.Load().WakeOnMove, ask: false);
     }
 
-    /// <summary>iOS's time is up: stops the runs, and has the next slot asked for soon for the folders that were cut off.</summary>
-    internal static int StopRuns(AgentRuntime runtime)
+    /// <summary>
+    /// iOS's time is up: stops the runs, and has the next slot asked for soon for the folders that were cut off. Nothing while the app
+    /// is on the screen (<see cref="IosStop"/>).
+    /// </summary>
+    /// <param name="why">Goes into the runs' message.</param>
+    internal static int StopRuns(AgentRuntime runtime, string why) => IosStop.Runs(IosUploadWork.Uploads.AppOpen, why, reason => Stop(runtime, reason), Log);
+
+    private static int Stop(AgentRuntime runtime, string why)
     {
         var running = runtime.Folders.Where(f => f.Activity is WorkerActivity.BackingUp or WorkerActivity.Syncing).Select(f => f.Folder.FolderId).ToList();
-        var stopped = runtime.CancelRuns(cause: StopCause.System);
+        var stopped = runtime.CancelRuns(cause: StopCause.System, why: why);
         Safely(() => Coordinator.Interrupted(running));
         return stopped;
     }
@@ -202,7 +213,7 @@ public static class IosBackground
         Log("Background: reading the photo library while the task lasts.");
         while (!expired.IsCancellationRequested && (runtime.ReadingPhotos || runtime.AnyActive))
             await Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None);
-        if (expired.IsCancellationRequested && runtime.AnyActive) StopRuns(runtime); // cleanly, before iOS suspends the app
+        if (expired.IsCancellationRequested && runtime.AnyActive) StopRuns(runtime, "iOS ended the background task"); // cleanly, before iOS suspends the app
     }
 
     /// <summary>One task's runs (the real BGTask, or the automation's stand-in for the simulator).</summary>
@@ -211,7 +222,7 @@ public static class IosBackground
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
         var trigger = occasion is null ? $"background {kind.ToString().ToLowerInvariant()}" : "phone moved";
-        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => StopRuns(runtime),
+        return Coordinator.RunTaskAsync(kind, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(60), ct, trigger), () => StopRuns(runtime, $"iOS ended the {kind.ToString().ToLowerInvariant()} background task"),
             ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(60), ct), IosDeviceConditions.Instance.Read().Charging, expired,
             line => _reporting = runtime.ReportWake(line, trigger), occasion);
     }
@@ -380,7 +391,7 @@ public static class IosBackground
                         ? runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(15), CancellationToken.None)
                         : Task.FromResult(false);
                     result = await Coordinator.WakeAsync(reason, (id, ct) => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), ct, trigger, sync?.Ignore),
-                        () => StopRuns(runtime), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
+                        () => StopRuns(runtime, "iOS's time for a wake-up by the server is over"), ct => WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), ct),
                         report: line => _reporting = runtime.ReportWake(line, trigger), sync: sync);
                     if (reason == PushWake.Test)
                     {

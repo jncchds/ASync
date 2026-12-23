@@ -501,8 +501,10 @@ public class RunGuardTests : IDisposable
             rig.Probe.Set(charging: false);
             var run = rig.Agent.RequestRunAsync(7, ignore: ChargingOnly);
             await rig.RunningAsync(1);
-            Assert.Equal(1, rig.Agent.CancelRuns(cause: StopCause.System)); // iOS: the app left the screen and its time is over
-            Assert.True((await run.WaitAsync(TimeSpan.FromSeconds(10))).Deferred);
+            Assert.Equal(1, rig.Agent.CancelRuns(cause: StopCause.System, why: "iOS ended it")); // the app left the screen and its time is over
+            var stopped = await run.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal((true, false), (stopped.Deferred, stopped.Conditions));
+            Assert.StartsWith("Stopped: iOS ended it; it continues on the next run", stopped.Message);
             rig.Agent.TriggerAll("app opened");
             await rig.RunningAsync(2);
 

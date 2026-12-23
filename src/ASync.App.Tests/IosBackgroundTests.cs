@@ -525,7 +525,7 @@ public sealed class IosBackgroundTests : IDisposable
         Assert.Equal((0, "end 1"), (stopped, system.Calls[^1]));
         while (ios.Reports.Count == 0) await Task.Delay(5, TestContext.Current.CancellationToken);
         Assert.StartsWith("Photos: 1 of 4", ios.Reports[0].Item2);
-        Assert.Equal(250, ios.Reports[0].Item1);
+        Assert.Equal(250_000, ios.Reports[0].Item1);
         active = false;
         Assert.True(await ios.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.False(sync.Active);
@@ -546,6 +546,43 @@ public sealed class IosBackgroundTests : IDisposable
         sync.Requested();
         sync.Requested();
         Assert.Equal((2, false), (ios.Submits, sync.Active));
+    }
+
+    [Fact]
+    public async Task ASyncWithNothingToCountYet_StillGetsOnInIosDisplay_WhileItWorks_AndStandsWhenItHangs()
+    {
+        var ios = new FakeContinued();
+        long work = 0;
+        var working = true;
+        var sync = new IosContinuedSync(ios, () => true,
+            () => [("Photos", new ProgressSnapshot(0, null, 0, null, null, "Reading the snapshots", working ? Interlocked.Increment(ref work) : work))],
+            () => 0, _ => { }, TimeSpan.FromMilliseconds(5));
+        sync.Requested();
+        ios.Started!();
+        List<(int Reached, string Text)> Reports() { lock (ios.Reports) return [.. ios.Reports]; }
+        while (Reports().Count < 5) await Task.Delay(5, TestContext.Current.CancellationToken);
+        var reports = Reports();
+        Assert.Equal("Photos: Reading the snapshots", reports[0].Text);
+        Assert.All(reports.Zip(reports.Skip(1)), p => Assert.True(p.Second.Reached > p.First.Reached));
+
+        working = false;
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var stands = Reports()[^1].Reached;
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(stands, Reports()[^1].Reached);
+        ios.Expired!();
+    }
+
+    [Fact]
+    public void BackgroundTimeThatEnds_StopsNothing_WhileTheAppIsOnTheScreen()
+    {
+        List<string> stopped = [], log = [];
+        int Stop(string why) { stopped.Add(why); return 2; }
+        Assert.Equal(0, IosStop.Runs(appOpen: true, "iOS ended it", Stop, log.Add));
+        Assert.Empty(stopped);
+        Assert.Contains("iOS ended it", Assert.Single(log));
+        Assert.Equal(2, IosStop.Runs(appOpen: false, "iOS ended it", Stop, log.Add));
+        Assert.Equal(["iOS ended it"], stopped);
     }
 
     [Fact]

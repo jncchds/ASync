@@ -19,6 +19,8 @@ public sealed class FakeMediaLibrary : IMediaLibrary
     /// <summary>Android 14's "Select photos": only these ids are visible while <see cref="Access"/> is Partial.</summary>
     public HashSet<string> Visible { get; } = [];
     public ConcurrentDictionary<string, int> Reads { get; } = new();
+    /// <summary>Told the asset before each read.</summary>
+    public Action<string>? Reading { get; set; }
     public List<(MediaInsert Insert, byte[] Bytes)> Inserted { get; } = [];
     public Dictionary<string, MediaDetails> DetailsById { get; } = [];
     /// <summary>Assets whose files are "in the cloud only": a read without network access throws <see cref="MediaUnavailableException"/>.</summary>
@@ -101,6 +103,7 @@ public sealed class FakeMediaLibrary : IMediaLibrary
     {
         if (!_assets.TryGetValue(asset.Id, out var v)) throw new FileNotFoundException($"{asset.Id} is gone.");
         Reads.AddOrUpdate(asset.Id, 1, (_, c) => c + 1);
+        Reading?.Invoke(asset.Id);
         return new MemoryStream(v.Bytes[resource.Role], writable: false);
     }
 
