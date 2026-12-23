@@ -257,6 +257,31 @@ public abstract class BackendConformanceTests : IAsyncLifetime
     }
 
     [SkippableFact]
+    public async Task MoveTree_KeepsPathsContentsAndTimes_AndLeavesNothingBehind()
+    {
+        SkipIfMissing();
+        var time = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        await Backend.WriteAsync("m/users/5/docs/a.txt", Bytes("a"), time);
+        await Backend.WriteAsync("m/users/5/docs/.async/deep/er/b ü.txt", Bytes("bb"), time);
+        await Backend.WriteAsync("m/users/6/docs/other.txt", Bytes("o"));
+        var before = (await Backend.StatAsync("m/users/5/docs/a.txt"))!.LastModified;
+
+        await StorageTree.MoveAsync(Backend, "m/users/5/docs", "m/alice/docs");
+
+        var files = new List<string>();
+        await foreach (var e in Backend.ListAsync("m", recursive: true)) files.Add(e.Path);
+        Assert.Equal(["m/alice/docs/.async/deep/er/b ü.txt", "m/alice/docs/a.txt", "m/users/6/docs/other.txt"], files.Order(StringComparer.Ordinal));
+        Assert.Equal("bb"u8.ToArray(), await Backend.ReadAllBytesAsync("m/alice/docs/.async/deep/er/b ü.txt"));
+        Assert.Equal(before, (await Backend.StatAsync("m/alice/docs/a.txt"))!.LastModified); // devices would transfer it again otherwise
+        var users = new List<string>();
+        await foreach (var e in Backend.ListAsync("m/users")) users.Add(e.Name);
+        Assert.Equal(["6"], users);
+
+        await StorageTree.MoveAsync(Backend, "m/users/5/docs", "m/alice/docs"); // run again after it was done: nothing to do
+        await Assert.ThrowsAsync<ArgumentException>(() => StorageTree.MoveAsync(Backend, "m/alice", "m/alice/docs"));
+    }
+
+    [SkippableFact]
     public async Task PathTraversal_IsRejected()
     {
         SkipIfMissing();
