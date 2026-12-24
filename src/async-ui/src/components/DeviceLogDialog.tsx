@@ -20,6 +20,9 @@ function save(device: Device, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
+/** The newest lines are at the end: show those first. */
+const toEnd = (e: HTMLPreElement | null) => { if (e) e.scrollTop = e.scrollHeight }
+
 /** A device's own log, asked from the device when the button is pressed: to read here or download. The server keeps nothing. */
 export default function DeviceLogDialog({ device, onClose }: { device: Device; onClose: () => void }) {
   const action = useAction()
@@ -49,7 +52,7 @@ export default function DeviceLogDialog({ device, onClose }: { device: Device; o
       {action.busy && device.browse === 'Wakeable' && <p className="hint">{wakingText(device.name)}</p>}
       <ErrorMessage error={action.error} />
       {log?.truncated && <p className="hint">Older lines were left out: the log is longer than a device sends at once.</p>}
-      {log && <pre className="device-log" tabIndex={0} aria-label="Log">{log.text}</pre>}
+      {log && <pre key={log.text} ref={toEnd} className="device-log" tabIndex={0} aria-label="Log">{log.text}</pre>}
     </Dialog>
   )
 }
