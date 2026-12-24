@@ -78,8 +78,9 @@ public sealed class DeviceActivityService(IDeviceRepository devices, IFolderRepo
         var message = Cut(req.Message.Trim(), RunAttemptLimits.MaxMessage);
         var context = Context(req.Trigger, req.Status);
         // Sent later (it waited for the network): when it happened, by the device's clock.
-        if (req.At is { } at && now - at.ToUniversalTime() > TimeSpan.FromMinutes(1))
-            context += $" (at {at.ToUniversalTime():yyyy-MM-dd HH:mm} UTC, sent later)";
+        // As a difference: the line's own time is shown in the reader's time zone, which the server does not know.
+        if (req.At is { } at && now - at.ToUniversalTime() is var ago && ago > TimeSpan.FromMinutes(1))
+            context += $" (happened {(ago.TotalHours < 1 ? $"{ago.Minutes} min" : $"{(int)ago.TotalHours} h {ago.Minutes} min")} earlier, sent later)";
         var level = req.Outcome == RunAttemptOutcome.Failed ? LogLevel.Warning : LogLevel.Information;
         if (req.FolderId is { } folderId)
             logger.Log(level, "Device {DeviceId}, folder {FolderId}: {Outcome}: {Message}{Context}", deviceId, folderId, Verb(req.Outcome),

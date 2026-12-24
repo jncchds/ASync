@@ -43,6 +43,11 @@ public sealed record IosTaskRequest(IosTaskKind Kind, int DelayMinutes, bool Req
     /// <summary>Changes whenever the request must be submitted again (not when only time passed).</summary>
     public string Key => string.Create(CultureInfo.InvariantCulture, $"{DelayMinutes}|{RequiresNetwork}|{RequiresExternalPower}");
 
+    /// <summary>The request a kept <see cref="Key"/> stands for; null for anything else.</summary>
+    public static IosTaskRequest? FromKey(IosTaskKind kind, string key) =>
+        key.Split('|') is [var delay, var network, var power] && int.TryParse(delay, CultureInfo.InvariantCulture, out var minutes)
+        && bool.TryParse(network, out var n) && bool.TryParse(power, out var p) ? new IosTaskRequest(kind, minutes, n, p) : null;
+
     public static IosTaskKind? KindOf(string identifier) =>
         identifier switch { RefreshId => IosTaskKind.Refresh, ProcessingId => IosTaskKind.Processing, ChargingId => IosTaskKind.Charging, _ => null };
 }
@@ -165,6 +170,9 @@ public static class IosWake
     /// <summary>The time iOS gives a woken app is 30 s; runs are stopped cleanly after this and continue later.</summary>
     public static readonly TimeSpan Budget = TimeSpan.FromSeconds(25);
 
+    /// <summary>iOS gets its answer after this whatever still goes on (<see cref="IosDeadline"/>): stopping the runs, telling the server.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromSeconds(28);
+
     /// <summary>The wake's reason, or null when the notification is not ours. Unknown reasons count as a change.</summary>
     public static string? Reason(IReadOnlyDictionary<string, string?> userInfo)
     {
@@ -261,7 +269,29 @@ public sealed class IosBackgroundState
     public string? ApnsProblem { get; set; }
 }
 
-/// <summary>The state file, read once and written on every change (under one lock).</summary>
+/// <summary>
+/// The answer iOS waits for at the end of a wake-up. It ends an app that gives none in time, and a run may take long to stop (a photo being
+/// read, a request to a slow server). So the answer is given in time even when the work goes on; it continues when iOS lets the app run again.
+/// </summary>
+public static class IosDeadline
+{
+    /// <summary>What <paramref name="work"/> returns, or <paramref name="otherwise"/> when it is not done <paramref name="grace"/> after <paramref name="ended"/>.</summary>
+    public static async Task<T> WithinAsync<T>(Task<T> work, CancellationToken ended, TimeSpan grace, T otherwise, Action? late = null)
+    {
+        var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (ended.Register(() => over.TrySetResult()))
+            await Task.WhenAny(work, over.Task);
+        if (!work.IsCompleted && grace > TimeSpan.Zero) await Task.WhenAny(work, Task.Delay(grace, CancellationToken.None));
+        if (work.IsCompleted) return await work;
+        late?.Invoke();
+        return otherwise;
+    }
+}
+
+/// <summary>
+/// The state file, read once and written on every change (under one lock). A file that is there but cannot be read (iOS started the app before
+/// the first unlock) is read again the next time, and never written over: the push token and the settings are in it.
+/// </summary>
 public sealed class IosBackgroundStore(string path)
 {
     private readonly Lock _gate = new();
@@ -275,7 +305,8 @@ public sealed class IosBackgroundStore(string path)
         {
             if (_current is not null) return _current;
             try { _current = File.Exists(Path) ? JsonSerializer.Deserialize<IosBackgroundState>(File.ReadAllText(Path)) : null; }
-            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { _current = null; }
+            catch (JsonException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new IosBackgroundState(); }
             return _current ??= new IosBackgroundState();
         }
     }
@@ -286,6 +317,7 @@ public sealed class IosBackgroundStore(string path)
         {
             var state = Load();
             var result = change(state);
+            if (_current is null) return result; // not readable yet
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
             var temp = Path + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(state));
@@ -318,8 +350,9 @@ public interface IIosReminderScheduler
 /// Nothing is applied before the folder list was fetched once (a starting agent's empty list would cancel everything).
 /// </summary>
 public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosReminderScheduler reminders, IosBackgroundStore store, TimeProvider clock,
-    Action<string> log)
+    Action<string> log, Action<string>? warn = null)
 {
+    private readonly Action<string> _warn = warn ?? log;
     private readonly Lock _gate = new();
     private IReadOnlyList<DeviceFolderDto> _folders = [];
     private bool _loaded;
@@ -366,7 +399,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         foreach (var request in changes.Submit)
         {
             var at = now + TimeSpan.FromMinutes(request.DelayMinutes);
-            if (tasks.Submit(request, at) is { } error) log($"Background: cannot schedule the {request.Kind} task: {error}");
+            if (tasks.Submit(request, at) is { } error) _warn($"Background: cannot schedule the {request.Kind} task: {error}");
             else
             {
                 submitted.Add((request, at));
@@ -411,6 +444,19 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
             return 0;
         });
         log("Background: signed out, every background task and reminder cancelled.");
+    }
+
+    /// <summary>The next task of this kind, asked for as soon as one began: a run that iOS cuts off, or the app with it, must not be the last.</summary>
+    private void AskForNext(IosTaskKind kind)
+    {
+        lock (_gate)
+        {
+            if (_loaded) Apply(null, ran: kind);
+            // The folder list did not come (no network): the same slot again.
+            else if (store.Load().Applied.TryGetValue(kind, out var key) && IosTaskRequest.FromKey(kind, key) is { } request)
+                if (tasks.Submit(request, clock.GetUtcNow() + TimeSpan.FromMinutes(request.DelayMinutes)) is { } error)
+                    _warn($"Background: cannot schedule the {kind} task: {error}");
+        }
     }
 
     /// <summary>New folders get their reminder (from their last success here, or from now); folders gone lose theirs.</summary>
@@ -543,6 +589,8 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
     {
         IReadOnlyList<FolderRunResult> results = [];
         var stopped = false;
+        var arrived = false;
+        var began = clock.GetUtcNow();
         using (expired.Register(() =>
                {
                    stopped = true;
@@ -552,13 +600,15 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         {
             try
             {
-                if (await waitForFolders(expired))
+                arrived = await waitForFolders(expired);
+                if (occasion is null) AskForNext(kind);
+                if (arrived)
                 {
                     var ids = FoldersFor(kind, charging);
                     log($"Background: {kind} task runs {ids.Count} folder(s).");
                     results = await Task.WhenAll(ids.Select(id => run(id, expired)));
                 }
-                else log($"Background: {kind} task: the folder list did not arrive in time.");
+                else _warn($"Background: {kind} task: the folder list did not arrive in time.");
             }
             catch (OperationCanceledException) when (expired.IsCancellationRequested) { }
         }
@@ -566,12 +616,9 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         var summary = results.Count == 0 ? "nothing due" : string.Join("; ", results.Select(r => $"{r.Name}: {r.Message}"));
         var outcome = ok ? "done" : stopped ? "ended by iOS" : "not done";
         store.Update(s => s.LastTask = $"{kind} at {clock.GetUtcNow():yyyy-MM-dd HH:mm:ss}Z: {outcome} ({summary})");
-        report?.Invoke($"{occasion ?? $"iOS gave the app a background slot ({kind})"}: {outcome} ({summary})");
+        report?.Invoke($"{occasion ?? $"iOS gave the app a background slot ({kind})"}: {outcome} after {IosWords.Time(clock.GetUtcNow() - began)}"
+            + $" ({(arrived ? IosWords.Runs(results) : "the folder list did not arrive in time")})");
         Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);
-        lock (_gate)
-        {
-            if (_loaded && occasion is null) Apply(null, ran: kind);
-        }
         return ok;
     }
 
@@ -584,6 +631,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
         Func<CancellationToken, Task<bool>> waitForFolders, TimeSpan? budget = null, Action<string>? report = null,
         SyncNowWake? sync = null)
     {
+        var began = clock.GetUtcNow();
         using var limit = new CancellationTokenSource(budget ?? IosWake.Budget);
         using var stop = limit.Token.Register(() => cancelRuns());
         try
@@ -599,8 +647,8 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
             log($"Woken by the server ({reason}): {ids.Count} folder(s).");
             var results = await Task.WhenAll(ids.Select(id => run(id, limit.Token)));
             Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);
-            report?.Invoke($"Woken by the server ({reason}): " +
-                           (results.Length == 0 ? "no folder to run" : string.Join("; ", results.Select(r => $"{r.Name}: {r.Message}"))));
+            report?.Invoke($"Woken by the server ({reason}): "
+                + (results.Length == 0 ? "no folder to run" : $"{IosWords.Runs(results)}, after {IosWords.Time(clock.GetUtcNow() - began)}"));
             return IosWake.Result(results);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested)
@@ -621,8 +669,9 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
 /// </summary>
 /// <param name="keptAlive">iOS lets the app go on for another reason (<see cref="IosContinuedSync"/>): the runs are not stopped.</param>
 public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive, Func<int> cancelRuns, Action<string> log, TimeSpan? stopLimit = null,
-    Func<bool>? keptAlive = null)
+    Func<bool>? keptAlive = null, Action<string>? warn = null)
 {
+    private readonly Action<string> _warn = warn ?? log;
     private readonly Lock _gate = new();
     private object? _handle;
 
@@ -661,9 +710,9 @@ public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive,
             var stopping = Task.Run(() =>
             {
                 try { log($"Background time is up: {cancelRuns()} run(s) stopped, they continue at the next run."); }
-                catch (Exception e) { log($"Background time is up; stopping the runs failed: {e.Message}"); }
+                catch (Exception e) { _warn($"Background time is up; stopping the runs failed: {e.Message}"); }
             });
-            if (!stopping.Wait(stopLimit ?? TimeSpan.FromSeconds(1))) log("Background time is up: the runs are still stopping.");
+            if (!stopping.Wait(stopLimit ?? TimeSpan.FromSeconds(1))) _warn("Background time is up: the runs are still stopping.");
         }
         finally
         {
@@ -710,8 +759,9 @@ public interface IIosContinuedTask
 /// <param name="stopRuns">Ends the runs cleanly; called when iOS or the person ends the task. Leaves them alone while the app is on the
 /// screen (<see cref="IosStop"/>): the task is only about the time after leaving it.</param>
 public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActive, Func<IReadOnlyList<(string Folder, ProgressSnapshot? Progress)>> running,
-    Func<int> stopRuns, Action<string> log, TimeSpan? tick = null)
+    Func<int> stopRuns, Action<string> log, TimeSpan? tick = null, Action<string>? warn = null)
 {
+    private readonly Action<string> _warn = warn ?? log;
     private readonly Lock _gate = new();
     private readonly TimeSpan _tick = tick ?? TimeSpan.FromSeconds(1);
     private bool _submitted, _active;
@@ -734,7 +784,7 @@ public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActiv
         }
         var ok = false;
         try { ok = task.Submit("Syncing with ASync", "Starting", Started, Expired); }
-        catch (Exception e) { log($"Going on in the background: {e.Message}"); }
+        catch (Exception e) { _warn($"Going on in the background: {e.Message}"); }
         if (!ok) lock (_gate) _submitted = false;
     }
 
@@ -762,7 +812,7 @@ public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActiv
             before = now;
             _reached = millionths > _reached ? millionths : worked ? Math.Min(990_000, _reached + 100) : _reached;
             try { task.Report(_reached, subtitle); }
-            catch (Exception e) { log($"Going on in the background: {e.Message}"); }
+            catch (Exception e) { _warn($"Going on in the background: {e.Message}"); }
         }
         if (End()) task.Complete(true);
     }
@@ -771,7 +821,7 @@ public sealed class IosContinuedSync(IIosContinuedTask task, Func<bool> anyActiv
     {
         if (!End()) return;
         try { log($"iOS ended the sync that went on in the background; {stopRuns()} run(s) stopped, they continue later."); }
-        catch (Exception e) { log($"Stopping the runs failed: {e.Message}"); }
+        catch (Exception e) { _warn($"Stopping the runs failed: {e.Message}"); }
         task.Complete(false);
     }
 

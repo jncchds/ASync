@@ -9,7 +9,7 @@ namespace ASync.App.iOS;
 /// under On My iPhone › ASync, so the person can read or send it without Xcode or TestFlight's crash feed. Installed first
 /// thing in <see cref="Program"/>, before UIKit starts: a failure while the app launches is written too. Also an exception
 /// that reaches Objective-C (<see cref="Runtime.MarshalManagedException"/>) and unobserved task exceptions (written, not
-/// fatal). Native crashes (signals) are not seen here: those are in iOS's own crash reports.
+/// fatal). Native crashes (signals) are not seen here: iOS reports them at a later start (<see cref="ExitReports"/>).
 /// </summary>
 public static class CrashReports
 {
@@ -26,7 +26,10 @@ public static class CrashReports
     }
 
     /// <summary>Appends one report (never throws: it runs while the app is going down).</summary>
-    public static void Write(string what, Exception? exception)
+    public static void Write(string what, Exception? exception) => Write(what, exception?.ToString() ?? "(no exception object)");
+
+    /// <inheritdoc cref="Write(string, Exception?)"/>
+    public static void Write(string what, string report)
     {
         try
         {
@@ -35,10 +38,10 @@ public static class CrashReports
                 .Append("ASync ").Append(Version()).Append(", iOS ").Append(NSProcessInfo.ProcessInfo.OperatingSystemVersionString)
                 .Append(", ").AppendLine(Runtime.Arch == Arch.SIMULATOR ? "simulator" : "device")
                 .Append("Thread: ").AppendLine(Environment.CurrentManagedThreadId.ToString())
-                .AppendLine(exception?.ToString() ?? "(no exception object)")
+                .AppendLine(report)
                 .AppendLine()
                 .ToString();
-            Console.Error.WriteLine($"ASync: {what}: {exception}");
+            Console.Error.WriteLine($"ASync: {what}: {report}");
             lock (Gate)
             {
                 var directory = Path.Combine(Home(), "Documents");

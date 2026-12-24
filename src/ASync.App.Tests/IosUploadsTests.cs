@@ -248,19 +248,128 @@ public sealed class IosUploadsTests : IDisposable
     }
 
     [Fact]
-    public void WhileTheAppIsOpen_MoreMayWait_AndARunIsToldWhenThereIsRoomAgain()
+    public void AFullQueue_CallsForMore_AsSoonAsThereIsRoom_NotOnlyWhenAllOfItIsThrough()
     {
         var uploads = New();
-        uploads.AppOpen = true;
-        Assert.Equal((IosUploads.MaxFilesOpen, IosUploads.MaxBytesOpen), uploads.Room());
-        Queue(uploads, "a.mov", claimedSize: IosUploads.MaxBytesOpen - 100);
+        var finished = new List<int>();
+        uploads.FolderFinished += finished.Add;
+        Queue(uploads, "a.mov", claimedSize: IosUploads.MaxBytes - 200);
         Assert.False(uploads.HasRoom);
         Assert.True(uploads.IsBusy);
-        uploads.AppOpen = false;
-        Assert.Equal((0, 0L), uploads.Room()); // nothing more in the background, but what waits is not taken back
-        Assert.Equal(1, uploads.Waiting);
+        Queue(uploads, "b.jpg");
+        Queue(uploads, "c.jpg");
+        uploads.Completed(IdOf("b.jpg"), 204, null);
+        Assert.Empty(finished); // still full
         uploads.Completed(IdOf("a.mov"), 204, null);
         Assert.True(uploads.HasRoom);
+        Assert.Equal([1], finished);
+        Assert.Equal(1, uploads.Waiting);
+    }
+
+    [Fact]
+    public void OnANearlyFullIPhone_AQuarterOfTheLittleRoomIsEnough()
+    {
+        _free = IosUploads.KeepFree + (200L << 20);
+        var uploads = New();
+        Assert.True(uploads.HasRoom); // far less than a quarter of MaxBytes
+        _free = IosUploads.KeepFree + (10L << 20);
+        Assert.False(uploads.HasRoom);
+    }
+
+    [Fact]
+    public void TheList_IsNotWrittenWholeForEachUpload_AndIsTheSameAfterARestart_AlsoWithAHalfWrittenLine()
+    {
+        var list = Path.Combine(_dir, "ios-uploads.json");
+        var uploads = New();
+        Queue(uploads, "first.jpg");
+        var whole = File.ReadAllText(list);
+        for (var i = 0; i < 20; i++) Queue(uploads, $"{i}.jpg", folder: 2);
+        uploads.Completed(IdOf("3.jpg"), 204, null);
+        uploads.Completed(IdOf("4.jpg"), 413, null);
+        Assert.Equal(whole, File.ReadAllText(list));
+        File.AppendAllText(list + ".changes", "{\"Id\":\"half");
+
+        var again = New();
+        Assert.Equal(uploads.Of(2).OrderBy(u => u.Path), again.Of(2).OrderBy(u => u.Path));
+        Assert.Equal((19, 19), (again.Waiting, again.Of(2).Count));
+        Assert.Equal([2], again.TakeFoldersToRun());
+        Assert.False(File.Exists(list + ".changes")); // written whole with the first change after the start
+        Assert.Equal(19, New().Waiting);
+
+        for (var i = 0; i < 600; i++)
+        {
+            Queue(again, "x.jpg", folder: 3);
+            again.Cancel(3);
+        }
+        Assert.InRange(new FileInfo(list + ".changes").Length, 0, 1_000_000);
+        Assert.Equal(19, New().Waiting);
+    }
+
+    [Fact]
+    public async Task AListThatCannotBeReadYet_IsNotAnEmptyOne_NothingIsTakenBackFromIos()
+    {
+        Queue(New(), "a.jpg");
+        var list = Path.Combine(_dir, "ios-uploads.json");
+        IosUploads uploads;
+        using (new FileStream(list, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) // the iPhone was not unlocked yet
+        {
+            uploads = New();
+            await uploads.SweepAsync();
+            Assert.Empty(_session.Cancelled);
+            Assert.Equal((0, 0L), uploads.Room());
+            Assert.False(Queue(uploads, "b.jpg"));
+            Assert.Single(OnDisk);
+        }
+        await uploads.SweepAsync();
+        Assert.Empty(_session.Cancelled);
+        Assert.Equal(1, uploads.Waiting);
+        Assert.True(Queue(uploads, "b.jpg"));
+        Assert.Equal(2, New().Waiting);
+    }
+
+    [Fact]
+    public void ALongOutage_IsNoReasonToStopIosUploads_HoweverManyFilesWaited()
+    {
+        var uploads = New();
+        void Outage()
+        {
+            for (var i = 0; i < 5; i++) Queue(uploads, $"{i}.jpg");
+            foreach (var id in _session.Tasks.Keys.ToList())
+                for (var i = 0; i <= IosUploads.Retries.Count; i++) uploads.Completed(id, null, "The Internet connection appears to be offline.");
+            _session.Tasks.Clear();
+        }
+        Outage();
+        Assert.False(uploads.IsPaused);
+        Assert.Equal(0, uploads.Waiting);
+        // Again and again without a success between: iOS's uploads may not get through at all.
+        for (var i = 1; i < IosUploads.FailuresBeforePause; i++)
+        {
+            _clock.Now += TimeSpan.FromHours(10);
+            Outage();
+        }
+        Assert.True(uploads.IsPaused);
+    }
+
+    [Fact]
+    public void WhatIosDid_IsOneLineAFolder_ProblemsNameTheFile()
+    {
+        List<string> log = [], warnings = [];
+        var uploads = new IosUploads(_session, Path.Combine(_dir, "ios-uploads.json"), Spool, () => _free, _clock, log.Add, warnings.Add)
+        {
+            NameOf = id => id == 1 ? "Photos" : null,
+        };
+        for (var i = 0; i < 10; i++) Queue(uploads, $"{i}.jpg", claimedSize: 3L << 20);
+        Queue(uploads, "long.mov", part: 2, claimedSize: 32L << 20);
+        _clock.Now += TimeSpan.FromMinutes(125);
+        for (var i = 0; i < 3; i++) uploads.Completed(IdOf($"{i}.jpg"), 204, null);
+        for (var i = 3; i < 5; i++) uploads.Completed(IdOf($"{i}.jpg"), 503, null);
+        uploads.Completed(IdOf("long.mov"), 413, null);
+
+        Assert.Equal("\"Photos\": iOS could not upload long.mov (part 3, 32 MB): the server answered 413.", Assert.Single(warnings));
+        Assert.Equal("\"Photos\": iOS uploaded 3 files, 9 MB, within 2 h 5 min; 1 failed; no answer 2 times, tried again later; 7 waiting", uploads.Tell());
+        Assert.Contains(log, l => l.Contains("iOS tries 3.jpg (3 MB) again after 1 min: the server answered 503", StringComparison.Ordinal));
+        Assert.DoesNotContain(log, l => l.Contains("4.jpg", StringComparison.Ordinal));
+        Assert.Null(uploads.Tell());
     }
 
     [Fact]

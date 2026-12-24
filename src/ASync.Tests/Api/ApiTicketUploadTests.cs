@@ -122,7 +122,7 @@ public class ApiTicketUploadTests(ApiWorld world) : IClassFixture<ApiWorld>
         var video = RandomNumberGenerator.GetBytes(5 * part + 12_345); // with its encryption 6 parts
         File.WriteAllBytes(Path.Combine(source, "video.mov"), video);
         File.WriteAllText(Path.Combine(source, "after.txt"), "small");
-        var system = new FakeSystem(Path.Combine(work.Path, "spool")) { Space = 4 * part + 100 }; // two parts at a time at most
+        var system = new FakeSystem(Path.Combine(work.Path, "spool")) { Space = 4 * part + 100 }; // four parts at a time: nothing comes after the video
         var deviceFolder = (await device.GetFoldersAsync()).Single(f => f.FolderId == folder.Id);
         var opened = 0;
 
@@ -170,7 +170,7 @@ public class ApiTicketUploadTests(ApiWorld world) : IClassFixture<ApiWorld>
             system.Files.RemoveAll(f => f is { Parts: true } && sent.Count < 6);
         }
         Assert.Equal([0, 1, 2, 3, 4, 5], sent); // each once
-        Assert.True(opened >= 4);
+        Assert.True(opened >= 3);
     }
 
     /// <summary>Fetches what it is given when told to, into files, as iOS does.</summary>

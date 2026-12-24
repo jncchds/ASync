@@ -42,7 +42,7 @@ public class ApiDeviceActivityTests(ApiWorld world) : IClassFixture<ApiWorld>
         var lines = (await MyLogAsync($"?source=device:{world.AliceDevice}")).Lines.Select(l => l.Message).ToList();
         Assert.Contains(lines, l => l.StartsWith("Device \"alice-laptop\", folder \"Docs\": not started: Waiting for Wi-Fi", StringComparison.Ordinal)
                                     && l.Contains("started by: background refresh; mobile data, on battery, 40 %", StringComparison.Ordinal)
-                                    && l.Contains("sent later", StringComparison.Ordinal));
+                                    && l.Contains("(happened 2 h 0 min earlier, sent later)", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith("Device \"alice-laptop\": Woken by the server (test)", StringComparison.Ordinal)
                                     && l.EndsWith("(started by: push test; Wi-Fi, charging, 82 %)", StringComparison.Ordinal));
 

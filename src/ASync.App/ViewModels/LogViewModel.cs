@@ -72,8 +72,8 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
         "What the agent is doing, step by step: each run's steps and how long they took, its results, folders it skipped and why, " +
         $"and problems. Not every file. The agent keeps its last {(capacity ?? 5000).ToString("N0", CultureInfo.InvariantCulture)} lines " +
         (_shell.Platform.DeviceNoun == "computer"
-            ? "since it started; the full history is in its log file (Windows, macOS) or the system's log (Linux: journalctl --user -u async-agent)."
-            : $"since the app started on this {_shell.Platform.DeviceNoun}; Share log… also has what came before.");
+            ? "(on Windows and macOS also from before it last started); the full history is in its log file (Windows, macOS) or the system's log (Linux: journalctl --user -u async-agent)."
+            : $"on this {_shell.Platform.DeviceNoun}, also from before the app last started; Share log… has more of them.");
 
     private LogQueryDto Query(long? before = null, long? after = null) => new(before, after,
         SelectedLevel.Severity,

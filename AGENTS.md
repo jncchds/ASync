@@ -1349,6 +1349,7 @@ never on a timer, so a phone spends no battery or background time on it.
   by `DeviceActivityService` when it changed (network, charger, low, battery by 5 %) or is 10 minutes old, then
   `device.status` to the owner. `DeviceDto.Status`; the Devices page's "Network and battery" column and the Details dialog,
   which links to `/log?source=device:<id>`.
+- **A wake-up's line has no details:** which folders synced, stopped or waited and how long it took (`IosWords.Runs`); each run has its own line.
 - **iPhone wake-ups:** a "test" push (Send wake-up) also opens the live connection (as "browse" does), so the Devices page shows
   the iPhone online while iOS lets it run. The wake line is sent before the completion handler is called (up to 5 s), since
   iOS suspends the app after that.
@@ -2020,8 +2021,9 @@ FileStream (`System.IO.DisableFileLocking`, a runtime option in both projects an
     entry is a line with a time and level plus the lines after it; unchecked levels are left out, Debug goes with Information. The newest
     4 million characters, at most 700 KB packed, so that as Base64 it fits a control message and a hub message (1 MB each). On iOS
     `AgentOptions.CrashReport` goes along with the errors. The phones write a log file for it (2 MB, two older ones: `Library/Logs/async.log`,
-    Android's `no_backup/logs/async.log`), and iOS's own lines go through `IosLog` to the console **and** that file: use it, not
-    `Console.WriteLine`. `ShareLogViewModel` ticks every level at first and warns while regular lines are ticked that they may contain
+    Android's `no_backup/logs/async.log`), and the apps' own lines go through `IosLog` / `AndroidLog` (`HostLog`) to the
+    console or logcat, that file **and** the Log page: use them, not `Console.WriteLine` or `Log.Info`; `Warn` for what went wrong. The ring starts with the
+    file's newest 2000 entries from before the start (`AgentOptions.EarlierLog`, `LogExport.Earlier`). `ShareLogViewModel` ticks every level at first and warns while regular lines are ticked that they may contain
     names of files and folders; `IPlatformServices.ShareTextAsync` is the share sheet (Android: a FileProvider over `cache/shared` only)
     or a save dialog;
   - `subscribe`: the connection then carries only events: a full `status` first, then `folder` changes, `run-finished`
@@ -3081,6 +3083,13 @@ changes in `IosAgent.cs`.
   automatic runs: iOS allows it only for what a person started. Not tried on a device. Progress goes out of 1,000,000; while there is no
   total yet it moves by 100 a second when the run did something (`ProgressSnapshot.Work` counts the requests to the storage), as iOS may end a task that
   stands still.
+- **iOS gets its answer in time** (`IosDeadline`): `setTaskCompleted`, a push's fetch completion and the uploads' completion handler never wait for a run
+  that does not stop: 3 s after a task's expiration, 28 s after a wake-up (`IosWake.Longest`). The next task of a kind is submitted when one begins
+  (`AskForNext`), from the kept request when the folder list does not arrive. Every `handleEventsForBackgroundURLSession` answers its own handler.
+- **Why iOS ended the app** (`ExitReports.cs`, `Shared/IosExits.cs`): MetricKit's daily payload counts the background exits by cause, its diagnostics bring
+  native crashes (stack into `ASync crash report.txt`), hangs and CPU exceptions. What ASync did wrong is a warning and a line in the server's log;
+  closed for memory while suspended is normal and stays local. Android's counterpart is `getHistoricalProcessExitReasons`
+  (`ExitReports` in `BackgroundWork.cs`, words in `Shared/AndroidEndings.cs`), told once per record (`BackgroundState.LastExit`).
 - **Nothing iOS ends stops a run while the app is on the screen** (`IosStop`, in `IosBackground.StopRuns`, the one way iOS's limits stop runs: the
   continued task, `RunKeeper`, background tasks, silent pushes, the uploads' wake-up). `StopRuns` names what ended; the run's message carries it
   (`CancelRuns(why:)`: "Stopped: iOS ended …; it continues on the next run (…)"). `FolderRunResult.Conditions` tells a run held back by its
@@ -3203,7 +3212,7 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   hours; parts of 32 MB), `POST …/{id}/tickets` gives a ticket per part (part number, size, hash), and the same `PUT /api/ticket-uploads` stores it:
   204, or **201 when it was the last and the file is in place** (`CompleteIfWholeAsync`, one at a time; a file that came there meanwhile stays, 409).
   The phone keeps no record of arrived parts: the server's `receivedParts` says what is missing. One file takes at most half of the room at a
-  time, so photos go on beside a long video. While it has parts in the queue it is *pending*; without room its parts wait for the next run.
+  time (all of it when it is the last one offered), so photos go on beside a long video. While it has parts in the queue it is *pending*; without room its parts wait for the next run.
   The source is read from its start each time (PhotoKit cannot seek); an encrypted one twice (`ContentCipher.EncryptAsync(open, …)`: the
   salt depends on the content, so every part of it fits the others). A server before 1.10 (404) gets files up to 256 MB whole, the run does the rest.
 - **TwoWay and Mirror folders** (open layout, not Mirror Download) hand over new files too. A ticket is answered 503 while another device holds
@@ -3216,12 +3225,15 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   continues its partial file. A range is deleted as soon as it was read, those of other versions at the start of a run. Gaps up to 1 MB and
   conflicts are read directly; an open app takes back what iOS has not fetched.
 - **Bookkeeping (`Shared/IosUploads.cs`, plain C#, tested) and the space it may take:** `ios-uploads.json` lists what is queued; bodies are in
-  `Library/Caches/async-uploads`. At most 100 uploads and 500 MB of bodies, 300 and 2 GB while the app is open (iOS starts what is queued in the
-  foreground at once and holds back the rest); none when less than 1 GB is free. A run offers more as soon as a quarter is free again. A body is deleted when its upload ends,
+  `Library/Caches/async-uploads`. At most 500 uploads and 2 GB of bodies, in the background as well: iOS delays an app's transfers the more often it had to
+  wake it for them, so a wake-up should leave it as much as possible. None when less than 1 GB is free. A run offers more as soon as a quarter (of what may
+  wait now) is free again, and a queue that was filled up starts a run at that point (`_filled`). The list is `ios-uploads.json` plus a line per change in
+  `ios-uploads.json.changes`, written whole at the first change after a start and after 1000. When it exists but cannot be read (iOS started the app
+  before the first unlock) nothing is queued, swept or written until it can (`Ready`); `IosBackgroundStore` does the same. A body is deleted when its upload ends,
   however it ends, when it is cancelled (Stop by a person, folder paused or removed, sign-out) and after 7 days; `SweepAsync`, 10 s after
   every start, deletes files nothing refers to and forgets uploads iOS no longer has. No answer, or 408, 425, 429, 500, 502, 503, 504: the same task is
-  queued again with an earliest begin 1 min to 6 h later (`Retries`). Three refusals in a row (not 404 and 409): the app uploads by itself for
-  an hour. `TakeFoldersToRun`: also folders with failed uploads or arrived parts run after iOS's events.
+  queued again with an earliest begin 1 min to 6 h later (`Retries`). Three refusals in a row (not 404 and 409; an outage
+  that outlasted the retries counts once an hour, not per file): the app uploads by itself for an hour. `Tell` puts what iOS did into one line per folder. `TakeFoldersToRun`: also folders with failed uploads or arrived parts run after iOS's events.
 - **The session (`Uploads.cs`):** identifier `ua.pp.chds.async.uploads`, not discretionary; *Wi-Fi only* = neither expensive nor
   constrained networks; charging and battery are checked when files are handed over. `handleEventsForBackgroundURLSession` runs the folders
   concerned for at most 18 s: they record what arrived and hand over the next files. A force-quit makes iOS drop the uploads.

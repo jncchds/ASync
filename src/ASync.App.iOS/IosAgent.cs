@@ -59,7 +59,8 @@ public static class IosAgent
     /// </summary>
     private static void OnActive()
     {
-        IosUploadWork.Uploads.AppOpen = true; // before the runs: they hand over more while the app is open
+        IosUploadWork.Uploads.AppOpen = true; // before the runs
+        if (_foreground is null) IosLog.Write("The app is on the screen."); // not after each glance at Control Center
         BlankScreen.StayAwake();
         StillInFront();
         _seen ??= new Timer(_ => StillInFront(), null, SeenEvery, SeenEvery);
@@ -77,6 +78,8 @@ public static class IosAgent
     private static void OnBackground()
     {
         IosUploadWork.Uploads.AppOpen = false;
+        IosUploadWork.Uploads.Tell(); // iOS may suspend the app now
+        IosLog.Write("The app left the screen.");
         _foreground?.Dispose();
         _foreground = null;
         _seen?.Dispose();
@@ -91,9 +94,9 @@ public static class IosAgent
     }
 
     /// <summary>A line about the app itself, sent once the agent is signed in.</summary>
-    private static void Report(string line)
+    internal static void Report(string line)
     {
-        IosLog.Write(line);
+        IosLog.Warn(line);
         _ = Task.Run(async () =>
         {
             if (await IosBackground.WaitForFoldersAsync(Runtime, TimeSpan.FromMinutes(1), CancellationToken.None)) await Runtime.ReportWake(line, null);
@@ -110,7 +113,7 @@ public static class IosAgent
             ExcludeFromBackup(ConfigDirectory);
             Directory.CreateDirectory(Path.Combine(Home, "Documents"));
             var loggers = LoggerFactory.Create(b => b
-                .AddProvider(IosLog.File)
+                .AddProvider(IosLog.Host.File)
                 .AddProvider(new LineLoggerProvider((level, line) => Console.WriteLine($"ASync [{level}] {line}")))
                 .SetMinimumLevel(LogLevel.Information));
             // Picked folders in other providers (iCloud Drive, other apps' File Providers) are read through NSFileCoordinator.
@@ -124,6 +127,7 @@ public static class IosAgent
                 Mode = AgentMode.InApp,
                 Version = IosPlatform.Version,
                 LogFile = LogPath,
+                EarlierLog = IosLog.Host.Earlier,
                 CrashReport = Path.Combine(Home, "Documents", CrashReports.FileName),
                 WaitForIdentity = true,
                 ControlChannel = false,
@@ -151,6 +155,7 @@ public static class IosAgent
                 ContactsSource = IosContactMapping.Source,
                 CalendarsSource = IosEventMapping.Source,
             }, loggers);
+            IosLog.Host.Show(runtime.Activity);
             IosDeviceConditions.Instance.Start();
             runtime.Start();
             _agent = new InAppAgent(runtime, e => Console.Error.WriteLine($"ASync: {e}"));
@@ -173,6 +178,7 @@ public static class IosAgent
             };
             Connector = new InProcessAgentConnector(runtime, runtime.Events, () => runtime.IsStarted);
             _agent.Run();
+            ExitReports.Start();
         }
     }
 

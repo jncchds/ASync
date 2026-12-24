@@ -15,6 +15,50 @@ public sealed class LogExport(string? logFile, ActivityLog activity, string vers
 {
     private const int StampLength = 19; // yyyy-MM-dd HH:mm:ss
 
+    /// <summary>
+    /// The newest entries of the log file and the one before it, oldest first, for an app's Activity log: a phone's system ends the app all the
+    /// time, and what happened in the background is what one wants to see after opening it. Reads at most <paramref name="bytes"/>.
+    /// </summary>
+    public static IReadOnlyList<EarlierLine> Earlier(string logFile, int most = 2000, int bytes = 512 * 1024)
+    {
+        var found = new List<EarlierLine>();
+        foreach (var file in new[] { logFile, logFile + ".1" })
+        {
+            if (found.Count >= most || bytes <= 0) break;
+            var (text, read) = End(file, bytes);
+            bytes -= read;
+            var of = new List<EarlierLine>();
+            foreach (var line in text.Split('\n'))
+            {
+                if (LevelOf(line) is not { } level)
+                {
+                    // An exception's lines belong to the entry before them; the first line may be half of one.
+                    if (of.Count > 0 && line.Length > 0) of[^1] = of[^1] with { Detail = of[^1].Detail is { } d ? $"{d}\n{line}" : line };
+                    continue;
+                }
+                var at = DateTime.ParseExact(line.AsSpan(0, StampLength), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal);
+                var rest = line[(StampLength + 6)..].TrimStart();
+                var colon = rest.IndexOf(": ", StringComparison.Ordinal);
+                of.Add(new EarlierLine(at, level, colon < 0 ? "agent" : rest[..colon], colon < 0 ? rest : rest[(colon + 2)..]));
+            }
+            found.InsertRange(0, of);
+        }
+        return found.Count <= most ? found : found.GetRange(found.Count - most, most);
+    }
+
+    private static (string Text, int Read) End(string file, int bytes)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            stream.Position = Math.Max(0, stream.Length - bytes);
+            var buffer = new byte[Math.Min(stream.Length, bytes)];
+            var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            return (Encoding.UTF8.GetString(buffer, 0, read), read);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ("", 0); }
+    }
+
     public DeviceLogReply Read(IReadOnlyCollection<LogSeverity> levels)
     {
         if (levels.Count == 0) return new DeviceLogReply(Refusal: DeviceBrowseRefusal.Invalid, Message: "Choose at least one kind of lines.");
@@ -123,3 +167,6 @@ public sealed class LogExport(string? logFile, ActivityLog activity, string vers
 
     private static string Text(string file) => string.Concat(Lines(file).Select(l => l + "\n"));
 }
+
+/// <summary>An entry of the log file from before the app started (<see cref="LogExport.Earlier"/>).</summary>
+public sealed record EarlierLine(DateTimeOffset At, LogSeverity Level, string Category, string Message, string? Detail = null);

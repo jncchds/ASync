@@ -251,7 +251,7 @@ public sealed class AsyncDocumentsProvider : DocumentsProvider
         }
         catch (Exception e)
         {
-            Log.Warn("ASync", $"Documents: roots: {e.GetType().Name}: {e.Message}");
+            AndroidLog.Warn($"Documents: roots: {e.GetType().Name}: {e.Message}");
         }
         return cursor;
     }
@@ -289,7 +289,7 @@ public sealed class AsyncDocumentsProvider : DocumentsProvider
         }
         catch (Exception e)
         {
-            Log.Info("ASync", $"Documents: recents: {DocumentCatalog.Describe(e)}");
+            AndroidLog.Info($"Documents: recents: {DocumentCatalog.Describe(e)}");
         }
         return cursor;
     }
@@ -402,7 +402,7 @@ public sealed class AsyncDocumentsProvider : DocumentsProvider
     {
         if (closeError is not null || !changed())
         {
-            if (closeError is not null) Log.Warn("ASync", $"Documents: {id.Name} was closed with an error ({closeError.Message}); nothing saved.");
+            if (closeError is not null) AndroidLog.Warn($"Documents: {id.Name} was closed with an error ({closeError.Message}); nothing saved.");
             TryDelete(temp);
             AndroidDocuments.CloseHandled();
             return;
@@ -417,11 +417,11 @@ public sealed class AsyncDocumentsProvider : DocumentsProvider
                 await using var input = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
                 if (input.Length >= AndroidDocuments.VisibleTransferBytes) BackgroundWork.KeepAlive();
                 await catalog.WriteAsync(id, input, AndroidDocuments.TransferToken);
-                Log.Info("ASync", $"Documents: saved {id} ({input.Length} bytes).");
+                AndroidLog.Info($"Documents: saved {id} ({input.Length} bytes).");
             }
             catch (Exception e)
             {
-                Log.Warn("ASync", $"Documents: saving {id} failed: {e.GetType().Name}: {e.Message}");
+                AndroidLog.Warn($"Documents: saving {id} failed: {e.GetType().Name}: {e.Message}");
                 Notifications.Message(context, 7100, $"{id.Name} was not saved", $"ASync could not store it: {DocumentCatalog.Describe(e)}");
             }
             finally
@@ -531,7 +531,7 @@ public sealed class AsyncDocumentsProvider : DocumentsProvider
         }
         catch (Exception e)
         {
-            Log.Info("ASync", $"Documents: {e.GetType().Name}: {e.Message}");
+            AndroidLog.Info($"Documents: {e.GetType().Name}: {e.Message}");
             throw new Java.IO.FileNotFoundException(DocumentCatalog.Describe(e));
         }
         finally
@@ -606,7 +606,7 @@ public sealed class AsyncDocumentsProvider : DocumentsProvider
         public void OnClose(Java.IO.IOException? e)
         {
             try { closed(e); }
-            catch (Exception ex) { Log.Warn("ASync", $"Documents: after close: {ex.Message}"); }
+            catch (Exception ex) { AndroidLog.Warn($"Documents: after close: {ex.Message}"); }
         }
     }
 
@@ -636,7 +636,7 @@ public sealed class AsyncDocumentsProvider : DocumentsProvider
             }
             catch (Exception e)
             {
-                Log.Warn("ASync", $"Documents: a streamed read failed: {e.GetType().Name}: {e.Message}");
+                AndroidLog.Warn($"Documents: a streamed read failed: {e.GetType().Name}: {e.Message}");
                 throw new ErrnoException("read", OsConstants.Eio);
             }
         }

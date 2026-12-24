@@ -27,8 +27,8 @@ public sealed class IosPresence
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         if (before is null) return;
         Delete();
-        report($"The app ended while it was open{(before.Blank ? " with the blank screen on" : "")}, last seen {before.Seen.UtcDateTime:yyyy-MM-dd HH:mm} UTC"
-            + $" after {Minutes(before.Seen - before.Since)}{(before.MemoryWarnings > 0 ? $"; iOS had warned {before.MemoryWarnings} time(s) that memory was short" : "")}");
+        report($"The app ended while it was open{(before.Blank ? " with the blank screen on" : "")}, last seen {TimeZoneInfo.ConvertTime(before.Seen, clock.LocalTimeZone):yyyy-MM-dd HH:mm}"
+            + $", after {Minutes(before.Seen - before.Since)}{(before.MemoryWarnings > 0 ? $"; iOS had warned {before.MemoryWarnings} time(s) that memory was short" : "")}");
     }
 
     /// <summary>The app came to the front, or is still there.</summary>

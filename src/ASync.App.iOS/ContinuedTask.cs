@@ -31,7 +31,7 @@ internal sealed class ContinuedTask : IIosContinuedTask
 #pragma warning disable CA1422 // obsolete on iOS 27, as in BgTaskScheduler
         var submitted = BGTaskScheduler.Shared.Submit(request, out var error);
 #pragma warning restore CA1422
-        if (!submitted) IosLog.Write($"iOS does not let this sync go on in the background: {error?.LocalizedDescription}");
+        if (!submitted) IosLog.Warn($"iOS does not let this sync go on in the background: {error?.LocalizedDescription}");
         return submitted;
     }
 

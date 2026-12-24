@@ -40,6 +40,10 @@ public static class IosBackground
     public static ApnsDecision Push { get; private set; } = new(false, null, "Not decided yet.");
 
     private static void Log(string message) => IosLog.Write(message);
+    private static void Warn(string message) => IosLog.Warn(message);
+
+    /// <summary>How long the runs may take to stop after iOS ended a task: it ends the app that does not answer within a few seconds.</summary>
+    private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// The launch handlers of the tasks: iOS requires them before the app finishes launching (also when it launches the app in
@@ -50,7 +54,7 @@ public static class IosBackground
         if (_registered) return;
         _registered = true;
         foreach (var id in new[] { IosTaskRequest.RefreshId, IosTaskRequest.ProcessingId, IosTaskRequest.ChargingId })
-            if (!BGTaskScheduler.Shared.Register(id, null, Handle)) Log($"Background: iOS refused to register {id} (missing from BGTaskSchedulerPermittedIdentifiers?).");
+            if (!BGTaskScheduler.Shared.Register(id, null, Handle)) Warn($"Background: iOS refused to register {id} (missing from BGTaskSchedulerPermittedIdentifiers?).");
         UNUserNotificationCenter.Current.Delegate = Presenter; // iOS holds it weakly: kept in a static field
         QuickActions.Install();
     }
@@ -63,8 +67,8 @@ public static class IosBackground
             if (_runtime is not null) return;
             _runtime = runtime;
             Coordinator = new IosBackgroundCoordinator(Tasks, new NotificationReminders(), new IosBackgroundStore(Path.Combine(configDirectory, "ios-background.json")),
-                TimeProvider.System, Log);
-            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => StopRuns(runtime, "iOS ended the time after leaving the app"), Log, keptAlive: () => _continued?.Active == true);
+                TimeProvider.System, Log, Warn);
+            _keeper = new RunKeeper(new UiBackgroundAssertion(), () => runtime.AnyActive, () => StopRuns(runtime, "iOS ended the time after leaving the app"), Log, keptAlive: () => _continued?.Active == true, warn: Warn);
             if (OperatingSystem.IsIOSVersionAtLeast(26))
 #pragma warning disable CA1416 // checked above; the analyzer takes that check for Mac Catalyst too, which this app is never built for
                 _continued = new IosContinuedSync(new ContinuedTask(), () => runtime.AnyActive,
@@ -74,7 +78,7 @@ public static class IosBackground
                         var stopped = StopRuns(runtime, "iOS ended the sync that went on in the background");
                         _keeper.Update(); // the runs that go on hold the usual background time for when the app is left
                         return stopped;
-                    }, Log);
+                    }, Log, warn: Warn);
 #pragma warning restore CA1416
             IosUploadWork.Uploads.GoesOn = () => _continued?.Active == true;
             Push = ApnsEntitlement.Decide(Runtime.Arch == Arch.SIMULATOR, ReadProfile());
@@ -125,7 +129,7 @@ public static class IosBackground
         assertion = UIApplication.SharedApplication.BeginBackgroundTask("async-moved", () =>
         {
             try { expired.Cancel(); }
-            catch (Exception e) { Log($"Background: expiration: {e.Message}"); }
+            catch (Exception e) { Warn($"Background: expiration: {e.Message}"); }
             End();
         });
         _ = Task.Run(async () =>
@@ -135,7 +139,7 @@ public static class IosBackground
                 await RunTaskAsync(IosTaskKind.Refresh, expired.Token, "Woken because the iPhone moved");
                 await FlushReportAsync();
             }
-            catch (Exception e) { Log($"Background: the movement wake-up failed: {e.Message}"); }
+            catch (Exception e) { Warn($"Background: the movement wake-up failed: {e.Message}"); }
             finally { End(); }
         });
     }
@@ -143,7 +147,7 @@ public static class IosBackground
     private static void Safely(Action action)
     {
         try { action(); }
-        catch (Exception e) { Log($"Background: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { Warn($"Background: {e.GetType().Name}: {e.Message}"); }
     }
 
     private static byte[]? ReadProfile()
@@ -184,9 +188,9 @@ public static class IosBackground
         task.ExpirationHandler = () =>
         {
             try { expired.Cancel(); }
-            catch (Exception e) { Log($"Background: expiration: {e.Message}"); }
+            catch (Exception e) { Warn($"Background: expiration: {e.Message}"); }
         };
-        _ = Task.Run(async () =>
+        var work = Task.Run(async () =>
         {
             var ok = false;
             try
@@ -194,13 +198,12 @@ public static class IosBackground
                 ok = await RunTaskAsync(kind, expired.Token);
                 if (kind != IosTaskKind.Refresh) await KeepReadingPhotosAsync(expired.Token);
             }
-            catch (Exception e) { Log($"Background: the {kind} task failed: {e}"); }
-            finally
-            {
-                await FlushReportAsync();
-                task.SetTaskCompleted(ok);
-            }
+            catch (Exception e) { Warn($"Background: the {kind} task failed: {e}"); }
+            await FlushReportAsync();
+            return ok;
         });
+        _ = Task.Run(async () => task.SetTaskCompleted(await IosDeadline.WithinAsync(work, expired.Token, StopGrace, otherwise: false,
+            late: () => Warn($"Background: the {kind} task's runs are still stopping; iOS got its answer."))));
     }
 
     /// <summary>
@@ -279,7 +282,7 @@ public static class IosBackground
                 var results = await runtime.SyncAsync(null, false, CancellationToken.None);
                 Log($"Back up now: {string.Join("; ", results.Select(r => $"{r.Name}: {r.Message}"))}");
             }
-            catch (Exception e) { Log($"Back up now: {e.Message}"); }
+            catch (Exception e) { Warn($"Back up now: {e.Message}"); }
         });
     }
 
@@ -317,7 +320,7 @@ public static class IosBackground
     public static void PushFailed(string error)
     {
         Coordinator.Store.Update(s => s.ApnsProblem = $"iOS gave no push token: {error}");
-        Log($"Push: registration failed: {error}");
+        Warn($"Push: registration failed: {error}");
         Services.RaiseChanged();
     }
 
@@ -340,7 +343,7 @@ public static class IosBackground
             catch (Exception e)
             {
                 Coordinator.Store.Update(s => s.ApnsProblem = $"The server did not take the push token: {e.Message}");
-                Log($"Push: sending the token failed: {e.Message}");
+                Warn($"Push: sending the token failed: {e.Message}");
             }
             Services.RaiseChanged();
         });
@@ -364,7 +367,8 @@ public static class IosBackground
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
         Log($"Push: woken ({reason}).");
-        _ = Task.Run(async () =>
+        var longest = new CancellationTokenSource(IosWake.Longest); // not disposed: it only ends
+        var work = Task.Run(async () =>
         {
             var result = IosWake.FetchResult.NoData;
             try
@@ -400,9 +404,15 @@ public static class IosBackground
                     }
                 }
             }
-            catch (Exception e) { Log($"Push: {e.Message}"); }
+            catch (Exception e) { Warn($"Push: {e.Message}"); }
             Coordinator.Store.Update(s => s.LastTask = $"push {reason} at {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z: {result}");
             await FlushReportAsync();
+            return result;
+        });
+        _ = Task.Run(async () =>
+        {
+            var result = await IosDeadline.WithinAsync(work, longest.Token, TimeSpan.Zero, IosWake.FetchResult.NoData,
+                late: () => Warn($"Push: the wake-up ({reason}) is still at work; iOS got its answer."));
             completion(result switch
             {
                 IosWake.FetchResult.NewData => UIBackgroundFetchResult.NewData,
@@ -471,7 +481,7 @@ internal sealed class NotificationReminders : IIosReminderScheduler
         var trigger = UNTimeIntervalNotificationTrigger.CreateTrigger(reminder.Delay.TotalSeconds, false);
         UNUserNotificationCenter.Current.AddNotificationRequest(UNNotificationRequest.FromIdentifier(reminder.Identifier, content, trigger), error =>
         {
-            if (error is not null) IosLog.Write($"reminder {reminder.Identifier}: {error.LocalizedDescription}");
+            if (error is not null) IosLog.Warn($"reminder {reminder.Identifier}: {error.LocalizedDescription}");
         });
     }
 
@@ -728,7 +738,7 @@ internal static unsafe class QuickActions
             var added = class_addMethod(cls, Selector.GetHandle("windowScene:performActionForShortcutItem:completionHandler:"), (IntPtr)perform, "v@:@@@?");
             IosLog.Write($"quick actions {(added ? "on" : "not added (the scene delegate has its own)")}.");
         }
-        catch (Exception e) { IosLog.Write($"quick actions: {e.Message}"); }
+        catch (Exception e) { IosLog.Warn($"quick actions: {e.Message}"); }
     }
 
     [UnmanagedCallersOnly]
@@ -743,7 +753,7 @@ internal static unsafe class QuickActions
                 IosBackground.RunAllNow("quick action");
             }
         }
-        catch (Exception e) { IosLog.Write($"quick action: {e.Message}"); }
+        catch (Exception e) { IosLog.Warn($"quick action: {e.Message}"); }
         // The completion block: void (^)(BOOL succeeded). A block literal is { isa, flags, reserved, invoke, … }.
         if (completion != IntPtr.Zero)
         {

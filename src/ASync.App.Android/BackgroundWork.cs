@@ -77,7 +77,7 @@ public sealed class AndroidConditions(Context context) : IDeviceConditionsProbe
         try { connectivity?.RegisterDefaultNetworkCallback(network); }
         catch (Java.Lang.RuntimeException e) // too many callbacks, or a maker's refusal: the agent still looks by itself during a run
         {
-            Log.Warn("ASync", $"Network changes cannot be followed: {e.Message}");
+            AndroidLog.Warn($"Network changes cannot be followed: {e.Message}");
             connectivity = null;
         }
         return new Unwatch(() =>
@@ -123,6 +123,8 @@ internal sealed class BackgroundState
     public string? PushEndpoint { get; set; }
     public bool PushRegistered { get; set; }
     public string? PushProblem { get; set; }
+    /// <summary>The newest of Android's records of why the app ended that was told (Unix ms).</summary>
+    public long LastExit { get; set; }
 
     private static readonly Lock Gate = new();
     private static BackgroundState? _current;
@@ -188,7 +190,7 @@ internal static class BackgroundWork
     private static void Safely(Action action)
     {
         try { action(); }
-        catch (Exception e) { Log.Warn("ASync", $"Background work: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { AndroidLog.Warn($"Background work: {e.GetType().Name}: {e.Message}"); }
     }
 
     private static WorkManager Work => WorkManager.GetInstance(_context);
@@ -216,7 +218,7 @@ internal static class BackgroundWork
         {
             Work.CancelUniqueWork($"folder-{id}");
             Work.CancelUniqueWork($"reminder-{id}");
-            Log.Info("ASync", $"Background: folder {id} is no longer scheduled.");
+            AndroidLog.Info($"Background: folder {id} is no longer scheduled.");
         }
         BackgroundState.Update(_context, s =>
         {
@@ -250,7 +252,7 @@ internal static class BackgroundWork
         if (dueAt is { } due) builder.SetInitialDelay((long)Math.Max(0, (due - DateTimeOffset.UtcNow).TotalMilliseconds), TimeUnit.Milliseconds!);
         Work.EnqueueUniquePeriodicWork($"folder-{folder.FolderId}",
             dueAt is null ? ExistingPeriodicWorkPolicy.Update! : ExistingPeriodicWorkPolicy.CancelAndReenqueue!, builder.Build());
-        Log.Info("ASync", $"Background: \"{folder.Name}\" every {folder.IntervalMinutes} min" +
+        AndroidLog.Info($"Background: \"{folder.Name}\" every {folder.IntervalMinutes} min" +
                           $"{(folder.UnmeteredOnly ? ", unmetered networks only" : "")}{(folder.ChargingOnly ? ", while charging" : "")}" +
                           $"{(folder.BatteryNotLow ? ", battery not low" : "")}{(dueAt is { } d ? $", next run at {d:HH:mm:ss}" : "")}.");
     }
@@ -276,7 +278,7 @@ internal static class BackgroundWork
             s.PushRegistered = false;
             return 0;
         });
-        Log.Info("ASync", "Background: signed out, all background work cancelled.");
+        AndroidLog.Info("Background: signed out, all background work cancelled.");
     }
 
     /// <summary>
@@ -336,7 +338,7 @@ internal static class BackgroundWork
             var browse = new OneTimeWorkRequest.Builder(typeof(BrowseWakeWorker)).AddTag(Tag).AddTag(BrowseWakeWorker.Name);
             browse.SetExpedited(OutOfQuotaPolicy.RunAsNonExpeditedWorkRequest!);
             WorkManager.GetInstance(context).EnqueueUniqueWork(BrowseWakeWorker.Name, ExistingWorkPolicy.Keep!, (OneTimeWorkRequest)browse.Build());
-            Log.Info("ASync", "Background: woken by the server for browsing.");
+            AndroidLog.Info("Background: woken by the server for browsing.");
             return;
         }
         var data = new Data.Builder().PutInt(FolderRunWorker.FolderKey, sync?.FolderId ?? -1).PutString(FolderRunWorker.ReasonKey, reason);
@@ -349,7 +351,7 @@ internal static class BackgroundWork
         request.SetExpedited(OutOfQuotaPolicy.RunAsNonExpeditedWorkRequest!);
         // Appended: a wake that arrives during a run still gets a run of its own after it.
         WorkManager.GetInstance(context).EnqueueUniqueWork(WakeName, ExistingWorkPolicy.AppendOrReplace!, (OneTimeWorkRequest)request.Build());
-        Log.Info("ASync", $"Background: woken by the server ({reason}).");
+        AndroidLog.Info($"Background: woken by the server ({reason}).");
     }
 
     /// <summary>A folder runs: make sure the keeper holds the foreground service (at most once a second).</summary>
@@ -369,6 +371,43 @@ internal static class BackgroundWork
         if (_runtime.Folders.FirstOrDefault(f => f.Folder.FolderId == result.FolderId) is { } state)
             Reminders.Ensure(_context, state.Folder, DateTimeOffset.UtcNow, replace: true);
     }
+}
+
+/// <summary>
+/// Why Android ended the app since the last start (Android 11 and later): a line each in the log, and in the server's for what went wrong
+/// (<see cref="AndroidEndings"/>). The iPhone's counterpart is MetricKit.
+/// </summary>
+internal static class ExitReports
+{
+    public static void Tell(Context context, AgentRuntime runtime) => _ = Task.Run(async () =>
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(30)) return;
+        try
+        {
+            if (context.GetSystemService(Context.ActivityService) is not ActivityManager manager) return;
+            var last = BackgroundState.Load(context).LastExit;
+            var exits = manager.GetHistoricalProcessExitReasons(null, 0, 16).Where(e => e.Timestamp > last).OrderBy(e => e.Timestamp).ToList();
+            if (exits.Count == 0) return;
+            BackgroundState.Update(context, s => s.LastExit = exits[^1].Timestamp);
+            if (last == 0) exits = exits[^1..]; // the first look: not weeks of them
+            List<string> wrong = [];
+            foreach (var e in exits)
+            {
+                var line = $"Android ended the app at {DateTimeOffset.FromUnixTimeMilliseconds(e.Timestamp).LocalDateTime:yyyy-MM-dd HH:mm}: {AndroidEndings.Exit((int)e.Reason)}"
+                    + (e.Description is { Length: > 0 } more ? $" ({more})" : "");
+                if (AndroidEndings.IsWrong((int)e.Reason))
+                {
+                    AndroidLog.Warn(line);
+                    wrong.Add(line);
+                }
+                else AndroidLog.Info(line);
+            }
+            if (wrong.Count == 0) return;
+            for (var i = 0; i < 60 && !runtime.FoldersLoaded; i++) await Task.Delay(TimeSpan.FromSeconds(1));
+            foreach (var line in wrong) await runtime.ReportWake(line, null);
+        }
+        catch (Exception e) { AndroidLog.Warn($"Android's reasons for ending the app could not be read: {e.Message}"); }
+    });
 }
 
 /// <summary>The local "nothing synced in N days" notification of each folder (AGENTS.md "Working without push").</summary>
@@ -423,7 +462,7 @@ public sealed class BrowseWakeWorker(Context context, WorkerParameters parameter
         {
             if (!runtime.WakeForBrowsingAsync(TimeSpan.FromSeconds(20), _stop.Token).GetAwaiter().GetResult())
             {
-                Log.Info("ASync", "Woken for browsing, but no device is running here.");
+                AndroidLog.Info("Woken for browsing, but no device is running here.");
                 return Result.InvokeSuccess()!;
             }
             while (!_stop.IsCancellationRequested)
@@ -433,7 +472,7 @@ public sealed class BrowseWakeWorker(Context context, WorkerParameters parameter
                 if (now - last > Idle || now - started > Longest) break;
                 _stop.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(2));
             }
-            Log.Info("ASync", $"Browsing wake-up over after {(DateTimeOffset.UtcNow - started).TotalSeconds:0} s.");
+            AndroidLog.Info($"Browsing wake-up over after {(DateTimeOffset.UtcNow - started).TotalSeconds:0} s.");
         }
         catch (System.OperationCanceledException) { }
         return Result.InvokeSuccess()!;
@@ -480,7 +519,7 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
         }
         catch (ControlException e)
         {
-            Log.Info("ASync", $"Background run ({reason}) did not start: {e.Message}");
+            AndroidLog.Info($"Background run ({reason}) did not start: {e.Message}");
             return runtime.DeviceRunning ? Result.InvokeSuccess()! : Result.InvokeRetry()!;
         }
         catch (System.OperationCanceledException)
@@ -506,7 +545,7 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
             await Task.Delay(AndroidAgent.SettleTime + TimeSpan.FromSeconds(1), _stop.Token);
             result = await runtime.RunAutomaticAsync(folderId, TimeSpan.FromSeconds(10), _stop.Token, $"background ({reason}), settled", ignore);
         }
-        Log.Info("ASync", $"Background run of \"{result.Name}\" ({reason}): {result.Message}");
+        AndroidLog.Info($"Background run of \"{result.Name}\" ({reason}): {result.Message}");
         return result;
     }
 
@@ -519,7 +558,7 @@ public sealed class FolderRunWorker(Context context, WorkerParameters parameters
         if (!TransferKeeperWorker.InForeground || StopReason == WorkInfo.StopReasonConstraintConnectivity)
             AndroidAgent.Runtime.CancelRuns(folderId >= 0 ? folderId : null,
                 StopReason == WorkInfo.StopReasonConstraintConnectivity ? StopCause.Network : StopCause.System);
-        Log.Info("ASync", $"Background run stopped by the system (reason {StopReason}).");
+        AndroidLog.Info($"Background run stopped: {AndroidEndings.Stop(StopReason)}.");
         base.OnStopped();
     }
 
@@ -554,11 +593,11 @@ public sealed class TransferKeeperWorker(Context context, WorkerParameters param
             {
                 SetForegroundAsync(Notifications.TransferInfo(context, Notifications.Transfer(context, runtime, Id)))!.Get();
                 _inForeground = true;
-                Log.Info("ASync", "Transfers: running as a foreground service.");
+                AndroidLog.Info("Transfers: running as a foreground service.");
             }
             catch (Exception e) when (e is Java.Lang.Exception or InvalidOperationException)
             {
-                Log.Info("ASync", $"Transfers: no foreground service ({e.GetType().Name}: {e.Message}); continuing as background work.");
+                AndroidLog.Info($"Transfers: no foreground service ({e.GetType().Name}: {e.Message}); continuing as background work.");
             }
             var idle = 0;
             while (!IsStopped && idle < 3)
@@ -582,7 +621,7 @@ public sealed class TransferKeeperWorker(Context context, WorkerParameters param
         // Cancel in the notification, or the system ending the service (Android 15's daily limit): stop the runs cleanly.
         var byPerson = StopReason == WorkInfo.StopReasonCancelledByApp;
         var stopped = AndroidAgent.Runtime.CancelRuns(cause: byPerson ? StopCause.Person : StopCause.System) + AndroidDocuments.CancelTransfers();
-        Log.Info("ASync", $"Transfers stopped (reason {StopReason}); {stopped} run(s) stopped, they continue when next due.");
+        AndroidLog.Info($"Transfers stopped: {AndroidEndings.Stop(StopReason)}; {stopped} run(s) stopped, they continue when next due.");
         _inForeground = false;
         base.OnStopped();
     }
@@ -601,7 +640,7 @@ public sealed class ReminderWorker(Context context, WorkerParameters parameters)
         var days = InputData.GetInt("days", 3);
         var (title, message) = BackgroundPlanner.ReminderText(name, mode, days);
         Notifications.Reminder(ApplicationContext!, InputData.GetInt(FolderRunWorker.FolderKey, 0), title, message);
-        Log.Info("ASync", $"Reminder: {title}");
+        AndroidLog.Info($"Reminder: {title}");
         return Result.InvokeSuccess()!;
     }
 }

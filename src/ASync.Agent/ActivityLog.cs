@@ -30,6 +30,18 @@ public sealed class ActivityLog(TimeProvider? time = null)
         }
     }
 
+    /// <summary>A line as the log file has it, whose folder is only in its text: <c>"Docs": …</c> goes under the folder, as when it was logged.</summary>
+    public void WriteLine(LogSeverity level, string category, string message, string? detail = null, DateTimeOffset? at = null)
+    {
+        var name = message.StartsWith('"') && message.IndexOf('"', 1) is > 1 and var end ? message[1..end] : null;
+        var (source, text) = ActivityLogProvider.Split(category, message, name is null ? null : [new("Name", name)]);
+        lock (_gate)
+        {
+            _ring[_next % Capacity] = new LogLineDto(_next, at ?? _time.GetUtcNow(), level, source, text, detail);
+            _next++;
+        }
+    }
+
     /// <summary>Every line kept, oldest first (<see cref="LogExport"/>).</summary>
     public List<LogLineDto> All()
     {

@@ -56,6 +56,7 @@ public static class AgentHost
             WaitForIdentity = true,
             SystemService = options.SystemService,
             LogFile = options.LogFile,
+            EarlierLog = options.LogFile is { } log ? LogExport.Earlier(Path.GetFullPath(log)) : [],
         };
         builder.Services.AddSingleton(sp => new AgentRuntime(agentOptions, sp.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddHostedService<AgentService>();

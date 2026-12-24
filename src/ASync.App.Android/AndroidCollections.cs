@@ -66,7 +66,7 @@ public sealed class AndroidCollectionAccess : ICollectionAccess
     public void NotifyChanged()
     {
         try { Changed?.Invoke(); }
-        catch (Exception e) { Log.Warn("ASync", $"A {Kind} permission listener failed: {e.Message}"); }
+        catch (Exception e) { AndroidLog.Warn($"A {Kind} permission listener failed: {e.Message}"); }
         BackgroundWork.EnsureCollectionTriggers();
     }
 
@@ -593,7 +593,7 @@ public sealed class AndroidCalendarSource(Context context) : ICalendarSource
             }
             catch (Exception ex) when (ex is Java.Lang.IllegalArgumentException or Java.Lang.UnsupportedOperationException or Java.Lang.IllegalStateException)
             {
-                Log.Warn("ASync", $"An exception of \"{e.Title}\" was not restored: {ex.Message}");
+                AndroidLog.Warn($"An exception of \"{e.Title}\" was not restored: {ex.Message}");
                 failed.Add(ex.Message);
             }
         }
@@ -664,17 +664,17 @@ public sealed class CollectionTriggerWorker(Context context, WorkerParameters pa
             var until = DateTime.UtcNow.AddSeconds(60);
             while (!runtime.FoldersLoaded && DateTime.UtcNow < until && !_stop.IsCancellationRequested) Thread.Sleep(250);
             var ids = BackgroundPlanner.FoldersOfKind(runtime.Folders.Select(f => f.Folder), kind);
-            Log.Info("ASync", $"{kind} changed: backing up {ids.Count} {kind} folder(s).");
+            AndroidLog.Info($"{kind} changed: backing up {ids.Count} {kind} folder(s).");
             foreach (var id in ids)
             {
                 if (_stop.IsCancellationRequested) break;
                 var result = runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(90), _stop.Token).GetAwaiter().GetResult();
-                Log.Info("ASync", $"Background run of \"{result.Name}\" ({kind} changed): {result.Message}");
+                AndroidLog.Info($"Background run of \"{result.Name}\" ({kind} changed): {result.Message}");
             }
         }
         catch (Exception e) when (e is Agent.Control.ControlException or System.OperationCanceledException)
         {
-            Log.Info("ASync", $"{kind} changed: no run ({e.Message}).");
+            AndroidLog.Info($"{kind} changed: no run ({e.Message}).");
         }
         finally
         {

@@ -15,6 +15,7 @@ public sealed class IosPresenceTests : IDisposable
     {
         public DateTimeOffset Now = new(2026, 12, 24, 11, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;
+        public override TimeZoneInfo LocalTimeZone { get; } = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(1), "test", "test");
     }
 
     private IosPresence Start() => new(Path.Combine(_dir, "ios-in-front.json"), _clock, _lines.Add);
@@ -32,7 +33,7 @@ public sealed class IosPresenceTests : IDisposable
         _clock.Now += TimeSpan.FromHours(1);
         Start();
         var line = Assert.Single(_lines);
-        Assert.Contains("ended while it was open with the blank screen on, last seen 2026-12-24 11:20 UTC after 20 min; iOS had warned 1 time(s)", line);
+        Assert.Contains("ended while it was open with the blank screen on, last seen 2026-12-24 12:20, after 20 min; iOS had warned 1 time(s)", line);
         Start();
         Assert.Single(_lines);
     }

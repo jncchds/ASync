@@ -84,7 +84,7 @@ public sealed class AndroidPhotoAccess : IPhotoAccess
     public void NotifyChanged()
     {
         try { Changed?.Invoke(); }
-        catch (Exception e) { Log.Warn("ASync", $"A photo-permission listener failed: {e.Message}"); }
+        catch (Exception e) { AndroidLog.Warn($"A photo-permission listener failed: {e.Message}"); }
         BackgroundWork.EnsureMediaTrigger();
     }
 }
@@ -303,17 +303,17 @@ public sealed class MediaTriggerWorker(Context context, WorkerParameters paramet
             var until = DateTime.UtcNow.AddSeconds(60);
             while (!runtime.FoldersLoaded && DateTime.UtcNow < until && !_stop.IsCancellationRequested) Thread.Sleep(250);
             var ids = BackgroundPlanner.PhotoFolders(runtime.Folders.Select(f => f.Folder));
-            Log.Info("ASync", $"New photos or videos: backing up {ids.Count} Photos folder(s).");
+            AndroidLog.Info($"New photos or videos: backing up {ids.Count} Photos folder(s).");
             foreach (var id in ids)
             {
                 if (_stop.IsCancellationRequested) break;
                 var result = runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(90), _stop.Token).GetAwaiter().GetResult();
-                Log.Info("ASync", $"Background run of \"{result.Name}\" (new photos): {result.Message}");
+                AndroidLog.Info($"Background run of \"{result.Name}\" (new photos): {result.Message}");
             }
         }
         catch (Exception e) when (e is Agent.Control.ControlException or System.OperationCanceledException)
         {
-            Log.Info("ASync", $"New photos: no run ({e.Message}).");
+            AndroidLog.Info($"New photos: no run ({e.Message}).");
         }
         finally
         {

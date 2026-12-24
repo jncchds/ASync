@@ -68,6 +68,60 @@ public class LogExportTests
     }
 
     [Fact]
+    public void AnAppThatStartsAgain_ShowsWhatTheFileHad_UnderTheSameSources()
+    {
+        using var dir = new TempDir();
+        var log = Path.Combine(dir.Path, "async.log");
+        Assert.Empty(LogExport.Earlier(log));
+        File.WriteAllText(log + ".1", "2026-12-24 11:00:00 info: agent: Live updates connected.\n");
+        File.WriteAllText(log, """
+            2026-12-24 12:00:00 warn: app: "Photos": iOS could not upload a.mov
+            2026-12-24 12:00:01 fail: ASync.Client.Core.SyncAgent: "Docs": unexpected error.
+            System.IO.IOException: boom
+               at X
+
+            """);
+        var earlier = LogExport.Earlier(log);
+        Assert.Equal(3, earlier.Count);
+        Assert.Single(LogExport.Earlier(log, most: 1));
+        Assert.Equal(2, LogExport.Earlier(log, bytes: (int)new FileInfo(log).Length).Count);
+        Assert.InRange(LogExport.Earlier(log, bytes: 120).Count, 0, 1); // the half entry at the start is left out
+
+        var activity = new ActivityLog();
+        foreach (var l in earlier) activity.WriteLine(l.Level, l.Category, l.Message, l.Detail, l.At);
+        activity.Write(LogSeverity.Information, "agent", "new");
+        var lines = activity.All();
+        Assert.Equal([("agent", "Live updates connected."), ("Photos", "IOS could not upload a.mov"), ("Docs", "Unexpected error."), ("agent", "new")],
+            lines.Select(l => (l.Source, l.Message)));
+        Assert.Equal(new DateTime(2026, 12, 24, 12, 0, 1), lines[2].At.LocalDateTime);
+        Assert.Equal("System.IO.IOException: boom\n   at X", lines[2].Detail);
+        Assert.Equal([1, 2, 3, 4], lines.Select(l => l.Id));
+    }
+
+    [Fact]
+    public async Task ThePhonesOwnLines_AreInTheFileAndOnTheLogPage_AlsoThoseFromBeforeTheAgent()
+    {
+        using var dir = new TempDir();
+        var log = Path.Combine(dir.Path, "async.log");
+        File.WriteAllText(log, "2026-12-24 11:00:00 info: app: before\n");
+        var echoed = new List<string>();
+        var host = new HostLog(log, (level, message) => echoed.Add($"{level} {message}"));
+        using var file = host.File;
+        host.Write(LogSeverity.Information, "registered");
+        var activity = new ActivityLog();
+        host.Show(activity);
+        host.Write(LogSeverity.Warning, "\"Photos\": iOS could not upload a.mov");
+        Assert.Equal("before", Assert.Single(host.Earlier).Message);
+        Assert.Equal([("app", LogSeverity.Information), ("Photos", LogSeverity.Warning)], activity.All().Select(l => (l.Source, l.Level)));
+        Assert.Equal(["Information registered", "Warning \"Photos\": iOS could not upload a.mov"], echoed);
+        var export = new LogExport(log, activity, "1");
+        for (var i = 0; i < 100 && !Read(export, All).Text.Contains("a.mov"); i++) await Task.Delay(50);
+        var text = Read(export, LogSeverity.Warning).Text;
+        Assert.Contains(" warn: app: \"Photos\": iOS could not upload a.mov", text);
+        Assert.DoesNotContain("registered", text);
+    }
+
+    [Fact]
     public void WithoutAFile_TheLinesInMemory()
     {
         var activity = new ActivityLog();

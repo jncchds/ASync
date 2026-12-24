@@ -1,5 +1,26 @@
 # Release notes
 
+## v1.13.0 — 2026-12-25
+
+- **iPhone: large backups need far fewer wake-ups:** up to 500 files or 2 GB can now wait for iOS in the background too (it was 100 files or 500 MB),
+  and a long video uses all of that when nothing comes after it. The queue is filled up again as soon as a quarter is free, not only once it is
+  empty. As before, 1 GB of the iPhone always stays free.
+- **iPhone: ASync always answers iOS in time:** when iOS ends a background slot or a wake-up, a sync that is slow to stop (a photo still being
+  read, say) no longer delays the answer, for which iOS may close the app. The next slot is asked for before the syncs start, so none is lost.
+- **iPhone: the uploads iOS already has are safer:** when iOS starts ASync before the iPhone was first unlocked, the list of uploads could look empty and
+  they were all taken back. A long time without the server no longer turns iOS's uploads off for an hour.
+- **Why the app ended, in the log:** iPhones pass on Apple's daily report (crashes, too much memory, too long in the background, or simply closed to
+  make room) and crashes of native code; Android phones (Android 11 and later) say it at the next start. What ASync did wrong is also a line in
+  the web UI's Log.
+- **Uploads by iOS are readable in the log:** one line per folder, such as *Photos: iOS uploaded 43 files, 1.2 GB, within 2 h 5 min; 57 waiting*, also in
+  the web UI's Log. A failed upload names the file, its size and the reason with its code.
+- **Problems count as warnings:** what went wrong in the iPhone's background work was logged as regular lines, so it was missing when only
+  errors and warnings were looked at or shared.
+- **The Activity log in the apps goes further back:** it also shows what happened before the app last started, on phones and for the agent on Windows and
+  macOS. On phones it now has the background jobs, wake-ups and uploads too, and on Android *Share log…* as well.
+- **Fewer repeated lines in the web UI's Log:** a wake-up's line says which folders synced or stopped and how long it took; the details are in each
+  folder's own line. Lines sent later say how long ago it happened instead of a time in UTC.
+
 ## v1.12.0 — 2026-12-24
 
 - **Look into a backup's files in the web UI:** Backup folders have *Files* beside *Snapshots*: what is on the storage now, also while the first

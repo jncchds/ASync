@@ -121,7 +121,7 @@ public sealed class GatewayHandOff(AsyncApiClient api, int folderId, IStorageBac
                 if (file.Size > PartsAbove && !_noParts)
                 {
                     if (batch.Count > 0 && !await SendAsync(batch, taken, ct)) return taken;
-                    if (await OfferPartsAsync(file, read, ct)) taken.Add(file.Path);
+                    if (await OfferPartsAsync(file, read, last: ReferenceEquals(file, files[^1]), ct)) taken.Add(file.Path);
                     if (!_noParts) continue;
                 }
                 var (roomFiles, roomBytes) = system.Room();
@@ -150,9 +150,9 @@ public sealed class GatewayHandOff(AsyncApiClient api, int folderId, IStorageBac
 
     /// <summary>
     /// Queues parts of a large file, as many as there is room for (half of it at most, so that a long video does not hold up the photos
-    /// after it). True when the file is the system's now: also when its parts have to wait for room, or a run would send all of it again.
+    /// after it; all of it when none come after it, <paramref name="last"/>). True when the file is the system's now: also when its parts have to wait for room, or a run would send all of it again.
     /// </summary>
-    private async Task<bool> OfferPartsAsync(OfferedUpload file, Func<string, Stream> read, CancellationToken ct)
+    private async Task<bool> OfferPartsAsync(OfferedUpload file, Func<string, Stream> read, bool last, CancellationToken ct)
     {
         var queued = system.PartsOf(folderId, file);
         var (roomFiles, roomBytes) = system.Room();
@@ -177,7 +177,7 @@ public sealed class GatewayHandOff(AsyncApiClient api, int folderId, IStorageBac
             if (queued.Count == 0) await api.CompleteTicketUploadAsync(folderId, upload.Id, ct); // the server stopped right before it did
             return true; // the next run finds the file on the storage
         }
-        var room = (int)Math.Min(roomFiles, Math.Max(1, roomBytes / 2 / upload.PartSize));
+        var room = (int)Math.Min(roomFiles, Math.Max(1, roomBytes / (last ? 1 : 2) / upload.PartSize));
         if (roomBytes < Math.Min(upload.PartSize, size)) return queued.Count > 0 || system.IsBusy;
 
         Directory.CreateDirectory(system.SpoolDirectory);

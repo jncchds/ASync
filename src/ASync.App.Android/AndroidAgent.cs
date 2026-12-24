@@ -27,7 +27,7 @@ public static class AndroidAgent
     public static string ConfigDirectory(Context context) => Path.Combine(context.FilesDir!.AbsolutePath, "async");
 
     /// <summary>The agent's log file (Share log…), in the app's private storage and out of backups.</summary>
-    private static string LogPath(Context context) => Path.Combine(context.NoBackupFilesDir!.AbsolutePath, "logs", "async.log");
+    internal static string LogPath(Context context) => Path.Combine(context.NoBackupFilesDir!.AbsolutePath, "logs", "async.log");
 
     /// <summary>
     /// A file modified less than this long ago waits for the next run (Android touches a new file's time again a few
@@ -47,7 +47,7 @@ public static class AndroidAgent
             var app = context.ApplicationContext ?? context;
             var loggers = LoggerFactory.Create(b => b
                 .AddProvider(new LineLoggerProvider(WriteLog))
-                .AddProvider(new RollingFileLoggerProvider(LogPath(app), maxBytes: 2 * 1024 * 1024, keep: 2)) // logcat forgets
+                .AddProvider(AndroidLog.Host.File) // logcat forgets
                 .SetMinimumLevel(LogLevel.Information));
             var runtime = new AgentRuntime(new AgentOptions
             {
@@ -55,6 +55,7 @@ public static class AndroidAgent
                 Mode = AgentMode.InApp,
                 Version = AndroidPlatform.Version,
                 LogFile = LogPath(app),
+                EarlierLog = AndroidLog.Host.Earlier,
                 WaitForIdentity = true,
                 ControlChannel = false,
                 Protector = new KeystoreSecretProtector(),
@@ -79,11 +80,13 @@ public static class AndroidAgent
                 ContactsSource = AndroidContactsSource.Source,
                 CalendarsSource = AndroidCalendarSource.Source,
             }, loggers);
+            AndroidLog.Host.Show(runtime.Activity);
             runtime.Start();
-            _agent = new InAppAgent(runtime, e => Log.Error("ASync", e));
+            _agent = new InAppAgent(runtime, AndroidLog.Error);
             BackgroundWork.Attach(app, runtime);
             Connector = new InProcessAgentConnector(runtime, runtime.Events, () => runtime.IsStarted);
             _agent.Run();
+            ExitReports.Tell(app, runtime);
         }
     }
 

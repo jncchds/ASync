@@ -23,7 +23,7 @@ public abstract class AndroidPermissionSwitch : IPermissionSwitch
     public void NotifyChanged()
     {
         try { Changed?.Invoke(); }
-        catch (Exception e) { Log.Warn("ASync", $"A permission listener failed: {e.Message}"); }
+        catch (Exception e) { AndroidLog.Warn($"A permission listener failed: {e.Message}"); }
     }
 
     protected static void Open(Intent intent)

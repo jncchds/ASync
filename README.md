@@ -764,9 +764,10 @@ same one as `async-cli service install`), so it carries on with the window close
   pages of its sibling apps: each run's steps with how long they took (*Scanning the local folder…*, *Listing the
   storage (3,000 files) took 41 s*), results, folders skipped and why, and problems, with the error's details on
   demand. Filter by level (one drop-down: *Debug*, *Info*, *Warning*, *Error*, each with the levels above it), by folder, or by text; *Pause* stops
-  following; *Older lines* pages back. The agent keeps its last 5,000 lines in memory since it started; the full history
-  is in its log file or the system's log (see [As a background service](#as-a-background-service-linux-windows-macos)).
-  The Android and iOS apps have the same page (their agent runs in the app, so it holds the lines since the app started).
+  following; *Older lines* pages back. The agent keeps its last 5,000 lines in memory (on phones, Windows and macOS
+  also from before it last started); the full history is in its log file or the system's log (see [As a background service](#as-a-background-service-linux-windows-macos)).
+  The Android and iOS apps have the same page (their agent runs in the app), which also shows background jobs, wake-ups,
+  uploads by iOS and why the system ended the app.
   *Share log…* makes a text file of the log: on a phone it opens the system's share sheet, on a computer it asks where to save. Choose
   errors, warnings and regular lines (all are ticked). **Regular lines may contain the names of your files and folders**; errors and
   warnings can name a file that had a problem. On phones, Windows and macOS it also has what was written before the app or agent last
@@ -1100,8 +1101,8 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
 - **Opening the app syncs every folder**, and while it stays open, folders run when their interval is due. This is the one way
   that always works: when a folder matters, open ASync.
 - **iOS uploads for ASync:** new files (photos, for example) are handed to iOS, which uploads them by itself, also
-  while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files: up to 2 GB can
-  wait while it is open, 500 MB in the background, and 1 GB of the iPhone always stays free. That limits only the temporary files, not
+  while ASync is closed or the iPhone is locked. Each time ASync is open or woken it hands over the next files: up to 500 files
+  or 2 GB can wait, and 1 GB of the iPhone always stays free. That limits only the temporary files, not
   your files: those over 64 MB go in parts, so a video of any size gets through. *Wi-Fi only* holds for these uploads too; charging and battery are checked when they are handed over. The app
   itself uploads changes to files that are on the server already and folders in the older layout. The temporary files are deleted as soon as an upload ends. Closing ASync from the app switcher cancels these uploads.
 - **Wake ASync when this iPhone moves** (*Settings → Background sync*, off at first): iOS then also wakes ASync when the iPhone has moved

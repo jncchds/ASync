@@ -252,6 +252,65 @@ public sealed class IosBackgroundTests : IDisposable
     }
 
     [Fact]
+    public async Task TheNextTask_IsAskedForBeforeTheRuns_AlsoWhenTheFolderListDoesNotCome()
+    {
+        var h = new Harness(_dir);
+        h.Coordinator.FoldersChanged([Folder(1)], loaded: true, signedOut: false);
+        h.Tasks.Pending.Clear(); // iOS started it
+        var never = new TaskCompletionSource<FolderRunResult>();
+        _ = h.Coordinator.RunTaskAsync(IosTaskKind.Refresh, (_, _) => never.Task, () => 0, _ => Task.FromResult(true), null, CancellationToken.None);
+        Assert.Equal([IosTaskKind.Refresh], h.Tasks.Pending.Keys); // even if iOS ends the app now
+
+        h.Tasks.Pending.Clear();
+        var restarted = new IosBackgroundCoordinator(h.Tasks, h.Reminders, new IosBackgroundStore(h.Store.Path), h.Clock, h.Log.Add);
+        var told = new List<string>();
+        await restarted.RunTaskAsync(IosTaskKind.Processing, (_, _) => never.Task, () => 0, _ => Task.FromResult(false), null, CancellationToken.None, told.Add);
+        Assert.Equal((60, true, false), h.Tasks.Pending[IosTaskKind.Processing].Request is var r ? (r.DelayMinutes, r.RequiresNetwork, r.RequiresExternalPower) : default);
+        Assert.Contains("(the folder list did not arrive in time)", Assert.Single(told));
+        Assert.Null(IosTaskRequest.FromKey(IosTaskKind.Refresh, "nonsense"));
+    }
+
+    [Fact]
+    public async Task IosGetsItsAnswerInTime_EvenWhenTheWorkDoesNotEnd()
+    {
+        using var ended = new CancellationTokenSource();
+        var work = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = 0;
+        var answer = IosDeadline.WithinAsync(work.Task, ended.Token, TimeSpan.FromMilliseconds(50), false, () => late++);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(answer.IsCompleted); // not before iOS says so
+        await ended.CancelAsync();
+        Assert.False(await answer.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal(1, late);
+
+        // Stopped within the grace: the real answer.
+        var stopping = IosDeadline.WithinAsync(work.Task, ended.Token, TimeSpan.FromSeconds(30), false, () => late++);
+        work.SetResult(true);
+        Assert.True(await stopping);
+        Assert.Equal(1, late);
+    }
+
+    [Fact]
+    public void WakeUps_AreToldInAFewWords()
+    {
+        FolderRunResult R(string name, bool ok = true, string message = "x", bool skipped = false, bool deferred = false, bool conditions = false) =>
+            new(1, name, ok, message, Skipped: skipped, Deferred: deferred, Conditions: conditions);
+        Assert.Equal("nothing due", IosWords.Runs([]));
+        Assert.Equal("synced: Docs, Notes; stopped: Photos; waiting: Music; not run: Shared; failed: Work", IosWords.Runs([
+            R("Work", ok: false), R("Docs"), R("Photos", message: "Stopped: iOS ended it", skipped: true, deferred: true),
+            R("Music", message: "Stopped: no longer on Wi-Fi", skipped: true, deferred: true, conditions: true), R("Notes"), R("Shared", skipped: true)]));
+        Assert.Equal(["0 s", "4 min 10 s", "15 min", "2 h 5 min", "3 days"],
+            new[] { -5, 250, 900, 7500, 260_000 }.Select(s => IosWords.Time(TimeSpan.FromSeconds(s))));
+        Assert.Equal(["100 B", "3 MB", "1.2 GB"], new[] { 100, 3L << 20, 1_290_000_000 }.Select(IosWords.Size));
+
+        Assert.Null(new IosExits().Describe());
+        Assert.False(new IosExits(ForMemory: 4).AnyWrong);
+        var exits = new IosExits(ForMemory: 4, Overran: 2);
+        Assert.True(exits.AnyWrong);
+        Assert.Equal("overran its background time (2×); closed to free memory for other apps, which is normal (4×)", exits.Describe());
+    }
+
+    [Fact]
     public async Task AMovement_RunsWhatIsDue_OnlyWhenTurnedOn_AndNotAllTheTime()
     {
         var h = new Harness(_dir);
@@ -267,7 +326,7 @@ public sealed class IosBackgroundTests : IDisposable
         var submitted = h.Tasks.Calls.Count;
         Assert.True(await h.Coordinator.RunTaskAsync(IosTaskKind.Refresh, (id, _) => Task.FromResult(new FolderRunResult(id, "f", true, "Up to date")), () => 0,
             _ => Task.FromResult(true), charging: null, CancellationToken.None, told.Add, "Woken because the iPhone moved"));
-        Assert.Equal("Woken because the iPhone moved: done (f: Up to date)", Assert.Single(told));
+        Assert.Equal("Woken because the iPhone moved: done after 0 s (synced: f)", Assert.Single(told));
         Assert.Equal(submitted, h.Tasks.Calls.Count); // iOS's own slot is still to come
 
         Assert.Null(IosBackgroundTexts.MoveProblem(IosLocationStatus.Always));
@@ -618,6 +677,14 @@ public sealed class IosBackgroundTests : IDisposable
         });
         var read = new IosBackgroundStore(store.Path).Load();
         Assert.Equal(("60|True|False", T0, 7, "ab"), (read.Applied[IosTaskKind.Refresh], read.LastSuccess[4], read.ReminderDays, read.ApnsToken));
+        // Started before the first unlock: the file cannot be read, and is not written over with an empty state.
+        var early = new IosBackgroundStore(store.Path);
+        using (new FileStream(store.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Null(early.Load().ApnsToken);
+            early.Update(s => s.ReminderDays = 1);
+        }
+        Assert.Equal(("ab", 7), (early.Load().ApnsToken, early.Load().ReminderDays));
         File.WriteAllText(store.Path, "{ not json");
         Assert.Equal(3, new IosBackgroundStore(store.Path).Load().ReminderDays); // damaged: starts afresh
     }

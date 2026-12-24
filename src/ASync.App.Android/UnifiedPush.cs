@@ -36,7 +36,7 @@ internal static class UnifiedPush
     private static void RaiseChanged()
     {
         try { Changed?.Invoke(); }
-        catch (Exception e) { Log.Warn("ASync", $"UnifiedPush listener: {e.Message}"); }
+        catch (Exception e) { AndroidLog.Warn($"UnifiedPush listener: {e.Message}"); }
     }
 
     public static IReadOnlyList<PushDistributor> Distributors(Context context)
@@ -80,7 +80,7 @@ internal static class UnifiedPush
             // AND_3: the distributor identifies the app by this PendingIntent's creator.
             .PutExtra("pi", PendingIntent.GetBroadcast(context, 0, new Intent("org.unifiedpush.dummy_app"), PendingIntentFlags.Immutable));
         context.SendBroadcast(intent);
-        Log.Info("ASync", $"UnifiedPush: registering with {distributor}.");
+        AndroidLog.Info($"UnifiedPush: registering with {distributor}.");
         RaiseChanged();
     }
 
@@ -101,7 +101,7 @@ internal static class UnifiedPush
         _ = Task.Run(async () =>
         {
             try { await AndroidAgent.Runtime.SetPushTargetAsync(null, CancellationToken.None); }
-            catch (ControlException e) { Log.Info("ASync", $"UnifiedPush: could not remove the endpoint from the server: {e.Message}"); }
+            catch (ControlException e) { AndroidLog.Info($"UnifiedPush: could not remove the endpoint from the server: {e.Message}"); }
         });
         RaiseChanged();
     }
@@ -120,14 +120,14 @@ internal static class UnifiedPush
             {
                 await runtime.SetPushTargetAsync(new PushTargetRequest(PushTargetType.UnifiedPush, endpoint), CancellationToken.None);
                 ok = true;
-                Log.Info("ASync", $"UnifiedPush: the server can wake this device through {new Uri(endpoint).Host}.");
+                AndroidLog.Info($"UnifiedPush: the server can wake this device through {new Uri(endpoint).Host}.");
             }
             catch (ControlException e)
             {
                 problem = e.Message.StartsWith("Cannot reach", StringComparison.Ordinal) || e.Message.Contains("starting", StringComparison.Ordinal)
                     ? null // try again later
                     : $"The server refused the address: {e.Message}";
-                Log.Warn("ASync", $"UnifiedPush: registering the endpoint failed: {e.Message}");
+                AndroidLog.Warn($"UnifiedPush: registering the endpoint failed: {e.Message}");
             }
             finally
             {
@@ -153,7 +153,7 @@ internal static class UnifiedPush
         var token = intent.GetStringExtra("token");
         if (token is null || token != state.PushToken)
         {
-            Log.Warn("ASync", $"UnifiedPush: ignored {intent.Action} with an unknown token.");
+            AndroidLog.Warn($"UnifiedPush: ignored {intent.Action} with an unknown token.");
             return;
         }
         switch (intent.Action)
@@ -166,7 +166,7 @@ internal static class UnifiedPush
                     s.PushProblem = null;
                     return 0;
                 });
-                Log.Info("ASync", $"UnifiedPush: new endpoint on {AUri.Parse(endpoint)?.Host}.");
+                AndroidLog.Info($"UnifiedPush: new endpoint on {AUri.Parse(endpoint)?.Host}.");
                 AndroidAgent.EnsureStarted(context);
                 SendPending(context, AndroidAgent.Runtime);
                 break;
@@ -235,7 +235,7 @@ public sealed class PushReceiver : BroadcastReceiver
     {
         if (context is null || intent is null) return;
         try { UnifiedPush.Received(context.ApplicationContext ?? context, intent); }
-        catch (Exception e) { Log.Warn("ASync", $"UnifiedPush: {intent.Action} failed: {e.GetType().Name}: {e.Message}"); }
+        catch (Exception e) { AndroidLog.Warn($"UnifiedPush: {intent.Action} failed: {e.GetType().Name}: {e.Message}"); }
     }
 }
 

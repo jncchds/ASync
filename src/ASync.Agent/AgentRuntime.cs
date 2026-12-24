@@ -23,6 +23,8 @@ public sealed record AgentOptions
     public bool SystemService { get; init; }
     /// <summary>The file the host writes the log to, for <see cref="LogExport"/>; null: only what is in memory is sent.</summary>
     public string? LogFile { get; init; }
+    /// <summary>What <see cref="LogFile"/> had before this start (<see cref="LogExport.Earlier"/>), shown on the Log page: the phones' apps.</summary>
+    public IReadOnlyList<EarlierLine> EarlierLog { get; init; } = [];
     /// <summary>A file with crash reports that goes along with the log's errors (the iPhone's).</summary>
     public string? CrashReport { get; init; }
     /// <summary>How often to look for a new identity while waiting.</summary>
@@ -176,6 +178,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     public AgentRuntime(AgentOptions options, ILoggerFactory loggers)
     {
         _options = options;
+        foreach (var l in options.EarlierLog) Activity.WriteLine(l.Level, l.Category, l.Message, l.Detail, l.At);
         loggers.AddProvider(new ActivityLogProvider(Activity)); // before the first logger, so every line reaches the Log page
         _logger = loggers.CreateLogger("agent");
         _store = new FileClientStore(options.ConfigDirectory, options.Protector);

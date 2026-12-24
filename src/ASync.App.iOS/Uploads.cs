@@ -15,22 +15,22 @@ public static class IosUploadWork
     public const string SessionId = "ua.pp.chds.async.uploads";
 
     private static readonly NSObject Main = new();
-    private static readonly Lock Gate = new();
     private static UploadSession? _session;
     private static AgentRuntime? _runtime;
-    private static Action? _completion;
+    private static volatile Dictionary<int, string> _names = [];
     private static bool _delivered;
 
     public static IosUploads Uploads { get; private set; } = null!;
 
     private static void Log(string message) => IosLog.Write(message);
+    private static void Warn(string message) => IosLog.Warn(message);
 
     /// <summary>Before the agent starts. The bodies go to Library/Caches: not in backups, and iOS may empty it when it needs the space.</summary>
     public static IosUploads Create(string configDirectory, string home)
     {
         var session = new UploadSession();
         Uploads = new IosUploads(session, Path.Combine(configDirectory, "ios-uploads.json"), Path.Combine(home, "Library", "Caches", "async-uploads"),
-            FreeBytes, TimeProvider.System, Log);
+            FreeBytes, TimeProvider.System, Log, Warn) { NameOf = id => _names.GetValueOrDefault(id) };
         _session = session;
         session.Open();
         return Uploads;
@@ -45,13 +45,14 @@ public static class IosUploadWork
             // What iOS finished while the app was not running is told to a new session first.
             await Task.Delay(TimeSpan.FromSeconds(10));
             try { await Uploads.SweepAsync(); }
-            catch (Exception e) { Log($"Uploads: cleaning up: {e.Message}"); }
+            catch (Exception e) { Warn($"Uploads: cleaning up: {e.Message}"); }
         });
     }
 
     /// <summary>The folder list arrived or changed: uploads of paused and removed folders are taken back; signed out, all of them.</summary>
     public static void FoldersChanged(IReadOnlyList<DeviceFolderDto> folders, bool loaded, bool signedOut)
     {
+        if (loaded) _names = folders.ToDictionary(f => f.FolderId, f => f.Name);
         if (signedOut) Uploads.Clear();
         else if (loaded) Uploads.Keep([.. folders.Where(IosUploads.MayTransfer).Select(f => f.FolderId)]);
     }
@@ -64,7 +65,8 @@ public static class IosUploadWork
 
     /// <summary>
     /// iOS finished uploads and started or resumed the app for it (<c>handleEventsForBackgroundURLSession</c>). <paramref name="completion"/>
-    /// is called once the folders ran, or the time is up: iOS then suspends the app again.
+    /// is called once the folders ran, or the time is up: iOS then suspends the app again. Each call answers its own, also when a second one
+    /// comes while the first is at work.
     /// </summary>
     public static void HandleEvents(string identifier, Action completion)
     {
@@ -73,31 +75,38 @@ public static class IosUploadWork
             completion();
             return;
         }
-        lock (Gate) _completion = completion;
+        var longest = new CancellationTokenSource(IosWake.Longest); // not disposed: it only ends
         IosAgent.EnsureStarted();
-        _ = Task.Run(async () =>
+        var work = Task.Run(async () =>
         {
             // The session tells its results and then "all told", before or after this call.
             for (var i = 0; i < 40 && !Volatile.Read(ref _delivered); i++) await Task.Delay(250);
             Volatile.Write(ref _delivered, false);
             try { await RunAsync(); }
-            catch (Exception e) { Log($"Uploads: {e.Message}"); }
-            Action? done;
-            lock (Gate) (done, _completion) = (_completion, null);
-            Main.BeginInvokeOnMainThread(() => done?.Invoke());
+            catch (Exception e) { Warn($"Uploads: {e.Message}"); }
+            return true;
+        });
+        _ = Task.Run(async () =>
+        {
+            await IosDeadline.WithinAsync(work, longest.Token, TimeSpan.Zero, otherwise: false, late: () => Warn("Uploads: the wake-up is still at work; iOS got its answer."));
+            Main.BeginInvokeOnMainThread(completion);
         });
     }
 
     private static async Task RunAsync()
     {
         if (_runtime is not { } runtime) return;
+        var done = Uploads.Tell();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(18)); // of iOS's 30, with the wait above
         using var stop = limit.Token.Register(() => IosBackground.StopRuns(runtime, "iOS's time after its uploads is over"));
         if (!await IosBackground.WaitForFoldersAsync(runtime, TimeSpan.FromSeconds(15), limit.Token)) return;
         var ids = Uploads.TakeFoldersToRun();
         Log($"Uploads: iOS finished; {ids.Count} folder(s) to run.");
+        var told = done is null ? Task.CompletedTask : runtime.ReportWake($"Woken by iOS after its uploads: {done}", "uploads by iOS finished");
         var results = await Task.WhenAll(ids.Select(id => runtime.RunAutomaticAsync(id, TimeSpan.FromSeconds(15), limit.Token, "uploads by iOS finished")));
         IosBackground.Coordinator.Interrupted([.. results.Where(IosBackgroundPlan.IsStopped).Select(r => r.FolderId)]);
+        try { await told.WaitAsync(TimeSpan.FromSeconds(3)); } // iOS suspends the app after this
+        catch (TimeoutException) { } // it goes with the next one
     }
 
     /// <summary>For the automation: what waits and what is on disk.</summary>
@@ -147,7 +156,7 @@ public static class IosUploadWork
             }
             catch (Exception e)
             {
-                Log($"Uploads: iOS did not take a file: {e.Message}");
+                Warn($"Uploads: iOS did not take a file: {e.Message}");
                 return false;
             }
         }
@@ -170,7 +179,7 @@ public static class IosUploadWork
             }
             catch (Exception e)
             {
-                Log($"Downloads: iOS did not take a file: {e.Message}");
+                Warn($"Downloads: iOS did not take a file: {e.Message}");
                 return false;
             }
         }
@@ -183,7 +192,7 @@ public static class IosUploadWork
                 if (downloadTask.TaskDescription is { } id && (downloadTask.Response as NSHttpUrlResponse)?.StatusCode is 200 && location.Path is { } from
                     && Uploads.FetchedTo(id) is { } to) File.Move(from, to, overwrite: true);
             }
-            catch (Exception e) { Log($"Downloads: {e.Message}"); }
+            catch (Exception e) { Warn($"Downloads: {e.Message}"); }
         }
 
         public void Cancel(string id) => _ = Task.Run(async () =>
@@ -198,8 +207,22 @@ public static class IosUploadWork
         public override void DidCompleteWithError(NSUrlSession session, NSUrlSessionTask task, NSError? error)
         {
             if (task.TaskDescription is not { } id) return;
-            try { Uploads.Completed(id, error is null ? (int?)(task.Response as NSHttpUrlResponse)?.StatusCode : null, error?.LocalizedDescription); }
-            catch (Exception e) { Log($"Uploads: {e.Message}"); }
+            try { Uploads.Completed(id, error is null ? (int?)(task.Response as NSHttpUrlResponse)?.StatusCode : null, error is null ? null : Words(error)); }
+            catch (Exception e) { Warn($"Uploads: {e.Message}"); }
+        }
+
+        /// <summary>iOS's words with the code to look up, and why it dropped a task if it says so.</summary>
+        private static string Words(NSError error)
+        {
+            var domain = error.Domain == NSError.NSUrlErrorDomain ? "" : error.Domain + " ";
+            var why = (error.UserInfo?["NSURLErrorBackgroundTaskCancelledReasonKey"] as NSNumber)?.Int32Value switch
+            {
+                0 => ", the app was force-quit",
+                1 => ", Background App Refresh is off",
+                2 => ", iOS was short of resources",
+                _ => "",
+            };
+            return $"{error.LocalizedDescription.TrimEnd('.')} ({domain}{error.Code}{why})";
         }
 
         public override void DidFinishEventsForBackgroundSession(NSUrlSession session) => Volatile.Write(ref _delivered, true);
