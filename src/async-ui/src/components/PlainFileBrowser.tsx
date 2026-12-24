@@ -27,8 +27,10 @@ const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 /**
  * The files of a Mirror/TwoWay folder as they are on the storage, with each file's earlier versions and the trash.
  * Restores go through the folder's lease (refused while a device syncs) and the devices then pull the result.
+ * Of a Backup folder only the current files, to view and download: its earlier files are in the snapshots.
  */
 export default function PlainFileBrowser({ folder, refresh }: Props) {
+  const readOnly = folder.mode === 'Backup'
   const dialogs = useDialogs()
   const [tab, setTab] = useState<Tab>('files')
   const [dir, setDir] = useState<PlainDirectory | null>(null)
@@ -176,13 +178,15 @@ export default function PlainFileBrowser({ folder, refresh }: Props) {
   return (
     <div className="panel plain-browser">
 
-      <div className="tabs" role="tablist">
+      {readOnly ? (
+        <p className="hint">What is on the storage now, also while a backup is still running. Earlier versions and deleted files are under Snapshots.</p>
+      ) : <div className="tabs" role="tablist">
         {(['files', 'versions', 'trash'] as Tab[]).map(t => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={`tab${tab === t ? ' selected' : ''}`} onClick={() => switchTab(t)}>
             {t === 'files' ? 'Files' : t === 'versions' ? 'Versions' : 'Trash'}
           </button>
         ))}
-      </div>
+      </div>}
 
       {uploaders.length > 0 && (tab !== 'files' || historyOf) && (
         <p className="notice">
@@ -231,7 +235,7 @@ export default function PlainFileBrowser({ folder, refresh }: Props) {
                   {r.kind === 'Directory'
                     ? <button type="button" className="secondary small" onClick={() => download('Current', r.path, undefined, true)}>ZIP</button>
                     : <button type="button" className="secondary small" onClick={() => download('Current', r.path)}>Download</button>}
-                  {versions > 0 && (
+                  {versions > 0 && !readOnly && (
                     <button type="button" className={`secondary small${historyOf === r.path ? ' active' : ''}`} onClick={() => setHistoryOf(historyOf === r.path ? null : r.path)}>
                       Versions ({versions})
                     </button>

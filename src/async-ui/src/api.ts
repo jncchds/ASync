@@ -767,7 +767,7 @@ async function startDownload(linkUrl: string, body: object) {
   a.remove()
 }
 
-// ── Files, versions and trash (Mirror/TwoWay folders, plain layout) ──────────
+// ── Files, versions and trash (Mirror/TwoWay folders; Backup folders: files only) ──
 
 interface PlainEntry { name: string; path: string; isDirectory: boolean; size: number; modified: string | null; versions: number }
 export interface PlainDirectory { path: string; entries: PlainEntry[] }

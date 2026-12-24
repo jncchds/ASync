@@ -1790,7 +1790,9 @@ Gap item 5. Code: `PlainFilesController`, `Services/PlainFileService.cs` (`Plain
 `components/PlainFileBrowser.tsx`. The same patterns as the snapshot browser, on the plain layout.
 
 - **Which folders:** Mirror and TwoWay folders (without end-to-end encryption, the only kind there is for now; an
-  end-to-end one would answer 409). Backup folders answer 400 (they have Snapshots). Owner only: anyone else gets
+  end-to-end one would answer 409). Open-layout Backup folders **read-only**: `GET` and `download-link` of current files (no snapshot
+  needed, so an unfinished first backup shows too); versions, trash and restores answer 400 (`PlainFileService.ReadOnly`), and the UI has
+  *Files* beside *Snapshots*, without the tabs. Repository-layout Backup folders answer 400. Owner only: anyone else gets
   404, a device token 403 (`Roles.Users`).
 - **Endpoints** under `/api/folders/{id}/files`:
   - `GET ?path=` one directory as it is on the storage: directories first, then files, by name, with size,
@@ -2639,6 +2641,8 @@ revision, so the devices reload.
 - **Blank screen** (phones, `IPlatformServices.ShowBlankScreen`, Settings): the last resort for long runs, the app kept in front behind a
   native all-black full-screen view (Android a `Dialog` with `KeepScreenOn` and the bars hidden, iOS a `UIViewController` with the idle
   timer off), not an Avalonia page, because that leaves the system bars and insets lit. It starts and stops no runs.
+  iOS: the idle timer setting is repeated every 20 s and on `didBecomeActive`, and `IosPresence` (`ios-in-front.json`) tells the activity log
+  when the app left the screen with it on, or was ended while open: the iPhone then locks by itself, which looks just like the blank screen.
 - **Sync now asks which to ignore** when the device has conditions for the folder (otherwise it runs at once): the apps'
   `SyncChoiceViewModel` (card's *Sync now*, the top bar's *Sync all* and the tray's *Sync now* with the union of the
   folders' conditions; the tray then shows the window) and the web UI's `SyncNowDialog`. Each condition shows whether it

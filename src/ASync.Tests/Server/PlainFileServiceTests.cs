@@ -366,10 +366,28 @@ public class PlainFileServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public void BackupAndEndToEndFolders_CannotBeBrowsed()
+    public async Task ABackupsCurrentFiles_AreShownAndDownloaded_WithoutASnapshot_ButReadOnly()
+    {
+        await _store.PutAsync("2026/12/IMG_1.JPG", new MemoryStream("photo"u8.ToArray())); // an unfinished first run: no snapshot yet
+        (_folder.Mode, _folder.Layout) = (SyncMode.Backup, FolderLayout.Open);
+
+        Assert.Null(PlainFileService.CannotBrowse(_folder));
+        Assert.Equal(400, PlainFileService.ReadOnly(_folder)!.Status);
+        var browser = await _service.OpenAsync(_folder);
+        Assert.Equal(["2026"], (await browser.ListDirectoryAsync("")).Entries.Select(e => e.Name));
+        using var copy = new MemoryStream();
+        await browser.CopyFileAsync(await browser.FindFileAsync(PlainSource.Current, "2026/12/IMG_1.JPG", null), copy);
+        Assert.Equal("photo"u8.ToArray(), copy.ToArray());
+    }
+
+    [Fact]
+    public void RepositoryLayoutBackupsAndEndToEndFolders_CannotBeBrowsed()
     {
         Assert.Null(PlainFileService.CannotBrowse(_folder));
-        Assert.Equal(400, PlainFileService.CannotBrowse(new Folder { Mode = SyncMode.Backup })!.Status);
+        Assert.Null(PlainFileService.ReadOnly(_folder));
+        Assert.Equal(400, PlainFileService.CannotBrowse(new Folder { Mode = SyncMode.Backup, Layout = FolderLayout.Repository })!.Status);
+        Assert.Equal(409, PlainFileService.CannotBrowse(new Folder { Mode = SyncMode.Backup, Layout = FolderLayout.Open, Encryption = FolderEncryption.Transport })!.Status);
+        Assert.Equal(409, PlainFileService.CannotBrowse(new Folder { Mode = SyncMode.Backup, Layout = FolderLayout.Open, Encryption = FolderEncryption.EndToEnd })!.Status);
         Assert.Equal(409, PlainFileService.CannotBrowse(new Folder { Mode = SyncMode.TwoWay, Encryption = FolderEncryption.EndToEnd })!.Status);
     }
 }

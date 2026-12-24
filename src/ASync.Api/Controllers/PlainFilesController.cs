@@ -11,7 +11,7 @@ namespace ASync.Api.Controllers;
 
 /// <summary>
 /// The files of a Mirror/TwoWay folder as they are on the storage: browse, download (files, or directories as a ZIP),
-/// earlier versions, the trash, and restores. Owner only. See <see cref="PlainFileService"/>.
+/// earlier versions, the trash, and restores; of an open-layout Backup folder only the current files, read-only. Owner only. See <see cref="PlainFileService"/>.
 /// </summary>
 [ApiController]
 [Route("api/folders/{id:int}/files")]
@@ -23,6 +23,11 @@ public class PlainFilesController(IFolderRepository folders, PlainFileService fi
     protected override string Missing => "That file no longer exists.";
     protected override string Source => "the storage";
 
+    /// <summary><see cref="FolderFilesController.WithFolderAsync"/> for what a Backup folder does not have here: versions, trash, restores.</summary>
+    private Task<IActionResult> WithVersionsAsync(int id, Func<Folder, Task<IActionResult>> action, CancellationToken ct) =>
+        WithFolderAsync(id, User.UserId(), async folder =>
+            PlainFileService.ReadOnly(folder) is { } refusal ? StatusCode(refusal.Status, new { message = refusal.Message }) : await action(folder), ct);
+
     /// <summary>One directory (<paramref name="path"/> "" = the folder root). <c>.async/</c> is not listed.</summary>
     [HttpGet]
     public Task<IActionResult> List(int id, [FromQuery] string? path, CancellationToken ct) =>
@@ -31,22 +36,22 @@ public class PlainFilesController(IFolderRepository folders, PlainFileService fi
     /// <summary>A file's earlier versions, newest first.</summary>
     [HttpGet("history")]
     public Task<IActionResult> History(int id, [FromQuery] string? path, CancellationToken ct) =>
-        WithFolderAsync(id, User.UserId(), async folder => Ok(await (await files.OpenAsync(folder, ct)).HistoryAsync(path ?? "", ct)), ct);
+        WithVersionsAsync(id, async folder => Ok(await (await files.OpenAsync(folder, ct)).HistoryAsync(path ?? "", ct)), ct);
 
     /// <summary>Every file that has earlier versions.</summary>
     [HttpGet("versions")]
     public Task<IActionResult> Versions(int id, CancellationToken ct) =>
-        WithFolderAsync(id, User.UserId(), async folder => Ok(await (await files.OpenAsync(folder, ct)).VersionedFilesAsync(ct)), ct);
+        WithVersionsAsync(id, async folder => Ok(await (await files.OpenAsync(folder, ct)).VersionedFilesAsync(ct)), ct);
 
     /// <summary>Deleted files, grouped by the minute they were deleted, newest first.</summary>
     [HttpGet("trash")]
     public Task<IActionResult> Trash(int id, CancellationToken ct) =>
-        WithFolderAsync(id, User.UserId(), async folder => Ok(await (await files.OpenAsync(folder, ct)).TrashAsync(ct)), ct);
+        WithVersionsAsync(id, async folder => Ok(await (await files.OpenAsync(folder, ct)).TrashAsync(ct)), ct);
 
     /// <summary>Deletes everything in the trash for good. Needs <c>?confirm=true</c>.</summary>
     [HttpDelete("trash")]
     public Task<IActionResult> EmptyTrash(int id, [FromQuery] bool confirm, CancellationToken ct) =>
-        WithFolderAsync(id, User.UserId(), async folder =>
+        WithVersionsAsync(id, async folder =>
         {
             if (!confirm) return BadRequest(new { message = "Emptying the trash deletes its files for good: confirm it." });
             var deleted = await (await files.OpenAsync(folder, ct)).Store.EmptyTrashAsync(ct);
@@ -60,7 +65,7 @@ public class PlainFilesController(IFolderRepository folders, PlainFileService fi
     /// </summary>
     [HttpPost("restore")]
     public Task<IActionResult> Restore(int id, [FromBody] PlainRestoreRequest req, CancellationToken ct) =>
-        WithFolderAsync(id, User.UserId(), async folder =>
+        WithVersionsAsync(id, async folder =>
         {
             try
             {
@@ -93,6 +98,8 @@ public class PlainFilesController(IFolderRepository folders, PlainFileService fi
     public Task<IActionResult> DownloadLink(int id, [FromBody] PlainDownloadLinkRequest req, CancellationToken ct) =>
         WithFolderAsync(id, User.UserId(), folder =>
         {
+            if (req.Source != PlainSource.Current && PlainFileService.ReadOnly(folder) is { } refusal)
+                return Task.FromResult<IActionResult>(StatusCode(refusal.Status, new { message = refusal.Message }));
             if (req.Zip && req.Source != PlainSource.Current) return Task.FromResult<IActionResult>(BadRequest(new { message = "Only current directories can be downloaded as a ZIP." }));
             PlainBrowser.StoragePathOf(req.Source, req.Path ?? "", req.Stamp); // validates the path and stamp (400)
             return Task.FromResult(Link("/api/file-downloads", tickets.Issue(new PlainDownloadTicket(folder.UserId, folder.Id, req.Source,

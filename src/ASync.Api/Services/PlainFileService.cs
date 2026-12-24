@@ -256,7 +256,8 @@ public sealed class FolderBusyException(Guid? holder) : InvalidOperationExceptio
 public sealed record PlainDownloadTicket(int UserId, int FolderId, PlainSource Source, string Path, string? Stamp, bool Zip);
 
 /// <summary>
-/// Files, versions and trash of Mirror/TwoWay folders for their owner (see <see cref="PlainBrowser"/>). Restores
+/// Files, versions and trash of Mirror/TwoWay folders, and the current files of open-layout Backup folders (<see cref="ReadOnly"/>), for
+/// their owner (see <see cref="PlainBrowser"/>). Restores
 /// change the storage, so they take the folder's lease like a device's sync run (refused while a device holds it),
 /// and afterwards tell the folder's devices with <c>folder.changed</c> so they pull the result.
 /// </summary>
@@ -264,10 +265,21 @@ public sealed class PlainFileService(FolderBackendCache backends, FolderLeaseSer
     TimeProvider clock, Push.PushQueue? push = null, IServiceScopeFactory? scopes = null, IDataProtectionProvider? dataProtection = null)
 {
     public static BrowseRefusal? CannotBrowse(Folder folder) =>
-        folder.Mode == SyncMode.Backup
-            ? new BrowseRefusal(StatusCodes.Status400BadRequest, "Backup folders keep snapshots, not files: browse them under Snapshots.")
+        folder.Mode == SyncMode.Backup && folder.Layout != FolderLayout.Open
+            ? new BrowseRefusal(StatusCodes.Status400BadRequest, "This backup is kept as snapshots only: browse it under Snapshots, or convert it to normal files.")
         : folder.Encryption == FolderEncryption.EndToEnd
             ? new BrowseRefusal(StatusCodes.Status409Conflict, $"\"{folder.Name}\" is end-to-end encrypted, so the server cannot read its files.")
+        : folder.Mode == SyncMode.Backup && !BackupRepositoryService.ServerReadable(folder)
+            ? new BrowseRefusal(StatusCodes.Status409Conflict, "This backup is not set up yet.")
+            : null;
+
+    /// <summary>
+    /// Why the folder has no versions and trash here, or null. A Backup folder's current files are only looked at and downloaded: the
+    /// earlier ones are in its snapshots, and only its devices change it.
+    /// </summary>
+    public static BrowseRefusal? ReadOnly(Folder folder) =>
+        folder.Mode == SyncMode.Backup
+            ? new BrowseRefusal(StatusCodes.Status400BadRequest, "A backup's files can only be viewed and downloaded here. Earlier versions and deleted files are in its snapshots.")
             : null;
 
     /// <summary>The folder's files: as they are on the storage, or through the decrypting layer of an encrypted open-layout tree.</summary>

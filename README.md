@@ -140,6 +140,9 @@ users, each with their own storage: local disk, S3-compatible, WebDAV/Nextcloud,
 - **Restoring from the browser:** for Backup folders with standard encryption, *Snapshots* lists every
   backup. Walk through its folders and download single files or whole folders as a ZIP. End-to-end encrypted
   backups can only be read on your devices: restore them with `async-cli restore`.
+- **A backup's current files:** *Files* on a Backup folder shows what is on the storage now, also before the first snapshot is
+  finished. Walk through it and download a file, or a folder as a ZIP; nothing can be changed there. (Not for end-to-end encrypted
+  folders, nor for old backups that were never converted to normal files.)
 - **Files, old versions and the trash of Mirror and two-way folders:** *Files* on such a folder shows what is on
   the storage now. Walk through its folders, download a file or a whole folder as a ZIP.
   - *Versions (n)* next to a file lists the copies that were replaced, with their time and size. Download one,

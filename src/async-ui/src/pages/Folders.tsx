@@ -97,7 +97,8 @@ export default function Folders() {
   const devices = allDevices.filter(x => !x.revokedAt)
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [deviceEdit, setDeviceEdit] = useState<DeviceEdit | null>(null)
-  const [browsing, setBrowsing] = useState<number | null>(null)
+  /** The folder whose files or snapshots are open. */
+  const [browsing, setBrowsing] = useState<{ id: number; view: 'files' | 'snapshots' } | null>(null)
   /** The recovery-key dialog: a new folder's key to show once, or asking for a new key. */
   const [recoveryFor, setRecoveryFor] = useState<{ folderId: number; shown?: string } | null>(null)
   /** Bumped to re-create open forms from the latest data (after a conflict). */
@@ -180,7 +181,7 @@ export default function Folders() {
       {deletingFolder && (
         <DeleteFolderDialog key={deletingFolder.id} folder={deletingFolder} onCancel={() => setDeleting(null)} onDeleted={() => {
           setDeleting(null)
-          if (browsing === deletingFolder.id) setBrowsing(null)
+          if (browsing?.id === deletingFolder.id) setBrowsing(null)
           void main.reload()
         }} />
       )}
@@ -203,8 +204,11 @@ export default function Folders() {
       ) : (
         <div className="card-list">
           {folders.map(f => {
-            // Snapshots of backups, or the files of a Mirror/Two-way folder, unless end-to-end: the server can show them.
+            // The files on the storage and the snapshots of backups, unless end-to-end: the server can show them.
             const browsable = f.encryption !== 'EndToEnd' && (f.mode !== 'Backup' || f.repositoryReady)
+            const views = !browsable ? [] : f.mode !== 'Backup' ? ['files' as const]
+              : f.layout === 'Open' ? ['files' as const, 'snapshots' as const] : ['snapshots' as const]
+            const view = browsing?.id === f.id ? browsing.view : null
             return (
               <div key={f.id} className="card folder">
                 <div className="item-head">
@@ -223,10 +227,10 @@ export default function Folders() {
                     </div>
                   </div>
                   <div className="row-actions">
-                    {browsable && (
-                      <button className={`secondary small${browsing === f.id ? ' active' : ''}`} aria-expanded={browsing === f.id}
-                        onClick={() => setBrowsing(browsing === f.id ? null : f.id)}>{f.mode === 'Backup' ? 'Snapshots' : 'Files'}</button>
-                    )}
+                    {views.map(v => (
+                      <button key={v} className={`secondary small${view === v ? ' active' : ''}`} aria-expanded={view === v}
+                        onClick={() => setBrowsing(view === v ? null : { id: f.id, view: v })}>{v === 'files' ? 'Files' : 'Snapshots'}</button>
+                    ))}
                     <button className="secondary small" onClick={() => setEditing(f.id)}>Edit</button>
                     <MoreMenu items={[
                       f.encryption === 'Transport' && browsable && { label: 'Recovery key…', onClick: () => setRecoveryFor({ folderId: f.id }) },
@@ -237,9 +241,8 @@ export default function Folders() {
                   </div>
                 </div>
 
-                {browsing === f.id && (f.mode === 'Backup'
-                  ? <SnapshotBrowser key={f.id} folder={f} refresh={syncReports} />
-                  : <PlainFileBrowser key={f.id} folder={f} refresh={syncReports} />)}
+                {view === 'snapshots' && <SnapshotBrowser folder={f} refresh={syncReports} />}
+                {view === 'files' && <PlainFileBrowser folder={f} refresh={syncReports} />}
 
                 <div className="folder-devices">
                   {f.devices.length === 0 ? (

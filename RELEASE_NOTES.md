@@ -1,5 +1,16 @@
 # Release notes
 
+## v1.12.0 — 2026-12-24
+
+- **Look into a backup's files in the web UI:** Backup folders have *Files* beside *Snapshots*: what is on the storage now, also while the first
+  backup is still running. View folders, download files or a folder as a ZIP; it is read-only.
+- **iPhone: one slow file no longer holds up a backup in the background:** a photo or video that took longer to read than the half minute iOS gives (one that
+  iCloud has to send first, say) could stop every run at the same place. It now goes to the end of the list, and the others go first.
+- **iPhone: the activity log says why the blank screen did not keep a sync going:** that the app left the screen (the iPhone was locked, or another app
+  opened), or that the app had ended while it was open, with how long it ran and whether iOS had warned about memory.
+- **iPhone: the blank screen keeps the iPhone awake more firmly:** it tells iOS so again every 20 seconds and whenever ASync comes back to the front.
+- **A stopped sync also says how many files it handed to the system,** which "0 files done" left out.
+
 ## v1.11.0 — 2026-12-23
 
 - **Shared storage names each user's directory after their user name:** `<root>/alice` instead of `<root>/users/5`. You choose it per storage in its
