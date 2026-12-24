@@ -317,6 +317,34 @@ public sealed class OpenMediaTests : IDisposable
         Assert.Equal(later.Taken.Count, later.Taken.Distinct().Count());
     }
 
+    [Fact]
+    public async Task AFileThatTakesLongerThanTheRunMay_DoesNotHoldUpTheOthersEveryTime()
+    {
+        for (var i = 1; i <= 5; i++) _lib.Add($"IMG_{i}.JPG", TestData.Random(3_000, i), March.AddHours(i), [], id: $"p{i}");
+        _lib.ScanPerSlice = 5;
+        var open = await CreateAsync();
+        // The second file to be read never comes before iOS ends the time, in every run.
+        var system = new FakeHandOff(open.Live, takes: 5);
+        var reads = 0;
+        string[] Next() => [.. NextUploads.Load(_state.Path).Files.Select(f => f.Path)];
+
+        using var stop = new CancellationTokenSource();
+        _lib.Reading = _ => { if (++reads == 2) stop.Cancel(); };
+        var progress = new RunProgress();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Job(open, system).RunAsync(progress, stop.Token));
+        Assert.Equal(["2026/03/IMG_1.JPG"], system.Taken);
+        Assert.Equal(["2026/03/IMG_3.JPG", "2026/03/IMG_4.JPG", "2026/03/IMG_5.JPG", "2026/03/IMG_2.JPG"], Next());
+        Assert.Contains("1 handed to the system", progress.Reached());
+
+        // The same while the list itself is handed over.
+        reads = 0;
+        using var again = new CancellationTokenSource();
+        _lib.Reading = _ => { if (++reads == 2) again.Cancel(); };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Job(open, system).RunAsync(ct: again.Token));
+        Assert.Equal(["2026/03/IMG_1.JPG", "2026/03/IMG_3.JPG"], system.Taken);
+        Assert.Equal(["2026/03/IMG_5.JPG", "2026/03/IMG_2.JPG", "2026/03/IMG_4.JPG"], Next());
+    }
+
     /// <summary>Never answers a listing of the whole folder.</summary>
     private sealed class HangingListing(IStorageBackend inner) : IStorageBackend
     {

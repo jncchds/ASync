@@ -22,7 +22,10 @@ public static class IosAgent
     private static readonly Lock Gate = new();
     private static InAppAgent? _agent;
     private static Timer? _foreground;
+    private static Timer? _seen;
+    private static IosPresence? _presence;
     private static readonly TimeSpan ForegroundCheck = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan SeenEvery = TimeSpan.FromMinutes(1);
 
     public static AgentRuntime Runtime => _agent?.Runtime ?? throw new InvalidOperationException("The agent has not been started.");
 
@@ -57,6 +60,9 @@ public static class IosAgent
     private static void OnActive()
     {
         IosUploadWork.Uploads.AppOpen = true; // before the runs: they hand over more while the app is open
+        BlankScreen.StayAwake();
+        StillInFront();
+        _seen ??= new Timer(_ => StillInFront(), null, SeenEvery, SeenEvery);
         AppOpened();
         IosPhotos.Access.NotifyChanged(); // the permission may have changed in Settings
         IosCollections.AppActive();
@@ -73,6 +79,25 @@ public static class IosAgent
         IosUploadWork.Uploads.AppOpen = false;
         _foreground?.Dispose();
         _foreground = null;
+        _seen?.Dispose();
+        _seen = null;
+        _presence?.Left();
+    }
+
+    /// <summary>For the activity log, should the app end or leave the screen (<see cref="IosPresence"/>).</summary>
+    internal static void StillInFront()
+    {
+        if (IosUploadWork.Uploads.AppOpen) _presence?.InFront(BlankScreen.IsOpen);
+    }
+
+    /// <summary>A line about the app itself, sent once the agent is signed in.</summary>
+    private static void Report(string line)
+    {
+        Console.WriteLine($"ASync: {line}");
+        _ = Task.Run(async () =>
+        {
+            if (await IosBackground.WaitForFoldersAsync(Runtime, TimeSpan.FromMinutes(1), CancellationToken.None)) await Runtime.ReportWake(line, null);
+        });
     }
 
     /// <summary>Starts the agent unless it runs already (idempotent).</summary>
@@ -133,6 +158,8 @@ public static class IosAgent
             IosCollections.Attach(runtime);
             // The Files app location: the domain, the account file and the change signals for the extension.
             FileProviderDomains.Attach(runtime);
+            _presence = new IosPresence(Path.Combine(ConfigDirectory, "ios-in-front.json"), TimeProvider.System, Report);
+            NSNotificationCenter.DefaultCenter.AddObserver(UIKit.UIApplication.DidReceiveMemoryWarningNotification, _ => _presence.MemoryWarning());
             NSNotificationCenter.DefaultCenter.AddObserver(UIKit.UIApplication.DidBecomeActiveNotification, _ => OnActive());
             NSNotificationCenter.DefaultCenter.AddObserver(UIKit.UIApplication.DidEnterBackgroundNotification, _ => OnBackground());
             // Bookmarks of folders that moved elsewhere or went away (after an hour: a form may still be using a new one).

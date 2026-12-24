@@ -23,6 +23,7 @@ public sealed class RunProgress : IProgress<BackupProgress>
     private string? _step;
     private string? _detail;
     private long _work;
+    private int _handed;
     private readonly System.Diagnostics.Stopwatch _stepTime = new();
 
     /// <summary>
@@ -46,6 +47,9 @@ public sealed class RunProgress : IProgress<BackupProgress>
 
     /// <summary>How far the current step is ("12,345 files"), or what it does to the current file; shown, not logged.</summary>
     public void Detail(string? detail) => Volatile.Write(ref _detail, detail);
+
+    /// <summary>Files the phone's system took over: it uploads them, so they are not among <see cref="Files"/>.</summary>
+    public void HandedOver(int files) => Interlocked.Add(ref _handed, files);
 
     /// <summary>The run did something that no other number shows (a request to the storage).</summary>
     public void Worked() => Interlocked.Increment(ref _work);
@@ -81,7 +85,8 @@ public sealed class RunProgress : IProgress<BackupProgress>
     public string Reached()
     {
         var s = Snapshot();
-        return $"{s.Step ?? "Starting"}; {s.Files:N0} file{(s.Files == 1 ? "" : "s")}, {ASync.Engine.Maintenance.ByteSize.Format(s.Bytes)} done";
+        var handed = Volatile.Read(ref _handed);
+        return $"{s.Step ?? "Starting"}; {s.Files:N0} file{(s.Files == 1 ? "" : "s")}, {ASync.Engine.Maintenance.ByteSize.Format(s.Bytes)} done{(handed > 0 ? $", {handed:N0} handed to the system" : "")}";
     }
 
     public void StartFile(string path)

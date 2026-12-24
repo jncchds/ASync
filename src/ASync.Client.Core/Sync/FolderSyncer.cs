@@ -502,7 +502,16 @@ public sealed class FolderSyncer
             return [];
         }
         Progress?.Step("Handing new files to the system");
-        var taken = (await handOff.OfferAsync(offer, OpenLocal, ct)).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> taken;
+        string? reading = null;
+        try { taken = (await handOff.OfferAsync(offer, path => OpenLocal(reading = path), ct)).ToHashSet(StringComparer.Ordinal); }
+        catch (OperationCanceledException) when (_options.Next is { } next)
+        {
+            var had = next.Interrupted(handOff, [.. offer.Skip(known)], reading);
+            Progress?.HandedOver(had);
+            throw;
+        }
+        Progress?.HandedOver(taken.Count);
         result.Pending.UnionWith(taken);
         _uploadedSinceOffer = false;
         // With room left, what was not taken cannot be (unreadable now, too large for the server): not asked again in this run.

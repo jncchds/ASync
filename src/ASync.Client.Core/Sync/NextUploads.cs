@@ -56,12 +56,24 @@ public sealed class NextUploads
     /// <param name="local">The file as it is on this device now; null: not there, or not part of the folder any more.</param>
     /// <returns>How many the system took.</returns>
     public async Task<int> OfferAsync(IUploadHandOff handOff, Func<string, (long Size, long Modified)?> local, Func<string, bool> stored,
-        Func<string, Stream> open, CancellationToken ct)
+        Func<string, Stream> open, RunProgress? progress, CancellationToken ct)
     {
         if (_files.Count == 0) return 0;
         var has = handOff.Current.Select(h => h.Path).ToHashSet(StringComparer.Ordinal);
         List<OfferedUpload> offer = [.. _files.Where(f => !has.Contains(f.Path) && !stored(f.Path) && local(f.Path) == (f.Size, f.Modified))];
-        var taken = offer.Count == 0 ? [] : (await handOff.OfferAsync(offer, open, ct)).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> taken = [];
+        if (offer.Count > 0)
+        {
+            string? reading = null;
+            try { taken = (await handOff.OfferAsync(offer, path => open(reading = path), ct)).ToHashSet(StringComparer.Ordinal); }
+            catch (OperationCanceledException)
+            {
+                var had = Interrupted(handOff, offer, reading); // not in the call below: without a progress it would not run
+                progress?.HandedOver(had);
+                throw;
+            }
+        }
+        progress?.HandedOver(taken.Count);
         var left = offer.Where(f => !taken.Contains(f.Path)).ToList();
         if (handOff.HasRoom && taken.Count > 0)
         {
@@ -71,6 +83,19 @@ public sealed class NextUploads
         }
         Set(left);
         return taken.Count;
+    }
+
+    /// <summary>
+    /// The run was stopped while it offered <paramref name="offer"/>: the file it was reading then goes to the end. One that takes longer
+    /// than the phone's half minute in the background (a video that iCloud has to send first) would otherwise stop every run at the same place.
+    /// </summary>
+    /// <returns>How many the system had taken by then.</returns>
+    public int Interrupted(IUploadHandOff handOff, IReadOnlyList<OfferedUpload> offer, string? reading)
+    {
+        var has = handOff.Current.Select(h => h.Path).ToHashSet(StringComparer.Ordinal);
+        var left = offer.Where(f => !has.Contains(f.Path)).ToList();
+        Set([.. left.Where(f => f.Path != reading).Take(Most - 1), .. left.Where(f => f.Path == reading)]);
+        return offer.Count - left.Count;
     }
 
     public void Save()

@@ -173,7 +173,7 @@ public sealed class OpenBackupJob(OpenFolder open, DeviceFolderDto folder, Guid 
         var synced = SyncState.Load(Path.Combine(stateDirectory, FolderSyncer.StateFile)).Files;
         var taken = await next.OfferAsync(HandOff!,
             path => !excludes.Matches(path) && tree.Stat(path) is { IsFile: true } l ? (l.Size, l.Modified) : null,
-            synced.ContainsKey, tree.OpenRead, ct);
+            synced.ContainsKey, tree.OpenRead, progress, ct);
         progress?.Detail($"{taken:N0} file{(taken == 1 ? "" : "s")}");
     }
 

@@ -615,7 +615,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     /// A line in the server's log about this device, with its network and battery: a wake-up (a push, a background slot) and
     /// what came of it. Sent in the background; nothing when the agent is not running. Returns the sending (tests).
     /// </summary>
-    public Task ReportWake(string message, string trigger) =>
+    public Task ReportWake(string message, string? trigger) =>
         _agent?.Attempts.Report(null, RunAttemptOutcome.Woken, message, trigger) ?? Task.CompletedTask;
 
     /// <summary>Starts an automatic run of every folder (the app was opened).</summary>
