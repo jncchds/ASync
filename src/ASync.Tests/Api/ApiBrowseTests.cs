@@ -45,6 +45,36 @@ public class ApiBrowseTests(ApiWorld world) : IClassFixture<ApiWorld>
     private string BrowseUrl(string? path) => $"api/devices/{world.BobDevice}/browse" + (path is null ? "" : $"?path={Uri.EscapeDataString(path)}");
 
     [SkippableFact]
+    public async Task TheOwner_ReadsADevicesLog()
+    {
+        Skip.If(ApiWorld.Connection is null, "Set ASYNC_TEST_POSTGRES.");
+        var url = $"api/devices/{world.BobDevice}/log?levels=Warning&levels=Error";
+        await using (var hub = await ConnectDeviceAsync(new DeviceBrowser(DesktopBrowseScope.Instance, () => true)))
+        {
+            // Hardly packs: about as large as an answer gets, so it must pass the hub's message limit.
+            var noise = new byte[480_000];
+            new Random(1).NextBytes(noise);
+            var text = Convert.ToBase64String(noise);
+            hub.On<DeviceLogRequest, DeviceLogReply>("log", r => Task.FromResult(new DeviceLogReply(DeviceLogLimits.Pack($"{string.Join(",", r.Levels)} {text}"))));
+            using (var old = await world.SendAsync(HttpMethod.Get, url, world.BobToken))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, old.StatusCode);
+                Assert.Contains("update it", await old.Content.ReadAsStringAsync());
+            }
+            await hub.InvokeAsync("ReportBrowse", new DeviceBrowseState(true, Log: true));
+            using (var ok = await world.SendAsync(HttpMethod.Get, url, world.BobToken))
+            {
+                Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+                Assert.Equal($"Warning,Error {text}", (await ok.Content.ReadFromJsonAsync<DeviceLogDto>(ApiWorld.Json))!.Text);
+            }
+            using (var alice = await world.SendAsync(HttpMethod.Get, url, world.AliceToken)) Assert.Equal(HttpStatusCode.NotFound, alice.StatusCode);
+            using (var device = await world.SendAsync(HttpMethod.Get, url, world.BobDeviceToken)) Assert.Equal(HttpStatusCode.Forbidden, device.StatusCode);
+        }
+        // The next test starts with the device offline.
+        for (var i = 0; i < 100 && (await BobsDeviceAsync()).Browse != BrowseAvailability.Offline; i++) await Task.Delay(100);
+    }
+
+    [SkippableFact]
     public async Task TheOwner_BrowsesAnOnlineDevice_UntilItTurnsBrowsingOff_OrGoesOffline()
     {
         Skip.If(ApiWorld.Connection is null, "Set ASYNC_TEST_POSTGRES.");

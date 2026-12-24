@@ -59,6 +59,9 @@ public interface IControlHandler
     /// <summary>The agent's recent log lines (the app's Log page).</summary>
     Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) => throw new ControlException("This agent keeps no log for the app: update it.");
 
+    /// <summary>The log as a text to share.</summary>
+    Task<DeviceLogReply> LogFileAsync(DeviceLogRequest request, CancellationToken ct) => throw new ControlException("This agent cannot give its log to the app: update it.");
+
     /// <summary>Detaches this device from a folder.</summary>
     Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => throw new ControlException(NoFolders);
 
@@ -294,6 +297,7 @@ public sealed class ControlServer : IAsyncDisposable
                     Message = await _handler.SetExcludesAsync(Folder(), r.Excludes ?? throw new ControlException("\"set-excludes\" needs excludes."), ct),
                 },
                 ControlProtocol.Ops.Logs => new ControlResponse { Id = r.Id, Ok = true, Logs = await _handler.LogsAsync(r.LogQuery ?? new LogQueryDto(), ct) },
+                ControlProtocol.Ops.LogFile => new ControlResponse { Id = r.Id, Ok = true, LogFile = await _handler.LogFileAsync(new DeviceLogRequest(r.Levels ?? []), ct) },
                 ControlProtocol.Ops.MediaLibrary => new ControlResponse { Id = r.Id, Ok = true, MediaLibrary = await _handler.MediaLibraryAsync(ct) },
                 ControlProtocol.Ops.SetMedia => new ControlResponse
                 {

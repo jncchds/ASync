@@ -55,6 +55,7 @@ public static class AgentHost
             AllowMassDeletion = options.AllowMassDeletion,
             WaitForIdentity = true,
             SystemService = options.SystemService,
+            LogFile = options.LogFile,
         };
         builder.Services.AddSingleton(sp => new AgentRuntime(agentOptions, sp.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddHostedService<AgentService>();

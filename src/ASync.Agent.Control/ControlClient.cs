@@ -125,6 +125,10 @@ public sealed class ControlClient : IAsyncDisposable
         (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.Logs, LogQuery = query }, ct)).Logs
         ?? throw new InvalidDataException("No log lines in the answer.");
 
+    public async Task<DeviceLogReply> LogFileAsync(DeviceLogRequest request, CancellationToken ct = default) =>
+        (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.LogFile, Levels = request.Levels }, ct)).LogFile
+        ?? throw new InvalidDataException("No log in the answer.");
+
     public async Task<string> LeaveFolderAsync(int folderId, CancellationToken ct = default) =>
         (await SendAsync(new ControlRequest { Op = ControlProtocol.Ops.LeaveFolder, FolderId = folderId }, ct)).Message ?? "";
 

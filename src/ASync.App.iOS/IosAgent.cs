@@ -93,7 +93,7 @@ public static class IosAgent
     /// <summary>A line about the app itself, sent once the agent is signed in.</summary>
     private static void Report(string line)
     {
-        Console.WriteLine($"ASync: {line}");
+        IosLog.Write(line);
         _ = Task.Run(async () =>
         {
             if (await IosBackground.WaitForFoldersAsync(Runtime, TimeSpan.FromMinutes(1), CancellationToken.None)) await Runtime.ReportWake(line, null);
@@ -110,7 +110,7 @@ public static class IosAgent
             ExcludeFromBackup(ConfigDirectory);
             Directory.CreateDirectory(Path.Combine(Home, "Documents"));
             var loggers = LoggerFactory.Create(b => b
-                .AddProvider(new RollingFileLoggerProvider(LogPath, maxBytes: 2 * 1024 * 1024, keep: 2))
+                .AddProvider(IosLog.File)
                 .AddProvider(new LineLoggerProvider((level, line) => Console.WriteLine($"ASync [{level}] {line}")))
                 .SetMinimumLevel(LogLevel.Information));
             // Picked folders in other providers (iCloud Drive, other apps' File Providers) are read through NSFileCoordinator.
@@ -123,6 +123,8 @@ public static class IosAgent
                 ConfigDirectory = ConfigDirectory,
                 Mode = AgentMode.InApp,
                 Version = IosPlatform.Version,
+                LogFile = LogPath,
+                CrashReport = Path.Combine(Home, "Documents", CrashReports.FileName),
                 WaitForIdentity = true,
                 ControlChannel = false,
                 Protector = new SealedStoreProtector(new KeychainSealingKey()),

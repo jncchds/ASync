@@ -321,7 +321,7 @@ public static class IosPhotos
     {
         if (_runtime is not { FoldersLoaded: true } runtime) return;
         var ids = BackgroundPlanner.PhotoFolders(runtime.Folders.Select(f => f.Folder));
-        Console.WriteLine($"ASync: new photos or videos: backing up {ids.Count} Photos folder(s).");
+        IosLog.Write($"new photos or videos: backing up {ids.Count} Photos folder(s).");
         foreach (var id in ids) runtime.Trigger(id, "new photos");
     }
 

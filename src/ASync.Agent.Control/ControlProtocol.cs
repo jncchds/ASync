@@ -131,6 +131,9 @@ public static class ControlProtocol
         /// <see cref="LogPageDto.Capacity"/> lines since the agent started. Result: <see cref="ControlResponse.Logs"/>.
         /// </summary>
         public const string Logs = "logs";
+
+        /// <summary>The log as a text to share (<c>levels</c>), from the agent's log file where it has one: <see cref="ControlResponse.LogFile"/>.</summary>
+        public const string LogFile = "log-file";
     }
 }
 
@@ -178,6 +181,8 @@ public sealed record ControlRequest
     public string[]? Excludes { get; init; }
     /// <summary><c>logs</c>: which lines.</summary>
     public LogQueryDto? LogQuery { get; init; }
+    /// <summary><c>log-file</c>: which lines.</summary>
+    public LogSeverity[]? Levels { get; init; }
 }
 
 public sealed record ControlResponse
@@ -209,6 +214,8 @@ public sealed record ControlResponse
     public CollectionListDto? Collections { get; init; }
     /// <summary><c>logs</c>: the lines asked for.</summary>
     public LogPageDto? Logs { get; init; }
+    /// <summary><c>log-file</c>: the packed text.</summary>
+    public DeviceLogReply? LogFile { get; init; }
 }
 
 /// <summary>

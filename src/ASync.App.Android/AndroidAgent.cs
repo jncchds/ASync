@@ -26,6 +26,9 @@ public static class AndroidAgent
 
     public static string ConfigDirectory(Context context) => Path.Combine(context.FilesDir!.AbsolutePath, "async");
 
+    /// <summary>The agent's log file (Share log…), in the app's private storage and out of backups.</summary>
+    private static string LogPath(Context context) => Path.Combine(context.NoBackupFilesDir!.AbsolutePath, "logs", "async.log");
+
     /// <summary>
     /// A file modified less than this long ago waits for the next run (Android touches a new file's time again a few
     /// seconds after it was closed: seen on the emulator; without this the file went up twice).
@@ -42,12 +45,16 @@ public static class AndroidAgent
         {
             if (_agent is not null) return;
             var app = context.ApplicationContext ?? context;
-            var loggers = LoggerFactory.Create(b => b.AddProvider(new LineLoggerProvider(WriteLog)).SetMinimumLevel(LogLevel.Information));
+            var loggers = LoggerFactory.Create(b => b
+                .AddProvider(new LineLoggerProvider(WriteLog))
+                .AddProvider(new RollingFileLoggerProvider(LogPath(app), maxBytes: 2 * 1024 * 1024, keep: 2)) // logcat forgets
+                .SetMinimumLevel(LogLevel.Information));
             var runtime = new AgentRuntime(new AgentOptions
             {
                 ConfigDirectory = ConfigDirectory(app),
                 Mode = AgentMode.InApp,
                 Version = AndroidPlatform.Version,
+                LogFile = LogPath(app),
                 WaitForIdentity = true,
                 ControlChannel = false,
                 Protector = new KeystoreSecretProtector(),

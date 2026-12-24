@@ -15,6 +15,8 @@ public interface IDeviceBrowseChannel
     Task<MediaAlbumsReply> AlbumsAsync(string connectionId, MediaAlbumsRequest request, CancellationToken ct);
 
     Task<CollectionsReply> CollectionsAsync(string connectionId, CollectionsRequest request, CancellationToken ct);
+
+    Task<DeviceLogReply> LogAsync(string connectionId, DeviceLogRequest request, CancellationToken ct);
 }
 
 public sealed class HubDeviceBrowseChannel(IHubContext<SyncHub> hub) : IDeviceBrowseChannel
@@ -27,6 +29,9 @@ public sealed class HubDeviceBrowseChannel(IHubContext<SyncHub> hub) : IDeviceBr
 
     public Task<CollectionsReply> CollectionsAsync(string connectionId, CollectionsRequest request, CancellationToken ct) =>
         hub.Clients.Client(connectionId).InvokeAsync<CollectionsReply>("collections", request, ct);
+
+    public Task<DeviceLogReply> LogAsync(string connectionId, DeviceLogRequest request, CancellationToken ct) =>
+        hub.Clients.Client(connectionId).InvokeAsync<DeviceLogReply>("log", request, ct);
 }
 
 /// <summary>Wakes a device that is offline (a phone the system put to sleep). Behind an interface for tests.</summary>

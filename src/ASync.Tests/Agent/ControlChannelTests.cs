@@ -48,6 +48,7 @@ internal sealed class FakeControlHandler : IControlHandler
     public ASync.Agent.ActivityLog Log { get; } = new();
 
     public Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) => Task.FromResult(Log.Query(query));
+    public Task<DeviceLogReply> LogFileAsync(DeviceLogRequest request, CancellationToken ct) => Task.FromResult(new ASync.Agent.LogExport(null, Log, "1.2.3").Read(request.Levels));
 
     public Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct)
     {

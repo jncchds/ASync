@@ -401,7 +401,7 @@ public static class IosCollections
         ContactsStore = new ContactsBridge();
         EventStore = new EventKitBridge();
         Contacts = new IosContactsSource(ContactsStore, Path.Combine(configDirectory, "ios-contact-versions.json"));
-        Calendars = new IosCalendarSource(EventStore, log: m => Console.WriteLine($"ASync: calendars: {m}"));
+        Calendars = new IosCalendarSource(EventStore, log: m => IosLog.Write($"calendars: {m}"));
         ContactsAccess = new IosCollectionAccess(FolderKind.Contacts, () => Contacts.Access, () => Contacts.CanWrite,
             () => CNContactStore.GetAuthorizationStatus(CNEntityType.Contacts) == CNAuthorizationStatus.NotDetermined,
             done => new CNContactStore().RequestAccess(CNEntityType.Contacts, (_, _) => done()));
@@ -451,7 +451,7 @@ public static class IosCollections
     {
         if (_runtime is not { FoldersLoaded: true } runtime) return;
         var ids = BackgroundPlanner.FoldersOfKind(runtime.Folders.Select(f => f.Folder), kind);
-        Console.WriteLine($"ASync: {kind} changed: backing up {ids.Count} {kind} folder(s).");
+        IosLog.Write($"{kind} changed: backing up {ids.Count} {kind} folder(s).");
         foreach (var id in ids) runtime.Trigger(id, kind == FolderKind.Contacts ? "contacts changed" : "calendars changed");
     }
 

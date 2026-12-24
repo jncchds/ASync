@@ -73,7 +73,7 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
         $"and problems. Not every file. The agent keeps its last {(capacity ?? 5000).ToString("N0", CultureInfo.InvariantCulture)} lines " +
         (_shell.Platform.DeviceNoun == "computer"
             ? "since it started; the full history is in its log file (Windows, macOS) or the system's log (Linux: journalctl --user -u async-agent)."
-            : $"since the app started on this {_shell.Platform.DeviceNoun}.");
+            : $"since the app started on this {_shell.Platform.DeviceNoun}; Share log… also has what came before.");
 
     private LogQueryDto Query(long? before = null, long? after = null) => new(before, after,
         SelectedLevel.Severity,
@@ -202,6 +202,9 @@ public sealed partial class LogViewModel : ObservableObject, IOverlay
         Paused = !Paused;
         OnPropertyChanged(nameof(PauseText));
     }
+
+    [RelayCommand]
+    private void Share() => _shell.Push(new ShareLogViewModel(_shell));
 
     [RelayCommand]
     public void Close() => _shell.Close(this);

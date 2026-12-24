@@ -23,7 +23,7 @@ public static class IosUploadWork
 
     public static IosUploads Uploads { get; private set; } = null!;
 
-    private static void Log(string message) => Console.WriteLine($"ASync: {message}");
+    private static void Log(string message) => IosLog.Write(message);
 
     /// <summary>Before the agent starts. The bodies go to Library/Caches: not in backups, and iOS may empty it when it needs the space.</summary>
     public static IosUploads Create(string configDirectory, string home)

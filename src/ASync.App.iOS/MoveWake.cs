@@ -50,5 +50,5 @@ internal sealed class MoveWake : CLLocationManagerDelegate
 
     public override void LocationsUpdated(CLLocationManager manager, CLLocation[] locations) => IosBackground.Moved();
 
-    public override void Failed(CLLocationManager manager, NSError error) => Console.WriteLine($"ASync: movement wake-up: {error.LocalizedDescription}");
+    public override void Failed(CLLocationManager manager, NSError error) => IosLog.Write($"movement wake-up: {error.LocalizedDescription}");
 }

@@ -9,6 +9,13 @@
 - **iPhone: the activity log says why the blank screen did not keep a sync going:** that the app left the screen (the iPhone was locked, or another app
   opened), or that the app had ended while it was open, with how long it ran and whether iOS had warned about memory.
 - **iPhone: the blank screen keeps the iPhone awake more firmly:** it tells iOS so again every 20 seconds and whenever ASync comes back to the front.
+- **Share log… in the app's activity log:** makes a text file for a bug report, with the errors, warnings and regular lines you choose (all at first; it
+  warns that regular lines may contain names of files and folders). Phones open the share sheet, computers ask where to save it. It also has what was
+  written before the app last ended, and on an iPhone the crash report.
+- **A device's log in the web UI:** *Devices → ⋯ → Log…* gets it from the device to read or download. The server keeps nothing; *Allow browsing folders from
+  the web* on the device turns it off too.
+- **Phones keep a fuller log:** Android writes one to a file, and the iPhone's has its background tasks, uploads and Files app messages as well.
+- **Web UI:** *In your log* on a device's Details shows that device's lines again, and two texts that had lost a name or date have it back.
 - **A stopped sync also says how many files it handed to the system,** which "0 files done" left out.
 
 ## v1.11.0 — 2026-12-23

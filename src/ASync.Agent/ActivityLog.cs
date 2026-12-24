@@ -30,6 +30,18 @@ public sealed class ActivityLog(TimeProvider? time = null)
         }
     }
 
+    /// <summary>Every line kept, oldest first (<see cref="LogExport"/>).</summary>
+    public List<LogLineDto> All()
+    {
+        lock (_gate)
+        {
+            var lines = new List<LogLineDto>();
+            for (var id = Math.Max(1, _next - Capacity); id < _next; id++)
+                if (_ring[id % Capacity] is { } line) lines.Add(line);
+            return lines;
+        }
+    }
+
     /// <summary>
     /// The newest lines that match, newest first: older than <c>Before</c> or newer than <c>After</c>, at least <c>MinLevel</c>,
     /// from <c>Source</c> (exactly: two folders may differ only in case), with <c>Text</c> in the message (case ignored).

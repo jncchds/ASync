@@ -117,6 +117,26 @@ public sealed class AndroidPlatform(Func<MainActivity?> activity) : IPlatformSer
         catch (Java.Lang.SecurityException) { /* not held */ }
     }
 
+    /// <summary>The system's share sheet with the text as a file (from the cache, read through the app's FileProvider).</summary>
+    public async Task<bool> ShareTextAsync(string fileName, string text)
+    {
+        if (activity() is not { } current) return false;
+        var directory = Path.Combine(Context.CacheDir!.AbsolutePath, "shared"); // Resources/xml/shared_files.xml
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); // the last one shared
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, fileName);
+        await File.WriteAllTextAsync(path, text);
+        var uri = AndroidX.Core.Content.FileProvider.GetUriForFile(Context, $"{Context.PackageName}.shared", new Java.IO.File(path));
+        var intent = new Intent(Intent.ActionSend);
+        intent.SetType("text/plain");
+        intent.PutExtra(Intent.ExtraStream, uri);
+        intent.PutExtra(Intent.ExtraSubject, fileName);
+        intent.ClipData = ClipData.NewRawUri(fileName, uri); // the grant reaches the chosen app through it
+        intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+        current.StartActivity(Intent.CreateChooser(intent, "Share log"));
+        return true;
+    }
+
     public string DisplayPath(string location) => DisplayNames.Of(location);
 
     public bool CanScanQrCode => Context.PackageManager?.HasSystemFeature(global::Android.Content.PM.PackageManager.FeatureCameraAny) == true;

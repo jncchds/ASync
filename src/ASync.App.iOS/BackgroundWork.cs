@@ -39,7 +39,7 @@ public static class IosBackground
     internal static BgTaskScheduler Tasks { get; } = new();
     public static ApnsDecision Push { get; private set; } = new(false, null, "Not decided yet.");
 
-    private static void Log(string message) => Console.WriteLine($"ASync: {message}");
+    private static void Log(string message) => IosLog.Write(message);
 
     /// <summary>
     /// The launch handlers of the tasks: iOS requires them before the app finishes launching (also when it launches the app in
@@ -471,7 +471,7 @@ internal sealed class NotificationReminders : IIosReminderScheduler
         var trigger = UNTimeIntervalNotificationTrigger.CreateTrigger(reminder.Delay.TotalSeconds, false);
         UNUserNotificationCenter.Current.AddNotificationRequest(UNNotificationRequest.FromIdentifier(reminder.Identifier, content, trigger), error =>
         {
-            if (error is not null) Console.WriteLine($"ASync: reminder {reminder.Identifier}: {error.LocalizedDescription}");
+            if (error is not null) IosLog.Write($"reminder {reminder.Identifier}: {error.LocalizedDescription}");
         });
     }
 
@@ -618,7 +618,7 @@ public sealed class IosBackgroundServices : IBackgroundServices
             UNUserNotificationCenter.Current.RequestAuthorization(UNAuthorizationOptions.Provisional | UNAuthorizationOptions.Alert |
                 UNAuthorizationOptions.Sound | UNAuthorizationOptions.Badge, (granted, _) =>
                 {
-                    Console.WriteLine($"ASync: notifications provisional: {granted}.");
+                    IosLog.Write($"notifications provisional: {granted}.");
                     ReadNotifications();
                 });
         }
@@ -644,7 +644,7 @@ public sealed class IosBackgroundServices : IBackgroundServices
         UNUserNotificationCenter.Current.RequestAuthorization(UNAuthorizationOptions.Alert | UNAuthorizationOptions.Sound | UNAuthorizationOptions.Badge,
             (granted, _) =>
             {
-                Console.WriteLine($"ASync: notifications {(granted ? "allowed" : "not allowed")}.");
+                IosLog.Write($"notifications {(granted ? "allowed" : "not allowed")}.");
                 ReadNotifications();
             });
 
@@ -720,15 +720,15 @@ internal static unsafe class QuickActions
             var type = typeof(AvaloniaAppDelegate<>).Assembly.GetType("Avalonia.iOS.AvaloniaSceneDelegate");
             if (type is null)
             {
-                Console.WriteLine("ASync: quick actions: Avalonia's scene delegate was not found.");
+                IosLog.Write("quick actions: Avalonia's scene delegate was not found.");
                 return;
             }
             var cls = Class.GetHandle(type);
             delegate* unmanaged<IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, void> perform = &Perform;
             var added = class_addMethod(cls, Selector.GetHandle("windowScene:performActionForShortcutItem:completionHandler:"), (IntPtr)perform, "v@:@@@?");
-            Console.WriteLine($"ASync: quick actions {(added ? "on" : "not added (the scene delegate has its own)")}.");
+            IosLog.Write($"quick actions {(added ? "on" : "not added (the scene delegate has its own)")}.");
         }
-        catch (Exception e) { Console.WriteLine($"ASync: quick actions: {e.Message}"); }
+        catch (Exception e) { IosLog.Write($"quick actions: {e.Message}"); }
     }
 
     [UnmanagedCallersOnly]
@@ -743,7 +743,7 @@ internal static unsafe class QuickActions
                 IosBackground.RunAllNow("quick action");
             }
         }
-        catch (Exception e) { Console.WriteLine($"ASync: quick action: {e.Message}"); }
+        catch (Exception e) { IosLog.Write($"quick action: {e.Message}"); }
         // The completion block: void (^)(BOOL succeeded). A block literal is { isa, flags, reserved, invoke, … }.
         if (completion != IntPtr.Zero)
         {

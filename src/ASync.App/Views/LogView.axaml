@@ -57,6 +57,7 @@
                 ToolTip.Tip="This level and above. Debug lines are written only when the agent runs with --verbose or ASYNC_LOG_LEVEL=Debug." />
       <ComboBox Name="LogSource" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" MinWidth="200" />
       <TextBox Name="LogSearch" Text="{Binding Search}" PlaceholderText="Find in messages…" MinWidth="240" />
+      <Button Classes="secondary" Name="ShareLogButton" Content="Share log…" Command="{Binding ShareCommand}" />
     </WrapPanel>
 
     <Border Grid.Row="3" Classes="notice error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">

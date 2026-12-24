@@ -90,7 +90,7 @@ export default function SyncNowDialog({ folder, member, device, onSent, onCancel
             It does not start now: it waits for {blocking.map(k => LABELS[k].toLowerCase()).join(', ')}, and syncs by itself once that holds.
           </p>
         : <p className="hint">{kept.length === 0 ? 'It runs now, whatever the network and battery.'
-            : kept.some(k => states[k].ok === null) ? `It runs now unless  finds that a condition without a tick does not hold.`
+            : kept.some(k => states[k].ok === null) ? `It runs now unless ${member.deviceName} finds that a condition without a tick does not hold.`
             : 'It runs now. Conditions without a tick still apply.'}</p>}
       <ErrorMessage error={action.error} />
     </Dialog>

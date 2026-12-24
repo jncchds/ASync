@@ -1,0 +1,31 @@
+<!-- Share log…: which lines go into the file; regular lines name files and folders. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ASync.App.ViewModels"
+             x:Class="ASync.App.Views.ShareLogView"
+             x:DataType="vm:ShareLogViewModel"
+             VerticalAlignment="Center" MaxWidth="460" Margin="16">
+  <Border Classes="dialog" Name="ShareLog">
+    <StackPanel Spacing="10">
+      <TextBlock Classes="h2" Text="Share log" />
+      <TextBlock Text="What to put into the file:" TextWrapping="Wrap" />
+      <StackPanel Spacing="4">
+        <CheckBox Name="ShareErrors" Content="Errors" IsChecked="{Binding Errors}" />
+        <CheckBox Name="ShareWarnings" Content="Warnings" IsChecked="{Binding Warnings}" />
+        <CheckBox Name="ShareRegular" Content="Regular lines (what ASync did, step by step)" IsChecked="{Binding Regular}" />
+      </StackPanel>
+      <Border Classes="notice" Name="ShareRegularNote" IsVisible="{Binding Regular}">
+        <TextBlock Classes="small" TextWrapping="Wrap"
+                   Text="Regular lines may contain the names of your files and folders. Untick them if whoever gets the log should not see those." />
+      </Border>
+      <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Errors and warnings can also name a file or folder that had a problem." />
+      <Border Classes="notice error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock Name="ShareLogError" Text="{Binding Error}" TextWrapping="Wrap" />
+      </Border>
+      <StackPanel Classes="footer">
+        <Button Classes="secondary" Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" />
+        <Button Name="ConfirmShareLog" Content="{Binding ConfirmText}" Command="{Binding ShareCommand}" IsDefault="True" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

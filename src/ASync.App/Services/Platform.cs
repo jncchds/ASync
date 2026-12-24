@@ -30,6 +30,9 @@ public interface IPlatformServices
     /// <summary>The native folder picker; null when cancelled.</summary>
     Task<string?> PickFolderAsync(string title, string? startAt);
 
+    /// <summary>Hands a text to the person as a file: the share sheet on a phone, a file dialog on a computer. False when cancelled.</summary>
+    Task<bool> ShareTextAsync(string fileName, string text);
+
     /// <summary>A system notification (best effort: no error when the system has no notification service).</summary>
     void Notify(string title, string message);
 

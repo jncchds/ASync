@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app may hand to another app through the share sheet: only what it put into this cache folder (AndroidPlatform.ShareTextAsync). -->
+<paths>
+  <cache-path name="shared" path="shared/" />
+</paths>

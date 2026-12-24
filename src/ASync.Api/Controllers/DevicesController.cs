@@ -78,6 +78,19 @@ public class DevicesController(
         return await lists.CollectionsAsync(User.UserId(), id, kind, HttpContext.RequestAborted) is { } list ? list : ServiceResult.NotFound("device");
     }
 
+    /// <summary>
+    /// The device's own log with the lines of <paramref name="levels"/> (all without it), asked live; an asleep phone is woken. Nothing is
+    /// stored. 409 when it is offline, too old or has browsing turned off; someone else's device: 404.
+    /// </summary>
+    [HttpGet("{id:guid}/log")]
+    [EnableRateLimiting(RateLimits.Browse)]
+    public async Task<ActionResult<DeviceLogDto>> Log(Guid id, [FromQuery] LogSeverity[]? levels, [FromServices] DeviceLogService logs)
+    {
+        var outcome = await logs.ReadAsync(User.UserId(), id,
+            levels is { Length: > 0 } ? levels : [LogSeverity.Information, LogSeverity.Warning, LogSeverity.Error], HttpContext.RequestAborted);
+        return outcome.Log is { } log ? log : StatusCode(outcome.Status, new { message = outcome.Message });
+    }
+
     private ActionResult<BrowseListing> Answer(BrowseOutcome outcome) =>
         outcome.Listing is { } listing ? listing : StatusCode(outcome.Status, new { message = outcome.Message });
 

@@ -98,6 +98,7 @@ label.checkbox.two-line > span { display: flex; flex-direction: column; gap: 0.1
 .form-row .full { grid-column: 1 / -1; }
 .inline-form { display: flex; gap: 0.5rem; align-items: center; max-width: 420px; }
 .inline-form input { margin: 0; min-width: 0; }
+.device-log { max-height: 50vh; overflow: auto; margin: 0; padding: 0.75rem; font-size: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
 .fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem 0.9rem 0; margin-bottom: 0.75rem; min-width: 0; }
 .fieldset legend { font-size: 0.85rem; padding: 0 0.35rem; }
 /* A box inside a card: a sub-form, a picker, a list to tick. */

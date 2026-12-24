@@ -157,6 +157,7 @@ public static class ServiceRegistration
         services.AddSingleton<IDeviceBrowseChannel, HubDeviceBrowseChannel>();
         services.AddScoped<IDeviceWaker, PushDeviceWaker>();
         services.AddScoped<DeviceBrowseService>();
+        services.AddScoped<DeviceLogService>();
         services.AddScoped<DeviceActivityService>();
         return services.AddScoped<DeviceListService>();
     }

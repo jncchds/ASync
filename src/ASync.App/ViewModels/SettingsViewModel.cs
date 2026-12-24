@@ -143,7 +143,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
             {
                 null => "",
                 { Allowed: true } => $"When you attach a folder in {where}, you can pick its place on this {_shell.Platform.DeviceNoun} instead of typing the path. Nothing is listed unless you ask, and only while this {_shell.Platform.DeviceNoun} is online." +
-                                     (_shell.Platform.Photos is not null ? " The same goes for its photo albums, when you choose what a Photos folder backs up." : ""),
+                                     (_shell.Platform.Photos is not null ? " The same goes for its photo albums, when you choose what a Photos folder backs up." : "") +
+                                     $" You can also read this {_shell.Platform.DeviceNoun}'s log there, on the Devices page.",
                 _ => $"Folder paths for this {_shell.Platform.DeviceNoun} are typed in {where}.",
             };
         }

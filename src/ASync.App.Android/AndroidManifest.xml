@@ -49,6 +49,11 @@
         <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
       </intent-filter>
     </provider>
+    <!-- Share log…: one file handed to the app the person picks in the share sheet. Not exported: only that grant reaches it. -->
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="ua.pp.chds.async.shared"
+              android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
+    </provider>
     <!-- WorkManager's own foreground service, declared with the type Android 14+ requires. -->
     <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync"
              android:exported="false" tools:node="merge" />

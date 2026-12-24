@@ -84,10 +84,10 @@ public sealed record BrowseReply(BrowseListing? Listing = null, DeviceBrowseRefu
 /// <c>ReportBrowse</c>). <paramref name="Allowed"/>: the device's setting; <paramref name="NeedsAllFilesAccess"/>: a phone
 /// that could browse once All files access is on. <paramref name="Media"/>: what the device can read of its photo library;
 /// its albums are listed under the same <paramref name="Allowed"/>. <paramref name="Contacts"/> and <paramref name="Calendars"/>:
-/// the same for its address book and calendars.
+/// the same for its address book and calendars. <paramref name="Log"/>: it can send its log (apps before 1.12 cannot).
 /// </summary>
 public sealed record DeviceBrowseState(bool Allowed, bool NeedsAllFilesAccess = false, MediaAccess Media = MediaAccess.Unsupported,
-    MediaAccess Contacts = MediaAccess.Unsupported, MediaAccess Calendars = MediaAccess.Unsupported);
+    MediaAccess Contacts = MediaAccess.Unsupported, MediaAccess Calendars = MediaAccess.Unsupported, bool Log = false);
 
 /// <summary>Whether the web UI can browse a device's folders now, and if not, why.</summary>
 public enum BrowseAvailability

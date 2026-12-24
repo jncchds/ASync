@@ -119,6 +119,37 @@ public sealed class IosPlatform(IosTreeFactory trees) : IPlatformServices
         return top;
     }
 
+    /// <summary>The system's share sheet with the text as a file.</summary>
+    public Task<bool> ShareTextAsync(string fileName, string text)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "shared");
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); // the last one shared
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, fileName);
+        File.WriteAllText(file, text);
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        UIApplication.SharedApplication.InvokeOnMainThread(() =>
+        {
+            if (Top() is not { View: { } view } top)
+            {
+                done.TrySetResult(false);
+                return;
+            }
+            var sheet = new UIActivityViewController([NSUrl.CreateFileUrl(file, isDir: false, relativeToUrl: null)], null)
+            {
+                CompletionWithItemsHandler = (_, completed, _, _) => done.TrySetResult(completed),
+            };
+            if (sheet.PopoverPresentationController is { } popover) // the iPad shows it as a popover, which needs a place
+            {
+                popover.SourceView = view;
+                popover.SourceRect = new CoreGraphics.CGRect(view.Bounds.GetMidX(), view.Bounds.GetMidY(), 0, 0);
+                popover.PermittedArrowDirections = 0;
+            }
+            top.PresentViewController(sheet, animated: true, completionHandler: null);
+        });
+        return done.Task;
+    }
+
     public string DisplayPath(string location) => IosLocations.Display(location, trees.Home, DeviceNoun);
 
     public bool SupportsBlankScreen => true;

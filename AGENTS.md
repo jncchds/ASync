@@ -1585,6 +1585,10 @@ data sources") belongs to the agent, since the agent answers:
 and `ASYNC_ALLOW_BROWSE=0|false|off|no` (any host, e.g. the Docker image or a service unit) force it off for the
 process: the status says `locked`, the app's checkbox is disabled with the reason, and `set-browsing on` is refused.
 
+**The device's log** (`GET /api/devices/{id}/log?levels=…`, `DeviceLogService`) uses the same connection (the client result `log`), wake-up,
+ownership check and setting; All files access does not matter. `DeviceBrowseState.Log` tells whether the app can send it (1.12). The server
+unpacks the reply with a size limit and stores and logs nothing of it.
+
 **Why this is safe enough.** Browsing shows the owner directory and file *names* (never contents) on their own device,
 which the device already reads as that account, and only to a session of that same person; a device token cannot ask
 (a stolen device token could already read every folder of that device). The device answers only while online and
@@ -2011,6 +2015,15 @@ FileStream (`System.IO.DisableFileLocking`, a runtime option in both projects an
     for the newest 300, follows with `after` once a second while open and not paused, pages back with `before`, and
     filters by level (one drop-down: Debug / Info / Warning / Error, each with the levels above it), source (exact: folders may differ only in case) and text;
     an exception's text is the line's `detail`, shown on demand;
+  - `log-file` (`levels`): the log as one text, gzip (`DeviceLogReply`), for *Share log…* and the web UI's *Log…* (`LogExport`). It reads
+    `AgentOptions.LogFile` and the files it rolled over, oldest first (they hold what came before a crash or a restart), else the ring. An
+    entry is a line with a time and level plus the lines after it; unchecked levels are left out, Debug goes with Information. The newest
+    4 million characters, at most 700 KB packed, so that as Base64 it fits a control message and a hub message (1 MB each). On iOS
+    `AgentOptions.CrashReport` goes along with the errors. The phones write a log file for it (2 MB, two older ones: `Library/Logs/async.log`,
+    Android's `no_backup/logs/async.log`), and iOS's own lines go through `IosLog` to the console **and** that file: use it, not
+    `Console.WriteLine`. `ShareLogViewModel` ticks every level at first and warns while regular lines are ticked that they may contain
+    names of files and folders; `IPlatformServices.ShareTextAsync` is the share sheet (Android: a FileProvider over `cache/shared` only)
+    or a save dialog;
   - `subscribe`: the connection then carries only events: a full `status` first, then `folder` changes, `run-finished`
     with the result, progress twice a second while it moves, `status` on connection or folder-list changes. A
     subscriber that does not keep up loses its oldest events (bounded channel of 256) instead of slowing the agent.

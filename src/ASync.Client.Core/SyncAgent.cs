@@ -305,6 +305,9 @@ public sealed class SyncAgent : IAsyncDisposable
     /// </summary>
     public Browse.DeviceBrowser? Browser { get; init; }
 
+    /// <summary>Reads this device's log for the web UI, under the same setting as browsing. Null: it does not offer it.</summary>
+    public Func<DeviceLogRequest, DeviceLogReply>? ReadLog { get; init; }
+
     /// <summary>
     /// The device's photo library (task 19): what its Photos folders back up, and the albums the web UI asks for. Null: none (computers,
     /// the CLI agent): their Photos folders fail with a message, and they report <see cref="MediaAccess.Unsupported"/>.
@@ -419,6 +422,7 @@ public sealed class SyncAgent : IAsyncDisposable
     /// <summary>The browsing state with what the device can read of its photo library, contacts and calendars.</summary>
     private DeviceBrowseState BrowseState(Browse.DeviceBrowser browser) => browser.State with
     {
+        Log = ReadLog is not null,
         Media = AccessOf(Media is { } m ? () => m.Access : null),
         Contacts = AccessOf(Contacts is { } c ? () => c.Access : null),
         Calendars = AccessOf(Calendars is { } k ? () => k.Access : null),
@@ -953,6 +957,14 @@ public sealed class SyncAgent : IAsyncDisposable
                 var reply = ListCollections(request);
                 _logger.LogInformation("{Kind} for the web UI: {Result}", request.Kind, reply.Collections is { } c ? $"{c.Count} listed" : reply.Refusal.ToString());
                 return reply;
+            }));
+        if (Browser is { } allowed && ReadLog is { } read)
+            _hub.On<DeviceLogRequest, DeviceLogReply>("log", request => Task.Run(() =>
+            {
+                if (!allowed.State.Allowed) return new DeviceLogReply(Refusal: DeviceBrowseRefusal.TurnedOff, Message: "Browsing from the web is turned off on this device.");
+                _logger.LogInformation("The web UI asked for this device's log.");
+                try { return read(request); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new DeviceLogReply(Refusal: DeviceBrowseRefusal.Unreadable, Message: $"The log could not be read: {e.Message}"); }
             }));
         _hub.Reconnecting += e =>
         {

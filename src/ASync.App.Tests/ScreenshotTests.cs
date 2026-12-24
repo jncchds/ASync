@@ -96,6 +96,8 @@ public class ScreenshotTests
         await f.Shell.OpenLogCommand.ExecuteAsync(null);
         await Until(() => f.Shell.Open<LogViewModel>() is { Lines.Count: > 0 });
         await Both(window, "log");
+        f.Shell.Push(new ShareLogViewModel(f.Shell));
+        await Both(window, "share-log");
     }
 
     private static async Task Both(Window window, string name)

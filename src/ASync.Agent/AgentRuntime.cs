@@ -21,6 +21,10 @@ public sealed record AgentOptions
     public bool WaitForIdentity { get; init; }
     /// <summary>A system-wide service (Windows: its pipe is for SYSTEM and administrators).</summary>
     public bool SystemService { get; init; }
+    /// <summary>The file the host writes the log to, for <see cref="LogExport"/>; null: only what is in memory is sent.</summary>
+    public string? LogFile { get; init; }
+    /// <summary>A file with crash reports that goes along with the log's errors (the iPhone's).</summary>
+    public string? CrashReport { get; init; }
     /// <summary>How often to look for a new identity while waiting.</summary>
     public TimeSpan IdentityPollInterval { get; init; } = TimeSpan.FromSeconds(5);
     /// <summary>How often to ask the server which of this device's folders are overdue or failing.</summary>
@@ -186,6 +190,12 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
     public ActivityLog Activity { get; } = new();
 
     public Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) => Task.FromResult(Activity.Query(query));
+
+    /// <summary>The log as a text to share or send (the <c>log-file</c> operation).</summary>
+    public Task<DeviceLogReply> LogFileAsync(DeviceLogRequest request, CancellationToken ct) => Task.Run(() => ReadLog(request), ct);
+
+    private DeviceLogReply ReadLog(DeviceLogRequest request) =>
+        new LogExport(_options.LogFile, Activity, _options.Version, _options.CrashReport).Read(request.Levels ?? []);
 
     // ── Browsing from the web UI ──────────────────────────────────────────────
 
@@ -394,6 +404,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             Browser = _options.Browse is { } scope
                 ? new DeviceBrowser(scope is DesktopBrowseScope desktop ? desktop.Hiding(_store.Root) : scope, () => BrowsingAllowed)
                 : null,
+            ReadLog = _options.Browse is null ? null : ReadLog,
         };
         agent.StatusChanged += () => Publish(StatusEvent());
         agent.BrowseRequested += () => Interlocked.Exchange(ref _lastBrowseTicks, DateTimeOffset.UtcNow.UtcTicks);

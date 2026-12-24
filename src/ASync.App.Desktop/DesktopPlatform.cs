@@ -54,6 +54,22 @@ internal sealed class DesktopPlatform(Func<TopLevel?> topLevel, DesktopOptions o
         return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
     }
 
+    /// <summary>A computer has no share sheet: the person says where to save the file.</summary>
+    public async Task<bool> ShareTextAsync(string fileName, string text)
+    {
+        if (topLevel() is not { StorageProvider: { CanSave: true } storage }) throw new InvalidOperationException("This computer offers no file dialog.");
+        using var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save the log", SuggestedFileName = fileName, DefaultExtension = "txt",
+            FileTypeChoices = [FilePickerFileTypes.TextPlain],
+        });
+        if (file is null) return false;
+        await using var stream = await file.OpenWriteAsync();
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(text);
+        return true;
+    }
+
     public void Notify(string title, string message)
     {
         if (OperatingSystem.IsLinux()) Start("notify-send", "--app-name=ASync", "--icon=folder-sync", title, message);

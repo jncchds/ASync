@@ -128,6 +128,71 @@ public class LogTests
         Assert.Null(f.Shell.Open<LogViewModel>());
     }
 
+    [Fact]
+    public async Task ShareLog_SendsEverythingAtFirst_AndOnlyWhatIsTicked()
+    {
+        var (f, log) = await OpenAsync(a =>
+        {
+            a.Log.Write(LogSeverity.Information, "Docs", "Uploading secret.pdf");
+            a.Log.Write(LogSeverity.Error, "agent", "It broke");
+        });
+        await using var _ = f;
+        f.Platform.Phone = true;
+
+        log.ShareCommand.Execute(null);
+        var share = f.Shell.Open<ShareLogViewModel>()!;
+        Assert.Equal((true, true, true, "Share…"), (share.Errors, share.Warnings, share.Regular, share.ConfirmText));
+        f.Platform.ShareCancelled = true;
+        await share.ShareCommand.ExecuteAsync(null);
+        Assert.NotNull(f.Shell.Open<ShareLogViewModel>()); // cancelled: still there
+        Assert.Contains("secret.pdf", f.Platform.Shared.Single().Text);
+
+        f.Platform.ShareCancelled = false;
+        share.Regular = false;
+        await share.ShareCommand.ExecuteAsync(null);
+        Assert.Null(f.Shell.Open<ShareLogViewModel>());
+        Assert.NotNull(f.Shell.Open<LogViewModel>());
+        Assert.DoesNotContain("secret.pdf", f.Platform.Shared.Last().Text);
+        Assert.Contains("It broke", f.Platform.Shared.Last().Text);
+        Assert.StartsWith("ASync log ", f.Platform.Shared.Last().Name);
+
+        share.Errors = share.Warnings = false;
+        Assert.False(share.ShareCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ShareLog_AnOldAgent_SaysSo()
+    {
+        var (f, log) = await OpenAsync();
+        await using var _ = f;
+        log.ShareCommand.Execute(null);
+        var share = f.Shell.Open<ShareLogViewModel>()!;
+        f.Agent.Fail = new ControlException("Unknown operation \"log-file\".");
+        await share.ShareCommand.ExecuteAsync(null);
+        Assert.Equal("Unknown operation \"log-file\".", share.Error);
+        Assert.Empty(f.Platform.Shared);
+    }
+
+    [AvaloniaFact]
+    public async Task ShareLog_WarnsAboutNames_WhileRegularLinesAreTicked()
+    {
+        var f = new ShellFixture();
+        await using var _ = f;
+        f.Platform.Phone = true;
+        f.Start(Statuses.Connected());
+        var window = new Window { Width = 360, Height = 740, Content = new ShellView { DataContext = f.Shell } };
+        window.Show();
+        await Pump(() => f.Shell.Status is not null);
+        var share = new ShareLogViewModel(f.Shell);
+        f.Shell.Push(share);
+        await Pump(() => window.GetVisualDescendants().OfType<Border>().Any(b => b.Name == "ShareRegularNote"));
+        var note = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ShareRegularNote");
+        Assert.True(note.IsVisible);
+        share.Regular = false;
+        Assert.False(note.IsVisible);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public async Task TheView_ListsTheLines_AndTheLevelButtonsFilter()
     {

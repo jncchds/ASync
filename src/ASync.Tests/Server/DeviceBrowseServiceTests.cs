@@ -32,6 +32,10 @@ public class DeviceBrowseServiceTests
         public Task<CollectionsReply> CollectionsAsync(string connectionId, CollectionsRequest request, CancellationToken ct) =>
             Collections(request, ct);
 
+        public Func<DeviceLogRequest, CancellationToken, Task<DeviceLogReply>> Log { get; set; } =
+            (_, _) => Task.FromResult(new DeviceLogReply(DeviceLogLimits.Pack("a line\n")));
+        public Task<DeviceLogReply> LogAsync(string connectionId, DeviceLogRequest request, CancellationToken ct) => Log(request, ct);
+
         public Func<BrowseRequest, CancellationToken, Task<BrowseReply>> Answer { get; set; } =
             (r, _) => Task.FromResult(new BrowseReply(new BrowseListing(r.Path ?? "/home/me", "/home", [], [], 0, [])));
         public readonly List<(string Connection, BrowseRequest Request)> Calls = [];

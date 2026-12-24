@@ -84,7 +84,7 @@ public static class FileProviderDomains
             LastProblem = $"app group: {e.Message}";
         }
         var decision = AppGroupSupport.Decide(home, group, writable, OperatingSystem.IsIOSVersionAtLeast(16));
-        Console.WriteLine($"ASync: {decision.Why}");
+        IosLog.Write(decision.Why);
         return (decision, decision.StoreDirectory);
     }
 
@@ -177,7 +177,7 @@ public static class FileProviderDomains
     {
         _registered = id;
         _domain = domain;
-        Console.WriteLine($"ASync: File Provider domain {domain.DisplayName} registered");
+        IosLog.Write($"File Provider domain {domain.DisplayName} registered");
         RemoveDomains(keep: id); // an earlier enrollment's
         CheckEnabled(id);
     }
@@ -217,11 +217,11 @@ public static class FileProviderDomains
             foreach (var d in domains ?? [])
             {
                 if (d.Identifier == keep) continue;
-                Console.WriteLine($"ASync: File Provider domain {d.DisplayName}: asking iOS to remove it");
+                IosLog.Write($"File Provider domain {d.DisplayName}: asking iOS to remove it");
                 NSFileProviderManager.RemoveDomain(d, e =>
                 {
                     if (e is not null) Problem($"removeDomain: {e.LocalizedDescription}");
-                    else Console.WriteLine($"ASync: File Provider domain {d.DisplayName} removed");
+                    else IosLog.Write($"File Provider domain {d.DisplayName} removed");
                 });
             }
             if (keep is null) (_registered, _domain) = (null, null);
@@ -324,7 +324,7 @@ public static class FileProviderDomains
     private static void Problem(string message)
     {
         LastProblem = message;
-        Console.WriteLine($"ASync: File Provider: {message}");
+        IosLog.Write($"File Provider: {message}");
     }
 
     private static void TryDelete(string path)

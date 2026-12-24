@@ -107,6 +107,7 @@ public sealed class InProcessAgentConnector(IControlHandler agent, ControlEventH
         public Task<FolderAddedDto> JoinFolderAsync(int folderId, string path, MirrorDirection? direction, string[]? excludes, CancellationToken ct) =>
             Call(() => agent.JoinFolderAsync(folderId, Need(path, "join-folder", "path"), direction, excludes, ct), ct);
         public Task<LogPageDto> LogsAsync(LogQueryDto query, CancellationToken ct) => Call(() => agent.LogsAsync(query, ct), ct);
+        public Task<DeviceLogReply> LogFileAsync(DeviceLogRequest request, CancellationToken ct) => Call(() => agent.LogFileAsync(request, ct), ct);
         public Task<string> SetExcludesAsync(int folderId, string[] excludes, CancellationToken ct) =>
             Call(() => agent.SetExcludesAsync(folderId, excludes ?? throw new ControlException("\"set-excludes\" needs excludes."), ct), ct);
         public Task<string> LeaveFolderAsync(int folderId, CancellationToken ct) => Call(() => agent.LeaveFolderAsync(folderId, ct), ct);

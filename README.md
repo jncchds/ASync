@@ -229,6 +229,10 @@ Nothing is stored: the server passes the listing from the device to your browser
 (not other people, admins included, and not devices themselves). To turn it off for a device: *Settings → Allow browsing
 folders from the web* in the desktop or Android app, or `async-cli browsing --off`; `async-cli run --no-browse` or
 `ASYNC_ALLOW_BROWSE=0` (e.g. in the Docker image's environment) keeps it off for that agent, whatever the setting.
+**A device's log:** *Devices → ⋯ → Log…* asks a device for its own log (errors, warnings, regular lines), to read there or
+download. It works like browsing: the device must be online or can be woken, only the owner can ask, the server keeps nothing, and the
+same setting turns it off. A phone does not need All files access for it. The device's app or agent must be 1.12 or newer.
+
 An agent's own config directory (the Docker image's `/config`, which holds the device's key) is never offered as a
 starting point.
 
@@ -763,6 +767,10 @@ same one as `async-cli service install`), so it carries on with the window close
   following; *Older lines* pages back. The agent keeps its last 5,000 lines in memory since it started; the full history
   is in its log file or the system's log (see [As a background service](#as-a-background-service-linux-windows-macos)).
   The Android and iOS apps have the same page (their agent runs in the app, so it holds the lines since the app started).
+  *Share log…* makes a text file of the log: on a phone it opens the system's share sheet, on a computer it asks where to save. Choose
+  errors, warnings and regular lines (all are ticked). **Regular lines may contain the names of your files and folders**; errors and
+  warnings can name a file that had a problem. On phones, Windows and macOS it also has what was written before the app or agent last
+  started (up to 6 MB is kept on a phone, the newest 4 million characters are shared), and on an iPhone the crash report.
   In a narrow window the top bar's *Web UI*, *Log* and *Settings* buttons show only their icons.
 
 <p>

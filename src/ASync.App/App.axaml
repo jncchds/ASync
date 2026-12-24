@@ -38,6 +38,7 @@
     <DataTemplate DataType="vm:AddFolderViewModel"><views:AddFolderView /></DataTemplate>
     <DataTemplate DataType="vm:SelectionViewModel"><views:SelectionView /></DataTemplate>
     <DataTemplate DataType="vm:SelectionListViewModel"><views:SelectionListView /></DataTemplate>
+    <DataTemplate DataType="vm:ShareLogViewModel"><views:ShareLogView /></DataTemplate>
     <DataTemplate DataType="vm:SyncChoiceViewModel"><views:SyncChoiceView /></DataTemplate>
     <DataTemplate DataType="vm:ConnectingViewModel">
       <StackPanel Margin="24,64" Spacing="8" HorizontalAlignment="Center" MaxWidth="420">

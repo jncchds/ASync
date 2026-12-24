@@ -192,6 +192,20 @@ export interface BrowseListing {
 export const browseDevice = (id: string, path?: string, files = true) =>
   api.get<BrowseListing>(`/devices/${id}/browse`, { params: { path: path || undefined, files } }).then(r => r.data)
 
+// ── A device's own log ───────────────────────────────────────────────────────
+
+/** Information brings Debug lines along, where a device writes them. */
+export type DeviceLogLevel = 'Information' | 'Warning' | 'Error'
+
+export interface DeviceLog {
+  text: string
+  /** Older lines were left out. */
+  truncated: boolean
+}
+
+export const fetchDeviceLog = (id: string, levels: DeviceLogLevel[]) =>
+  api.get<DeviceLog>(`/devices/${id}/log`, { params: new URLSearchParams(levels.map(l => ['levels', l])) }).then(r => r.data)
+
 // ── Folder presets ───────────────────────────────────────────────────────────
 
 /** Where a preset's folder starts on the device. */

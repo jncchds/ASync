@@ -4,6 +4,7 @@ import {
   getDevices, getEnrollments, reclaimDevice, renameDevice, revokeDevice, setDeviceMayAddFolders, testDevicePush, type Device,
 } from '../api'
 import AddDeviceDialog from '../components/AddDeviceDialog'
+import DeviceLogDialog from '../components/DeviceLogDialog'
 import { Dialog } from '../components/ui/Dialog'
 import { Empty, ErrorMessage, Loading } from '../components/ui/Feedback'
 import { InfoTip } from '../components/ui/InfoTip'
@@ -30,7 +31,7 @@ function ConditionsCell({ d }: { d: Device }) {
   const network = networkText(s)
   const power = powerText(s)
   return (
-    <span title={s.reportedAt ? `As of , its last sync or wake-up` : undefined}>
+    <span title={s.reportedAt ? `As of ${formatDate(s.reportedAt)}, its last sync or wake-up` : undefined}>
       {[network, power].filter(Boolean).join(' · ') || '—'}
       {s.reportedAt && <span className="hint row-sub">{relativeTime(s.reportedAt)}</span>}
     </span>
@@ -47,6 +48,8 @@ export default function Devices() {
   /** The device whose Details… or Reclaim… dialog is open. */
   const [details, setDetails] = useState<string | null>(null)
   const [reclaiming, setReclaiming] = useState<string | null>(null)
+  /** The device whose Log… is open. */
+  const [logging, setLogging] = useState<string | null>(null)
   const action = useAction(list.reload)
 
   const rename = async (device: Device) => {
@@ -75,6 +78,7 @@ export default function Devices() {
   const earlierFor = (d: Device) => (devices ?? []).filter(x => x.id !== d.id && x.platform === d.platform && !x.replacedById)
   const detailsOf = active.find(x => x.id === details)
   const reclaimOf = active.find(x => x.id === reclaiming)
+  const logOf = active.find(x => x.id === logging)
 
   return (
     <>
@@ -91,6 +95,7 @@ export default function Devices() {
       )}
       {detailsOf && <DetailsDialog key={detailsOf.id} device={detailsOf} onClose={() => setDetails(null)}
         onChanged={allowed => list.setData(l => l && [l[0].map(d => d.id === detailsOf.id ? { ...d, mayAddFolders: allowed } : d), l[1]])} />}
+      {logOf && <DeviceLogDialog key={logOf.id} device={logOf} onClose={() => setLogging(null)} />}
       {reclaimOf && (
         <ReclaimDialog key={reclaimOf.id} device={reclaimOf} choices={earlierFor(reclaimOf)} onCancel={() => setReclaiming(null)}
           onReclaimed={earlier => {
@@ -120,6 +125,7 @@ export default function Devices() {
                       <button className="secondary small" onClick={() => void rename(d)}>Rename</button>
                       <MoreMenu items={[
                         { label: 'Details…', onClick: () => setDetails(d.id) },
+                        { label: 'Log…', onClick: () => setLogging(d.id), title: `What ASync wrote into its log on ${d.name}` },
                         d.push?.enabled && { label: 'Send wake-up', onClick: () => void wake(d), title: `Wakes ${d.name} through ${d.push.host}; it syncs its folders` },
                         earlierFor(d).length > 0 && { label: 'Reclaim…', onClick: () => setReclaiming(d.id),
                           title: `After reinstalling the app: make ${d.name} the device it was before, with its folders and backups` },
@@ -169,7 +175,7 @@ function DetailsDialog({ device: d, onChanged, onClose }: { device: Device; onCh
         {d.status?.reportedAt && <><dt>Reported</dt><dd title={formatDate(d.status.reportedAt)}>{relativeTime(d.status.reportedAt)}, with its last sync or wake-up</dd></>}
         <dt>Sync attempts</dt>
         <dd>
-          <Link to={`/log?source=device:`}>In your log</Link>
+          <Link to={`/log?source=device:${d.id}`}>In your log</Link>
           <InfoTip>
             Every sync, also those that did not start (waiting for Wi-Fi or the charger, another device busy) and every wake-up,
             with what started it and the network and battery then.

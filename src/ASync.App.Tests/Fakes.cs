@@ -161,6 +161,14 @@ internal sealed class FakeAgent : IAgentConnector, IAgentSession
         return Fail is { } e ? Task.FromException<LogPageDto>(e) : Task.FromResult(Log.Query(query));
     }
 
+    public CallLog<LogSeverity[]> LogFiles { get; } = new();
+
+    public Task<DeviceLogReply> LogFileAsync(DeviceLogRequest request, CancellationToken ct)
+    {
+        LogFiles.Add(request.Levels);
+        return Fail is { } e ? Task.FromException<DeviceLogReply>(e) : Task.FromResult(new ASync.Agent.LogExport(null, Log, "1.2.3").Read(request.Levels));
+    }
+
     // ── Photos ──────────────────────────────────────────────────────
 
     /// <summary>What <c>media-library</c> answers.</summary>
@@ -361,6 +369,15 @@ internal sealed class FakePlatform : IPlatformServices
     {
         Opened.Add("folder " + path);
         return Task.CompletedTask;
+    }
+
+    public CallLog<(string Name, string Text)> Shared { get; } = new();
+    public bool ShareCancelled { get; set; }
+
+    public Task<bool> ShareTextAsync(string fileName, string text)
+    {
+        Shared.Add((fileName, text));
+        return Task.FromResult(!ShareCancelled);
     }
 
     public Task<string?> PickFolderAsync(string title, string? startAt) => Task.FromResult(NextPick);

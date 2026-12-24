@@ -91,7 +91,7 @@ public sealed class IosShellApp : App
             {
                 if (e is ProtocolActivatedEventArgs { Uri: var uri })
                 {
-                    Console.WriteLine($"ASync: opened {uri.Scheme}://{uri.Host}");
+                    IosLog.Write($"opened {uri.Scheme}://{uri.Host}");
                     // async://sync: "Back up now" from Shortcuts (Open URL, also in automations) or another app.
                     if (uri.Scheme == "async" && uri.Host == "sync") IosBackground.RunAllNow("async://sync");
                     else OpenLink(uri.OriginalString);
