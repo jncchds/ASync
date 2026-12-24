@@ -1,6 +1,6 @@
 namespace ASync.Contracts;
 
-// ── Files, versions and trash of Mirror/TwoWay folders (web UI, plain layout) ─
+// ── Files, versions and trash of Mirror/TwoWay folders, current files of open-layout Backup folders (web UI) ─
 
 /// <summary>
 /// An entry of a plain folder's directory on the storage. <paramref name="Versions"/> counts the file's earlier
