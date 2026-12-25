@@ -28,7 +28,7 @@ public sealed class LogExport(string? logFile, ActivityLog activity, string vers
             var (text, read) = End(file, bytes);
             bytes -= read;
             var of = new List<EarlierLine>();
-            foreach (var line in text.Split('\n'))
+            foreach (var line in text.ReplaceLineEndings("\n").Split('\n')) // Windows: \r\n
             {
                 if (LevelOf(line) is not { } level)
                 {

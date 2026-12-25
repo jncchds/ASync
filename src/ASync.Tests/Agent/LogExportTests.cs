@@ -67,8 +67,10 @@ public class LogExportTests
         Assert.DoesNotContain("a line", text);
     }
 
-    [Fact]
-    public void AnAppThatStartsAgain_ShowsWhatTheFileHad_UnderTheSameSources()
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")] // Windows
+    public void AnAppThatStartsAgain_ShowsWhatTheFileHad_UnderTheSameSources(string newLine)
     {
         using var dir = new TempDir();
         var log = Path.Combine(dir.Path, "async.log");
@@ -80,7 +82,7 @@ public class LogExportTests
             System.IO.IOException: boom
                at X
 
-            """);
+            """.ReplaceLineEndings(newLine));
         var earlier = LogExport.Earlier(log);
         Assert.Equal(3, earlier.Count);
         Assert.Single(LogExport.Earlier(log, most: 1));
