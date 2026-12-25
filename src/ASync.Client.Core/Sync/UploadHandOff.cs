@@ -199,7 +199,11 @@ public sealed class GatewayHandOff(AsyncApiClient api, int folderId, IStorageBac
                     if (!await TakeReadAsync()) return taken;
             }
             while (reading.Count > 0)
+            {
+                // What is ready does not wait for the last ones, which may take long.
+                if (batch.Count > 0 && !reading.Any(r => r.Content.IsCompleted) && !await SendAsync(batch, taken, ct)) return taken;
                 if (!await TakeReadAsync()) return taken;
+            }
             if (batch.Count > 0) await SendAsync(batch, taken, ct);
             return taken;
         }

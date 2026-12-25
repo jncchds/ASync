@@ -112,8 +112,8 @@ public sealed class GatewayHandOffTests : IDisposable
         var phone = NewPhone();
         var slow = new TaskCompletionSource();
         var offer = HandOff(phone).OfferAsync(Files(30), path => path == "003.jpg" ? new SlowStream(slow.Task) : new MemoryStream(new byte[10]), CancellationToken.None);
-        for (var i = 0; i < 500 && phone.Queued.Count < 24; i++) await Task.Delay(20);
-        Assert.InRange(phone.Queued.Count, 24, 29);
+        for (var i = 0; i < 500 && phone.Queued.Count < 29; i++) await Task.Delay(20);
+        Assert.Equal(29, phone.Queued.Count);
         Assert.DoesNotContain(phone.Queued, q => q.Path == "003.jpg");
         Assert.Equal("001.jpg", phone.Queued[0].Path); // alone and first, so that something is on its way at once
 
@@ -128,7 +128,7 @@ public sealed class GatewayHandOffTests : IDisposable
         var phone = NewPhone();
         using var stop = new CancellationTokenSource();
         var offer = HandOff(phone).OfferAsync(Files(30), path => path == "003.jpg" ? new SlowStream(new TaskCompletionSource().Task) : new MemoryStream(new byte[10]), stop.Token);
-        for (var i = 0; i < 500 && phone.Queued.Count < 24; i++) await Task.Delay(20);
+        for (var i = 0; i < 500 && phone.Queued.Count < 29; i++) await Task.Delay(20);
         stop.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => offer.WaitAsync(TimeSpan.FromSeconds(20)));
         Assert.Equal(phone.Queued.Select(q => q.Body).Order(), Directory.GetFiles(phone.SpoolDirectory).Order());
