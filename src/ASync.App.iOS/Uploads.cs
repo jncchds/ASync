@@ -77,6 +77,7 @@ public static class IosUploadWork
         }
         var longest = new CancellationTokenSource(IosWake.Longest); // not disposed: it only ends
         IosAgent.EnsureStarted();
+        _runtime?.Resume();
         var work = Task.Run(async () =>
         {
             // The session tells its results and then "all told", before or after this call.

@@ -403,7 +403,7 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
             else
             {
                 submitted.Add((request, at));
-                log($"Background: {request.Kind} task not before {at:HH:mm} ({request.DelayMinutes} min){(request.RequiresExternalPower ? ", on external power" : "")}.");
+                log($"Background: {request.Kind} task not before {TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone):HH:mm} ({request.DelayMinutes} min){(request.RequiresExternalPower ? ", on external power" : "")}.");
             }
         }
         foreach (var kind in changes.Cancel)
@@ -666,6 +666,8 @@ public sealed class IosBackgroundCoordinator(IIosTaskScheduler tasks, IIosRemind
 /// files") and the assertion ends, as iOS requires.
 /// iOS kills an app that has not ended it a few seconds after that, and calls the handler on the main thread. So the stopping
 /// happens on another thread, and the assertion ends after <paramref name="stopLimit"/> (1 s) even when that is not done yet.
+/// During a background task (<see cref="Slot"/>) none of this applies: the task has minutes of its own, and iOS says when they end. The
+/// background time ends earlier (5 minutes at most), and stopping the runs then gave the rest of the task away.
 /// </summary>
 /// <param name="keptAlive">iOS lets the app go on for another reason (<see cref="IosContinuedSync"/>): the runs are not stopped.</param>
 public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive, Func<int> cancelRuns, Action<string> log, TimeSpan? stopLimit = null,
@@ -674,6 +676,26 @@ public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive,
     private readonly Action<string> _warn = warn ?? log;
     private readonly Lock _gate = new();
     private object? _handle;
+    private int _slots;
+
+    /// <summary>iOS runs a background task of the app until this is disposed (before iOS is told that the task is done).</summary>
+    public IDisposable Slot()
+    {
+        lock (_gate) _slots++;
+        return new SlotEnd(this);
+    }
+
+    private sealed class SlotEnd(RunKeeper keeper) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) != 0) return;
+            lock (keeper._gate) keeper._slots--;
+            keeper.Update(); // runs that go on have the usual background time from here
+        }
+    }
 
     public bool Holding
     {
@@ -686,7 +708,7 @@ public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive,
         lock (_gate)
         {
             var active = anyActive();
-            if (active && _handle is null) _handle = system.Begin("async-runs", Expired);
+            if (active && _handle is null && _slots == 0) _handle = system.Begin("async-runs", Expired);
             else if (!active && _handle is { } handle)
             {
                 _handle = null;
@@ -699,8 +721,9 @@ public sealed class RunKeeper(IBackgroundAssertion system, Func<bool> anyActive,
     {
         // Taken before the stopping: runs that end meanwhile call Update, which must not end it a second time.
         object? handle;
-        lock (_gate) (handle, _handle) = (_handle, null);
-        if (keptAlive?.Invoke() == true)
+        bool inSlot;
+        lock (_gate) (handle, _handle, inSlot) = (_handle, null, _slots > 0);
+        if (inSlot || keptAlive?.Invoke() == true)
         {
             if (handle is not null) system.End(handle);
             return;

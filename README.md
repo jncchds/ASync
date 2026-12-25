@@ -1112,7 +1112,8 @@ iOS, not the app, decides when an app may run in the background. ASync asks for 
   usually at night while the iPhone charges). ASync asks for them at the folders' shortest interval (at least 15 minutes), but
   iOS chooses: a few times a day for apps you use, less for apps you rarely open, **none in Low Power Mode**, none when
   *Settings › General › Background App Refresh* is off for ASync, and **none after you close ASync from the app switcher**
-  (until you open it again). A run that does not finish in its slot stops cleanly; large files continue where they stopped.
+  (until you open it again). A run uses its slot until iOS ends it, then stops cleanly; large files continue where they stopped. The activity
+  log says how long each slot was, what iOS still has to upload, and how much space is free: with little space, less can wait.
 - **iOS downloads for ASync:** files over 4 MB that a two-way folder or mirror still has to fetch when you leave the app are fetched by iOS too; they
   appear in the folder the next time iOS wakes ASync or you open it.
 - **A sync you start** (*Sync now*) goes on after you leave the app on iOS 26 and later: iOS shows how far it is, and you can stop it there.

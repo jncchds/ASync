@@ -85,6 +85,9 @@ public sealed record AgentOptions
     /// <summary>The system's uploads, which go on while the app is suspended (iOS); null: the runs do all uploads.</summary>
     public ASync.Client.Core.Sync.ISystemUploads? SystemUploads { get; init; }
 
+    /// <summary>See <see cref="SyncAgent.RestAfterSystemStop"/> (iOS).</summary>
+    public bool RestAfterSystemStop { get; init; }
+
     /// <summary>The device's contacts and calendars for Contacts and Calendars folders (Android's providers); null: none.</summary>
     public ASync.Client.Core.Collections.IContactsSource? Contacts { get; init; }
     public ASync.Client.Core.Collections.ICalendarSource? Calendars { get; init; }
@@ -401,7 +404,7 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
             AllowMassDeletion = _options.AllowMassDeletion, LocalTrees = _options.LocalTrees, Conditions = _options.Conditions,
             SettleTime = _options.SettleTime, RunAtStart = _options.RunAtStart, RunOnInterval = _options.RunOnInterval,
             FullRescanConditions = _options.FullRescanConditions,
-            Media = _options.Media, MediaSource = _options.MediaSource, SystemUploads = _options.SystemUploads,
+            Media = _options.Media, MediaSource = _options.MediaSource, SystemUploads = _options.SystemUploads, RestAfterSystemStop = _options.RestAfterSystemStop,
             Contacts = _options.Contacts, Calendars = _options.Calendars, ContactsSource = _options.ContactsSource, CalendarsSource = _options.CalendarsSource,
             // The config directory (the device's key; the Docker image's /config volume) is never offered as a starting point.
             Browser = _options.Browse is { } scope
@@ -634,6 +637,9 @@ public sealed class AgentRuntime : IControlHandler, IAsyncDisposable
 
     /// <summary>Starts an automatic run of every folder (the app was opened).</summary>
     public void TriggerAll(string reason) => _agent?.TriggerAll(reason);
+
+    /// <summary>The app has time again after the system stopped its runs (<see cref="SyncAgent.Resume"/>).</summary>
+    public void Resume() => _agent?.Resume();
 
     /// <summary>Stops running runs (all, or one folder's); returns how many. <paramref name="cause"/>: see <see cref="SyncAgent.CancelRuns"/>.</summary>
     public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person, string? why = null) => _agent?.CancelRuns(folderId, cause, why) ?? 0;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using ASync.Contracts;
@@ -503,21 +504,28 @@ public sealed class FolderSyncer
         }
         Progress?.Step("Handing new files to the system");
         HashSet<string> taken;
-        string? reading = null;
-        try { taken = (await handOff.OfferAsync(offer, path => OpenLocal(reading = path), ct)).ToHashSet(StringComparer.Ordinal); }
+        var opened = new ConcurrentQueue<string>(); // several are read at once
+        Stream Open(string path)
+        {
+            opened.Enqueue(path);
+            return OpenLocal(path);
+        }
+        try { taken = (await handOff.OfferAsync(offer, Open, ct)).ToHashSet(StringComparer.Ordinal); }
         catch (OperationCanceledException) when (_options.Next is { } next)
         {
-            var had = next.Interrupted(handOff, [.. offer.Skip(known)], reading);
+            var had = next.Interrupted(handOff, [.. offer.Skip(known)], opened);
             Progress?.HandedOver(had);
             throw;
         }
-        Progress?.HandedOver(taken.Count);
+        // Files that wait for room are not the system's yet: not counted, and offered again.
+        var waiting = handOff.Waiting.ToHashSet(StringComparer.Ordinal);
+        Progress?.HandedOver(taken.Count - waiting.Count);
         result.Pending.UnionWith(taken);
         _uploadedSinceOffer = false;
         // With room left, what was not taken cannot be (unreadable now, too large for the server): not asked again in this run.
         if (handOff.HasRoom) _notHandedOver.UnionWith(offer.Skip(known).Select(o => o.Path).Where(o => !taken.Contains(o)));
-        _options.Next?.Set(offer.Skip(known).Where(o => !taken.Contains(o.Path) && !_notHandedOver.Contains(o.Path)));
-        Progress?.Detail(Count(taken.Count, "file"));
+        _options.Next?.Set(offer.Skip(known).Where(o => waiting.Contains(o.Path) || !taken.Contains(o.Path) && !_notHandedOver.Contains(o.Path)));
+        Progress?.Detail(Count(taken.Count - waiting.Count, "file") + (waiting.Count > 0 ? $", {waiting.Count:N0} waiting for room" : ""));
         if (taken.Count < offer.Count - known) Progress?.Step("Uploading the rest");
         return taken;
     }

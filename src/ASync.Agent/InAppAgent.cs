@@ -43,6 +43,7 @@ public sealed class InAppAgent
     /// <summary>The app came to the front (also at launch): run every folder, as a desktop agent does at start.</summary>
     public void AppOpened()
     {
+        Runtime.Resume();
         if (!Runtime.FoldersLoaded)
         {
             _openPending = true;

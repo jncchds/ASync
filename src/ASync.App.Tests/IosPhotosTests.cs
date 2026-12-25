@@ -607,6 +607,23 @@ public sealed class IosPhotosTests : IDisposable
     }
 
     [Fact]
+    public void OnlyARealChangeOfTheLibrary_IsAReasonToBackUp()
+    {
+        Photos(3);
+        _kit.Album("A", "Holiday", smart: false, subtype: 2, "P001/L0/001");
+        var library = Library();
+        Assert.True(library.ChangedSinceAsked()); // what happened before the app started is not known
+        Assert.False(library.ChangedSinceAsked()); // PhotoKit tells a change when iCloud sent a photo to be read
+        _kit.Update("P002/L0/001", a => a with { Modified = March.AddDays(1) });
+        Assert.True(library.ChangedSinceAsked());
+        _kit.RemoveFromAlbum("A", "P001/L0/001");
+        Assert.True(library.ChangedSinceAsked());
+        Photos(1);
+        Assert.True(library.ChangedSinceAsked());
+        Assert.False(library.ChangedSinceAsked());
+    }
+
+    [Fact]
     public void PhotosFolders_AreInTheBackgroundTasksPlan()
     {
         var photos = Folder() with { FolderId = 9 };

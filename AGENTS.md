@@ -3075,7 +3075,14 @@ changes in `IosAgent.cs`.
 - **Transfers that outlive a run:** `RunKeeper` holds `UIApplication.beginBackgroundTask` while any folder runs (whoever started
   it), so leaving the app does not freeze a run at once; when iOS says the time is up, the runs are cancelled cleanly and the
   assertion ends (iOS kills apps that do not). Resumable uploads and downloads ("Large files") continue at the next run.
-  What iOS may go on with while the app is suspended is in "iOS uploads by the system" below.
+  What iOS may go on with while the app is suspended is in "iOS uploads by the system" below. During a background task
+  (`RunKeeper.Slot`) it holds nothing and stops nothing: that background time ends after 5 minutes at most, and stopping the runs then
+  completed the task, although iOS had not ended it (1.13's log: all six slots stopped after 4 min 51 s to 4 min 56 s this way). Only the task's own
+  expiration ends its runs.
+- **After iOS stopped the runs, none starts by itself** (`SyncAgent.RestAfterSystemStop`, set on iOS only): a trigger that waited (new photos,
+  uploads finished) started the next run at once, which iOS froze half way or ended the app for. What was triggered runs after `Resume`: the app is
+  opened, a background task or a wake-up begins, or somebody waits for a run (`RequestRunAsync`). Android's scheduler stops single
+  workers while the app may be open, so it does not use this.
 - **A sync the person starts goes on (iOS 26)** (`IosContinuedSync`, `ContinuedTask.cs`): `AgentRuntime.SyncRequested`, with the app on the screen,
   submits a `BGContinuedProcessingTask` (`ua.pp.chds.async.sync.<guid>`, the wildcard in Info.plist, registered when needed, strategy *Fail*: at
   once or not at all). While it is active `RunKeeper` does not stop the runs when the background time is up; progress goes to iOS every
@@ -3200,13 +3207,16 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   in a run (`SyncResult.Pending`) stays out of that run's snapshot, sidecars and photo counts, so a snapshot has a photo with its sidecar
   or not at all; a run with nothing but pending files saves no snapshot. Contacts and Calendars folders are not handed over (small files). The body is written
   to a file first, encrypted for Transport/EndToEnd folders; larger files go in parts (below). The tickets come in batches of 1, 2, 4,
-  8 files, so that the first upload starts at once.
+  8 files, so that the first upload starts at once. Up to 4 files are read at a time (`ReadAhead`), whichever is ready goes first: PhotoKit takes about half a
+  second for each, and one that iCloud has to send does not hold up the others. Without room for a part a large file only *waits*
+  (`IUploadHandOff.Waiting`: the run leaves it alone, it is not counted as handed over and stays among the next uploads) and the server is not asked; after 50
+  files without room the offer ends. Before 1.14 a run could go through all of the library that way, a request for each video.
 - **What goes next is kept** (`NextUploads`, `next-uploads.json` in the folder's state directory; Backup folders with a hand-off): the first 1000 new
   files of the plan the system did not take, written whenever a run offers files, as it uploads, and when it ends or is stopped. The next run offers them
   first (`OpenBackupJob.HandOverNextAsync`), before the library's next slice, the history and the storage's listing, so a wake-up of seconds refills iOS's
   queue. Only a hint: dropped are files that changed or left this device or the folder, and those the sync state or the queue has; the server refuses a path
   that has another file (409), and the comparison decides. A file the system could not take although later ones went (only in iCloud) moves to the end,
-  and so does the one being read when the run is stopped (`NextUploads.Interrupted`): slower than iOS's half minute, it would stop every run there.
+  and so do those being read when the run is stopped (`NextUploads.Interrupted`): slower than iOS's half minute, it would stop every run there.
 - **Large files go in parts** (over 64 MB; `GatewayHandOff.OfferPartsAsync`), so no limit on the temporary space limits a file. `POST
   storage/ticket-uploads` starts (or continues) an `UploadSession` at the file's **final** path (`ByTickets`: kept 7 days without a new part, not 24
   hours; parts of 32 MB), `POST …/{id}/tickets` gives a ticket per part (part number, size, hash), and the same `PUT /api/ticket-uploads` stores it:
@@ -3233,7 +3243,7 @@ given to a **background `NSURLSession`**: iOS uploads them while the app is susp
   however it ends, when it is cancelled (Stop by a person, folder paused or removed, sign-out) and after 7 days; `SweepAsync`, 10 s after
   every start, deletes files nothing refers to and forgets uploads iOS no longer has. No answer, or 408, 425, 429, 500, 502, 503, 504: the same task is
   queued again with an earliest begin 1 min to 6 h later (`Retries`). Three refusals in a row (not 404 and 409; an outage
-  that outlasted the retries counts once an hour, not per file): the app uploads by itself for an hour. `Tell` puts what iOS did into one line per folder. `TakeFoldersToRun`: also folders with failed uploads or arrived parts run after iOS's events.
+  that outlasted the retries counts once an hour, not per file): the app uploads by itself for an hour. `Tell` puts what iOS did into one line per folder; `TellQueue` says what iOS has left and the free space when the app may be suspended. `TakeFoldersToRun`: also folders with failed uploads or arrived parts run after iOS's events.
 - **The session (`Uploads.cs`):** identifier `ua.pp.chds.async.uploads`, not discretionary; *Wi-Fi only* = neither expensive nor
   constrained networks; charging and battery are checked when files are handed over. `handleEventsForBackgroundURLSession` runs the folders
   concerned for at most 18 s: they record what arrived and hand over the next files. A force-quit makes iOS drop the uploads.

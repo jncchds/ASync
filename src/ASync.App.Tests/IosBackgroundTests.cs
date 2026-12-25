@@ -546,6 +546,31 @@ public sealed class IosBackgroundTests : IDisposable
         Assert.Equal("end 2", system.Calls[^1]);
     }
 
+    [Fact]
+    public void DuringABackgroundTask_TheUsualBackgroundTimeDoesNotEndTheRuns()
+    {
+        var system = new FakeAssertion();
+        var active = true;
+        var stopped = 0;
+        var keeper = new RunKeeper(system, () => active, () => ++stopped, _ => { });
+        keeper.Update(); // a run was going on as iOS started the task
+        var slot = keeper.Slot();
+        system.Expired!();
+        Assert.Equal((0, "end 1"), (stopped, system.Calls[^1]));
+        keeper.Update();
+        Assert.False(keeper.Holding); // the task has a time of its own
+
+        slot.Dispose(); // a run that goes on after the task has the usual time again
+        slot.Dispose();
+        Assert.True(keeper.Holding);
+        system.Expired!();
+        Assert.Equal(1, stopped);
+
+        active = false;
+        using (keeper.Slot()) { }
+        Assert.False(keeper.Holding);
+    }
+
     private sealed class FakeContinued : IIosContinuedTask
     {
         public bool Allowed = true;

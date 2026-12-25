@@ -79,6 +79,7 @@ public static class IosAgent
     {
         IosUploadWork.Uploads.AppOpen = false;
         IosUploadWork.Uploads.Tell(); // iOS may suspend the app now
+        IosUploadWork.Uploads.TellQueue();
         IosLog.Write("The app left the screen.");
         _foreground?.Dispose();
         _foreground = null;
@@ -148,6 +149,7 @@ public static class IosAgent
                 MediaSource = IosPhotoMapping.Source,
                 // New files, and large downloads, go to iOS's own transfers, which go on while the app is suspended.
                 SystemUploads = IosUploadWork.Create(ConfigDirectory, Home),
+                RestAfterSystemStop = true,
                 // Contacts and Calendars folders back up the Contacts framework and EventKit; their lists go to the web UI
                 // like the albums.
                 Contacts = CreateCollections(),

@@ -28,6 +28,12 @@ public interface IUploadHandOff
     /// <summary>Offers files in order; returns the paths taken. Never throws for a file or a server that does not allow it.</summary>
     Task<IReadOnlyCollection<string>> OfferAsync(IReadOnlyList<OfferedUpload> files, Func<string, Stream> open, CancellationToken ct);
 
+    /// <summary>
+    /// Of what the last offer took: files it only keeps for the system, which has no room for them yet. The run leaves them alone, and
+    /// they are offered again.
+    /// </summary>
+    IReadOnlyCollection<string> Waiting => [];
+
     /// <summary>The sync state has these finished uploads now.</summary>
     void Recorded(IReadOnlyCollection<string> paths);
 }
@@ -106,33 +112,94 @@ public sealed class GatewayHandOff(AsyncApiClient api, int folderId, IStorageBac
 
     public void Recorded(IReadOnlyCollection<string> paths) => system.Recorded(folderId, paths);
 
+    public IReadOnlyCollection<string> Waiting { get; private set; } = [];
+
     private sealed record Spooled(OfferedUpload File, string StoredPath, string Body, long BodySize, string Sha256);
+
+    /// <summary>A file's content as it is on this device, copied to a file of its own.</summary>
+    private sealed record Plain(string Path, string Sha256);
+
+    /// <summary>
+    /// So many files are read at once: a phone's photo library takes a while for each, and one that the cloud has to send first does not hold up
+    /// the others.
+    /// </summary>
+    private const int ReadAhead = 4;
+
+    /// <summary>
+    /// After so many files that there was no room for, the offer ends: with a little room left, going through all of a large library for
+    /// something that fits would take the rest of a short background run.
+    /// </summary>
+    private const int MaxWithoutRoom = 50;
 
     public async Task<IReadOnlyCollection<string>> OfferAsync(IReadOnlyList<OfferedUpload> files, Func<string, Stream> read, CancellationToken ct)
     {
         var taken = new List<string>();
+        var waiting = new List<string>();
+        Waiting = waiting;
         var batch = new List<Spooled>();
+        var reading = new List<(OfferedUpload File, Task<Plain?> Content)>();
         var limit = 1;
+        var withoutRoom = 0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        long Reserved() => batch.Sum(b => b.BodySize) + reading.Sum(r => r.File.Size);
+
+        // The next file that is read, the first of them when there are several. False: the system takes no more.
+        async Task<bool> TakeReadAsync()
+        {
+            await Task.WhenAny(reading.Select(r => r.Content));
+            var i = reading.FindIndex(r => r.Content.IsCompleted);
+            var (file, content) = reading[i];
+            reading.RemoveAt(i);
+            if (await content is not { } plain) return true;
+            batch.Add(await StoreAsync(file, plain, ct));
+            if (batch.Count < limit && batch.Sum(b => b.BodySize) < MaxBatchBytes) return true;
+            if (!await SendAsync(batch, taken, ct)) return false;
+            limit = Math.Min(MaxBatch, limit * 2);
+            return true;
+        }
+
         try
         {
             foreach (var file in files)
             {
                 ct.ThrowIfCancellationRequested();
+                if (withoutRoom >= MaxWithoutRoom) break;
+                var (roomFiles, roomBytes) = system.Room();
                 if (file.Size > PartsAbove && !_noParts)
                 {
+                    if (roomFiles <= batch.Count + reading.Count || roomBytes - Reserved() < Math.Min(PartSize, file.Size))
+                    {
+                        // No room for a part. The server is not asked: there may be hundreds of such files.
+                        withoutRoom++;
+                        if (system.PartsOf(folderId, file).Count > 0) taken.Add(file.Path); // the system's already, or a run would send all of it again
+                        else if (!system.IsPaused && (system.IsBusy || Reserved() > 0))
+                        {
+                            taken.Add(file.Path);
+                            waiting.Add(file.Path);
+                        }
+                        continue; // else nothing is on its way that would make room: the run has to do it
+                    }
+                    while (reading.Count > 0)
+                        if (!await TakeReadAsync()) return taken;
                     if (batch.Count > 0 && !await SendAsync(batch, taken, ct)) return taken;
                     if (await OfferPartsAsync(file, read, last: ReferenceEquals(file, files[^1]), ct)) taken.Add(file.Path);
                     if (!_noParts) continue;
+                    (roomFiles, roomBytes) = system.Room();
                 }
-                var (roomFiles, roomBytes) = system.Room();
-                if (roomFiles <= batch.Count || roomBytes <= batch.Sum(b => b.BodySize)) break;
-                if (file.Size > MaxFile || file.Size > roomBytes - batch.Sum(b => b.BodySize)) continue;
-                if (await SpoolAsync(file, read, ct) is not { } spooled) continue;
-                batch.Add(spooled);
-                if (batch.Count < limit && batch.Sum(b => b.BodySize) < MaxBatchBytes) continue;
-                if (!await SendAsync(batch, taken, ct)) return taken;
-                limit = Math.Min(MaxBatch, limit * 2);
+                if (roomFiles <= batch.Count + reading.Count || roomBytes <= Reserved()) break;
+                if (file.Size > MaxFile) continue;
+                if (file.Size > roomBytes - Reserved())
+                {
+                    withoutRoom++;
+                    continue;
+                }
+                reading.Add((file, Task.Run(() => ReadAsync(file, read, stop.Token), CancellationToken.None)));
+                // The first one alone, so that something is on its way at once.
+                while (reading.Count >= Math.Min(ReadAhead, limit))
+                    if (!await TakeReadAsync()) return taken;
             }
+            while (reading.Count > 0)
+                if (!await TakeReadAsync()) return taken;
             if (batch.Count > 0) await SendAsync(batch, taken, ct);
             return taken;
         }
@@ -145,7 +212,17 @@ public sealed class GatewayHandOff(AsyncApiClient api, int folderId, IStorageBac
         finally
         {
             foreach (var left in batch) Delete(left.Body);
+            await stop.CancelAsync();
+            var dropped = reading.Select(r => DropAsync(r.Content)).ToArray();
+            // Not longer: iOS waits for the run to stop. A read that hangs deletes its file when it ends, or the sweep at the next start does.
+            if (dropped.Length > 0) await Task.WhenAny(Task.WhenAll(dropped), Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
         }
+    }
+
+    private static async Task DropAsync(Task<Plain?> content)
+    {
+        try { if (await content is { } plain) Delete(plain.Path); }
+        catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>
@@ -227,12 +304,11 @@ public sealed class GatewayHandOff(AsyncApiClient api, int folderId, IStorageBac
         return true;
     }
 
-    /// <summary>The body in a file, with its hash; null when the file cannot be read now or is not the one the run saw (the run then says so).</summary>
-    private async Task<Spooled?> SpoolAsync(OfferedUpload file, Func<string, Stream> read, CancellationToken ct)
+    /// <summary>The content in a file, with its hash; null when the file cannot be read now or is not the one the run saw (the run then says so).</summary>
+    private async Task<Plain?> ReadAsync(OfferedUpload file, Func<string, Stream> read, CancellationToken ct)
     {
         Directory.CreateDirectory(system.SpoolDirectory);
         var plain = Path.Combine(system.SpoolDirectory, $"{Guid.NewGuid():N}.plain");
-        var body = Path.ChangeExtension(plain, ".body");
         var keep = false;
         try
         {
@@ -243,23 +319,37 @@ public sealed class GatewayHandOff(AsyncApiClient api, int folderId, IStorageBac
                 hash = await CopyAsync(source, plain, ct);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException && !IsFull(e)) { return null; }
-            if (new FileInfo(plain).Length != file.Size) return null;
+            keep = new FileInfo(plain).Length == file.Size;
+            return keep ? new Plain(plain, hash) : null;
+        }
+        finally
+        {
+            if (!keep) Delete(plain);
+        }
+    }
 
-            var stored = file.Path;
+    /// <summary>The body as it will be stored: encrypted for an encrypted folder. The plain file is gone afterwards.</summary>
+    private async Task<Spooled> StoreAsync(OfferedUpload file, Plain plain, CancellationToken ct)
+    {
+        var body = Path.ChangeExtension(plain.Path, ".body");
+        var keep = false;
+        try
+        {
+            var (stored, hash) = (file.Path, plain.Sha256);
             if (live is EncryptedTreeBackend tree)
             {
                 stored = await tree.ToStoredAsync(file.Path, create: true, ct);
-                await using var content = new FileStream(plain, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+                await using var content = new FileStream(plain.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
                 var (encrypted, _) = await tree.Content.EncryptAsync(content, ct);
                 await using (encrypted) hash = await CopyAsync(encrypted, body, ct);
             }
-            else File.Move(plain, body);
+            else File.Move(plain.Path, body);
             keep = true;
             return new Spooled(file, StoragePath.Normalize(stored), body, new FileInfo(body).Length, hash);
         }
         finally
         {
-            Delete(plain);
+            Delete(plain.Path);
             if (!keep) Delete(body);
         }
     }

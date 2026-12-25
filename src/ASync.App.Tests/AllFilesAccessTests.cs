@@ -280,7 +280,7 @@ public sealed class AllFilesAccessTests : IDisposable
         var (f, storage) = await PhoneAsync("", granted: false);
         await using var _ = f;
         var settings = new SettingsViewModel(f.Shell);
-        Assert.True(settings.HasStorage);
+        Assert.NotNull(settings.Storage);
         Assert.False(settings.Storage!.HasAllFilesAccess);
         Assert.StartsWith("All files access is off", settings.Storage.StatusText);
         settings.Storage.ChangeCommand.Execute(null);
@@ -296,7 +296,7 @@ public sealed class AllFilesAccessTests : IDisposable
     {
         await using var f = await new ShellFixture().StartAndWait(Statuses.Connected(Statuses.Folder()));
         Assert.Null(f.Shell.Storage);
-        Assert.False(new SettingsViewModel(f.Shell).HasStorage);
+        Assert.Null(new SettingsViewModel(f.Shell).Storage);
         f.Platform.NextPick = "/home/alice/Elsewhere";
         await f.Shell.Dashboard.Folders.Single().ChooseFolderCommand.ExecuteAsync(null);
         Assert.Null(f.Shell.Open<LocalFolderViewModel>());

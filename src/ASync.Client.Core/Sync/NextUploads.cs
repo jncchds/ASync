@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -64,11 +65,16 @@ public sealed class NextUploads
         HashSet<string> taken = [];
         if (offer.Count > 0)
         {
-            string? reading = null;
-            try { taken = (await handOff.OfferAsync(offer, path => open(reading = path), ct)).ToHashSet(StringComparer.Ordinal); }
+            var opened = new ConcurrentQueue<string>();
+            Stream Open(string path)
+            {
+                opened.Enqueue(path);
+                return open(path);
+            }
+            try { taken = (await handOff.OfferAsync(offer, Open, ct)).Except(handOff.Waiting).ToHashSet(StringComparer.Ordinal); }
             catch (OperationCanceledException)
             {
-                var had = Interrupted(handOff, offer, reading); // not in the call below: without a progress it would not run
+                var had = Interrupted(handOff, offer, opened); // not in the call below: without a progress it would not run
                 progress?.HandedOver(had);
                 throw;
             }
@@ -86,15 +92,18 @@ public sealed class NextUploads
     }
 
     /// <summary>
-    /// The run was stopped while it offered <paramref name="offer"/>: the file it was reading then goes to the end. One that takes longer
-    /// than the phone's half minute in the background (a video that iCloud has to send first) would otherwise stop every run at the same place.
+    /// The run was stopped while it offered <paramref name="offer"/>: the files it had opened and not
+    /// handed over go to the end. One that takes longer than the phone's half minute in the background (a video that iCloud has to send
+    /// first) would otherwise stop every run at the same place.
     /// </summary>
     /// <returns>How many the system had taken by then.</returns>
-    public int Interrupted(IUploadHandOff handOff, IReadOnlyList<OfferedUpload> offer, string? reading)
+    public int Interrupted(IUploadHandOff handOff, IReadOnlyList<OfferedUpload> offer, IReadOnlyCollection<string> opened)
     {
         var has = handOff.Current.Select(h => h.Path).ToHashSet(StringComparer.Ordinal);
         var left = offer.Where(f => !has.Contains(f.Path)).ToList();
-        Set([.. left.Where(f => f.Path != reading).Take(Most - 1), .. left.Where(f => f.Path == reading)]);
+        var read = opened.ToHashSet(StringComparer.Ordinal);
+        var last = left.Where(f => read.Contains(f.Path)).ToList();
+        Set([.. left.Except(last).Take(Most - last.Count), .. last]);
         return offer.Count - left.Count;
     }
 

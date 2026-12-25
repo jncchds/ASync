@@ -366,10 +366,26 @@ public sealed class IosUploadsTests : IDisposable
         uploads.Completed(IdOf("long.mov"), 413, null);
 
         Assert.Equal("\"Photos\": iOS could not upload long.mov (part 3, 32 MB): the server answered 413.", Assert.Single(warnings));
-        Assert.Equal("\"Photos\": iOS uploaded 3 files, 9 MB, within 2 h 5 min; 1 failed; no answer 2 times, tried again later; 7 waiting", uploads.Tell());
+        Assert.Equal("\"Photos\": iOS uploaded 3 files, 9 MB, within 2 h 5 min; 1 failed; no answer 2 times, tried again later; 7 waiting (21 MB)", uploads.Tell());
         Assert.Contains(log, l => l.Contains("iOS tries 3.jpg (3 MB) again after 1 min: the server answered 503", StringComparison.Ordinal));
         Assert.DoesNotContain(log, l => l.Contains("4.jpg", StringComparison.Ordinal));
         Assert.Null(uploads.Tell());
+    }
+
+    [Fact]
+    public void WhatIosHasToGoOnWith_IsInTheLog_AndWhatLimitsIt()
+    {
+        List<string> log = [];
+        var uploads = new IosUploads(_session, Path.Combine(_dir, "ios-uploads.json"), Spool, () => _free, _clock, log.Add);
+        uploads.TellQueue();
+        Assert.Equal("iOS has no transfers to go on with; 50 GB free on this iPhone.", log[^1]);
+        for (var i = 0; i < 2; i++) Queue(uploads, $"{i}.jpg", claimedSize: 100L << 20);
+        _free = 1536L << 20; // 512 MB more than stays free
+        uploads.TellQueue();
+        Assert.Equal("iOS has 2 transfers (200 MB) to go on with; 1.5 GB free on this iPhone, so only 712 MB may wait.", log[^1]);
+        _free = null;
+        uploads.TellQueue();
+        Assert.Equal("iOS has 2 transfers (200 MB) to go on with.", log[^1]);
     }
 
     [Fact]

@@ -450,6 +450,39 @@ public sealed class IosMediaLibrary : IMediaLibrary
         return new Snapshot(assets, result);
     }
 
+    private readonly Lock _changedGate = new();
+    private int? _seen;
+
+    /// <summary>
+    /// Whether photos, videos or albums are different from the last time this was asked (true the first time). PhotoKit reports far more as a
+    /// change, reading a photo that iCloud has to send among it: a backup would call for the next one all the time.
+    /// </summary>
+    public bool ChangedSinceAsked()
+    {
+        lock (_changedGate)
+        {
+            int now;
+            try { now = Fingerprint(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { return true; }
+            var changed = _seen != now;
+            _seen = now;
+            return changed;
+        }
+    }
+
+    private int Fingerprint()
+    {
+        if (Access is MediaAccess.None) return 0;
+        var hash = new HashCode();
+        foreach (var a in _kit.Assets()) hash.Add((a.Id, a.Modified));
+        foreach (var album in _kit.Albums([.. IosPhotoMapping.SmartAlbums.Keys]))
+        {
+            hash.Add((album.Id, album.Title));
+            foreach (var id in album.AssetIds) hash.Add(id);
+        }
+        return hash.ToHashCode();
+    }
+
     public IReadOnlyList<MediaAlbum> Albums() => Read().Albums;
 
     public IReadOnlyList<MediaAsset> Assets() => Read().Assets;

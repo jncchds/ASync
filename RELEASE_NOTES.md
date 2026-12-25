@@ -1,5 +1,20 @@
 # Release notes
 
+## v1.14.0 — 2026-12-25
+
+- **iPhone: ASync no longer ends its background slots itself:** it stopped its syncs after five minutes at most, although iOS had not ended the slot.
+  Now they go on until iOS says so.
+- **iPhone: no sync starts right after iOS stopped one:** the next one started at once with no time left, was frozen half way, and iOS probably closed the app for
+  it. It now waits until ASync is opened or woken again.
+- **iPhone: only real changes of the photo library start a backup:** iOS also reports a change when a photo is merely fetched from iCloud, so a backup kept
+  calling for the next one.
+- **iPhone: uploads are prepared faster:** up to four photos are read at a time, and one that iCloud has to send first no longer holds up the others.
+- **iPhone: large videos no longer use up a background slot:** with iOS's queue nearly full, ASync asked the server about every video over 64 MB and counted it
+  as handed to iOS. They now wait without a request, and the numbers in the log are right.
+- **iPhone, activity log:** it says how long each background slot was, how much iOS still has to upload and how much space is free. The
+  time of the next slot is in the iPhone's time, not UTC.
+- **All apps: a lost live connection is no longer noted as a crash** when it broke while ASync was reporting what it was doing.
+
 ## v1.13.0 — 2026-12-25
 
 - **iPhone: large backups need far fewer wake-ups:** up to 500 files or 2 GB can now wait for iOS in the background too (it was 100 files or 500 MB),

@@ -117,6 +117,7 @@ public static class IosBackground
     {
         IosAgent.EnsureStarted();
         if (!Coordinator.TakeMove()) return;
+        _runtime!.Resume();
         Log("Background: woken because the iPhone moved.");
         var expired = new CancellationTokenSource();
         // Held until the folder list is there; the runs then hold their own (RunKeeper).
@@ -190,6 +191,10 @@ public static class IosBackground
             try { expired.Cancel(); }
             catch (Exception e) { Warn($"Background: expiration: {e.Message}"); }
         };
+        IosAgent.EnsureStarted();
+        var slot = _keeper!.Slot();
+        _runtime!.Resume();
+        var began = System.Diagnostics.Stopwatch.StartNew();
         var work = Task.Run(async () =>
         {
             var ok = false;
@@ -202,8 +207,19 @@ public static class IosBackground
             await FlushReportAsync();
             return ok;
         });
-        _ = Task.Run(async () => task.SetTaskCompleted(await IosDeadline.WithinAsync(work, expired.Token, StopGrace, otherwise: false,
-            late: () => Warn($"Background: the {kind} task's runs are still stopping; iOS got its answer."))));
+        _ = Task.Run(async () =>
+        {
+            var ok = await IosDeadline.WithinAsync(work, expired.Token, StopGrace, otherwise: false,
+                late: () => Warn($"Background: the {kind} task's runs are still stopping; iOS got its answer."));
+            Safely(() =>
+            {
+                IosUploadWork.Uploads.Tell(); // iOS may suspend the app now
+                IosUploadWork.Uploads.TellQueue();
+                Log($"Background: the {kind} task is over after {IosWords.Time(began.Elapsed)}{(expired.IsCancellationRequested ? ", ended by iOS" : "")}.");
+            });
+            Safely(slot.Dispose);
+            task.SetTaskCompleted(ok);
+        });
     }
 
     /// <summary>
@@ -366,6 +382,7 @@ public static class IosBackground
         var sync = IosWake.Sync(values);
         IosAgent.EnsureStarted();
         var runtime = _runtime!;
+        runtime.Resume();
         Log($"Push: woken ({reason}).");
         var longest = new CancellationTokenSource(IosWake.Longest); // not disposed: it only ends
         var work = Task.Run(async () =>

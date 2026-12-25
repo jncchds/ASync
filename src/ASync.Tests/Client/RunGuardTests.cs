@@ -303,10 +303,10 @@ public class RunGuardTests : IDisposable
         }
     }
 
-    private static HttpResponseMessage Json(object body) =>
+    internal static HttpResponseMessage Json(object body) =>
         new(HttpStatusCode.OK) { Content = JsonContent.Create(body, body.GetType(), options: AsyncApiClient.Json) };
 
-    private static HttpResponseMessage? SignIn(string path) => path switch
+    internal static HttpResponseMessage? SignIn(string path) => path switch
     {
         "/api/device-auth/challenge" => Json(new DeviceChallengeDto("nonce", DateTime.UtcNow.AddMinutes(2))),
         "/api/device-auth/token" => Json(new DeviceTokenDto("token", DateTime.UtcNow.AddMinutes(15))),
@@ -397,7 +397,7 @@ public class RunGuardTests : IDisposable
         }
     }
 
-    private async Task<Rig> StartAsync(RunConditionsDto conditions)
+    private async Task<Rig> StartAsync(RunConditionsDto conditions, bool rests = false)
     {
         var folder = new DeviceFolderDto(7, "docs", SyncMode.TwoWay, FolderEncryption.Transport, FolderKind.Files, 60, [],
             new RetentionDto(), 30, 30, 1, true, "/nowhere", null, false, conditions);
@@ -410,7 +410,7 @@ public class RunGuardTests : IDisposable
         {
             Conditions = probe, RunAtStart = false, RunOnInterval = false, Clock = clock,
             NetworkRecheck = TimeSpan.Zero, // the guard's tests cover the recheck
-
+            RestAfterSystemStop = rests,
         };
         var cts = new CancellationTokenSource();
         var running = agent.RunAsync(cts.Token);
@@ -513,6 +513,39 @@ public class RunGuardTests : IDisposable
             rig.Agent.TriggerAll("app opened");
             await rig.WaitsAsync("charger");
             await rig.NoNewRunAsync(2);
+        }
+        finally { await rig.Stop(); }
+    }
+
+    [Fact]
+    public async Task AfterTheSystemStoppedTheRuns_NoneStartsUntilTheAppHasTimeAgain()
+    {
+        var rig = await StartAsync(new RunConditionsDto(), rests: true);
+        try
+        {
+            var run = rig.Agent.RequestRunAsync(7, automatic: true);
+            await rig.RunningAsync(1);
+            rig.Agent.Trigger(7, "new photos"); // waits for the run to end
+            rig.Agent.CancelRuns(cause: StopCause.System, why: "iOS ended it");
+            Assert.True((await run.WaitAsync(TimeSpan.FromSeconds(10))).Deferred);
+            rig.Agent.Trigger(7, "new photos");
+            await rig.NoNewRunAsync(1); // it would be frozen half way
+
+            rig.Agent.Resume();
+            await rig.RunningAsync(2); // what was asked for meanwhile
+
+            // A run that somebody waits for: the app was woken.
+            rig.Agent.CancelRuns(cause: StopCause.System);
+            await Until(() => !rig.Agent.AnyActive, "the stop");
+            await rig.NoNewRunAsync(2);
+            _ = rig.Agent.RequestRunAsync(7, automatic: true);
+            await rig.RunningAsync(3);
+
+            // Nothing was asked for: nothing runs.
+            rig.Agent.CancelRuns(cause: StopCause.System);
+            await Until(() => !rig.Agent.AnyActive, "the stop");
+            rig.Agent.Resume();
+            await rig.NoNewRunAsync(3);
         }
         finally { await rig.Stop(); }
     }

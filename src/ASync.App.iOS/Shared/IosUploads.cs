@@ -416,13 +416,35 @@ public sealed class IosUploads : ISystemUploads, ISystemDownloads
                 if (t.Failed > 0) parts.Add($"{t.Failed:N0} failed");
                 if (t.Again > 0) parts.Add($"no answer {t.Again:N0} time{(t.Again == 1 ? "" : "s")}, tried again later");
                 if (parts.Count == 0) continue;
-                if (_uploads.Values.Count(e => e.FolderId == folder && !e.Done) is > 0 and var waiting) parts.Add($"{waiting:N0} waiting");
+                var waiting = _uploads.Values.Where(e => e.FolderId == folder && !e.Done).ToList();
+                if (waiting.Count > 0) parts.Add($"{waiting.Count:N0} waiting ({IosWords.Size(waiting.Sum(e => e.BodySize))})");
                 lines.Add($"{Name(folder)}: {string.Join("; ", parts)}");
             }
             _tallies.Clear();
         }
         foreach (var line in lines) _log(line + ".");
         return lines.Count == 0 ? null : string.Join("; ", lines);
+    }
+
+    /// <summary>
+    /// What iOS has as the app may be suspended, and what limits it: <c>iOS has 171 transfers (1.2 GB) to go on with; 3.4 GB free on this
+    /// iPhone</c>. Without it a log cannot tell a slow network from a full queue or a full iPhone.
+    /// </summary>
+    public void TellQueue()
+    {
+        int count;
+        long bytes, most;
+        lock (_gate)
+        {
+            if (!Ready()) return;
+            var waiting = _uploads.Values.Where(e => !e.Done).ToList();
+            (count, bytes, most) = (waiting.Count, waiting.Sum(e => e.BodySize), Free().Most);
+        }
+        var line = $"iOS has {(count == 0 ? "no transfers" : $"{count:N0} transfer{(count == 1 ? "" : "s")} ({IosWords.Size(bytes)})")} to go on with";
+        if (_freeBytes() is { } free) line += $"; {IosWords.Size(free)} free on this iPhone";
+        if (IsPaused) line += "; paused after failures";
+        else if (most < MaxBytes) line += $", so only {IosWords.Size(Math.Max(0, most))} may wait";
+        _log(line + ".");
     }
 
     private static string What(Entry e) =>

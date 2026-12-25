@@ -65,7 +65,6 @@ public sealed partial class SettingsViewModel : ObservableObject, IOverlay
 
     /// <summary>Phones: All files access.</summary>
     public StorageViewModel? Storage => _shell.Storage;
-    public bool HasStorage => Storage is not null;
 
     /// <summary>Phones: what the person may allow ASync to read (photos, contacts, calendars, notifications).</summary>
     public PermissionsViewModel? Permissions => _shell.Permissions;

@@ -156,12 +156,14 @@ public sealed class SyncAgent : IAsyncDisposable
     /// <param name="ignore">A person's run (not <paramref name="automatic"/>): the run conditions it ignores; null ignores them
     /// all. One that is not ignored and does not hold defers the run, as an automatic one is (the folder runs once it holds).</param>
     public Task<FolderRunResult> RequestRunAsync(int folderId, bool allowMassDeletion = false, CancellationToken ct = default, bool automatic = false,
-        string? reason = null, RunConditionsDto? ignore = null) =>
-        _workers.TryGetValue(folderId, out var worker)
-            ? worker.Request(allowMassDeletion, automatic, reason, automatic ? null : ignore ?? RunConditionsDto.All).WaitAsync(ct)
-            : throw new KeyNotFoundException($"Folder {folderId} is not assigned to this device.");
+        string? reason = null, RunConditionsDto? ignore = null)
+    {
+        if (!_workers.TryGetValue(folderId, out var worker)) throw new KeyNotFoundException($"Folder {folderId} is not assigned to this device.");
+        ct.ThrowIfCancellationRequested(); // the time of whoever asks is over: that is no reason to go on
+        Resume();
+        return worker.Request(allowMassDeletion, automatic, reason, automatic ? null : ignore ?? RunConditionsDto.All).WaitAsync(ct);
+    }
 
-    /// <summary>Starts an automatic run of every folder (the Android app when it is opened), as a trigger does.</summary>
     /// <summary>Starts an automatic run of one folder (its run conditions apply); false when there is no such folder.</summary>
     public bool Trigger(int folderId, string reason)
     {
@@ -176,6 +178,7 @@ public sealed class SyncAgent : IAsyncDisposable
     /// </summary>
     public event Action<int>? RemoteChanged;
 
+    /// <summary>Starts an automatic run of every folder (a phone's app when it is opened), as a trigger does.</summary>
     public void TriggerAll(string reason)
     {
         foreach (var worker in _workers.Values) worker.Trigger(reason);
@@ -192,7 +195,24 @@ public sealed class SyncAgent : IAsyncDisposable
     public int CancelRuns(int? folderId = null, StopCause cause = StopCause.Person, string? why = null)
     {
         if (cause == StopCause.Person) SystemUploads?.Cancel(folderId); // what a person stops does not go on in the background
+        if (cause == StopCause.System && folderId is null && RestAfterSystemStop) _resting = true; // before the runs end: what waits must not start then
         return _workers.Values.Where(w => folderId is null || w.Folder.FolderId == folderId).Count(w => w.CancelRun(cause, why));
+    }
+
+    /// <summary>
+    /// After the system stopped the runs (<see cref="StopCause.System"/>, all folders), triggers start none until <see cref="Resume"/>: the app
+    /// has no time left (iOS), and a run that starts then is frozen half way or costs the app its life. What was asked for meanwhile runs
+    /// afterwards. A run somebody waits for (<see cref="RequestRunAsync"/>) starts and ends the rest: the system gave the app time again.
+    /// </summary>
+    public bool RestAfterSystemStop { get; init; }
+    private volatile bool _resting;
+
+    /// <summary>The app has time again (opened, woken, a background slot): what was triggered since the stop runs.</summary>
+    public void Resume()
+    {
+        if (!_resting) return;
+        _resting = false;
+        foreach (var worker in _workers.Values) worker.Resume();
     }
 
     /// <summary>
@@ -527,7 +547,7 @@ public sealed class SyncAgent : IAsyncDisposable
     {
         if (Browser is not { } browser || _hub is not { State: HubConnectionState.Connected } hub) return;
         try { await hub.InvokeAsync("ReportBrowse", BrowseState(browser), ct); }
-        catch (Exception e) when (e is HubException or InvalidOperationException or IOException or TaskCanceledException)
+        catch (Exception e) when (e is HubException or InvalidOperationException or IOException or TimeoutException or TaskCanceledException)
         {
             // An older server has no such method: the web UI then has no browsing to offer anyway.
             _logger.LogDebug("Could not report the browsing state: {Message}", e.Message);
@@ -544,7 +564,7 @@ public sealed class SyncAgent : IAsyncDisposable
         _ = Task.Run(async () =>
         {
             try { await hub.InvokeAsync("ReportChangesWaiting", folderId, until, _stop.Token); }
-            catch (Exception e) when (e is HubException or InvalidOperationException or IOException or OperationCanceledException or ObjectDisposedException)
+            catch (Exception e) when (e is HubException or InvalidOperationException or IOException or TimeoutException or OperationCanceledException or ObjectDisposedException)
             {
                 _logger.LogDebug("Could not report waiting changes: {Message}", e.Message);
             }
@@ -1129,7 +1149,7 @@ public sealed class SyncAgent : IAsyncDisposable
         _ = Task.Run(async () =>
         {
             try { await hub.InvokeAsync("ReportFolderState", folderId, state, _stop.Token); }
-            catch (Exception e) when (e is HubException or InvalidOperationException or IOException or OperationCanceledException or ObjectDisposedException)
+            catch (Exception e) when (e is HubException or InvalidOperationException or IOException or TimeoutException or OperationCanceledException or ObjectDisposedException)
             {
                 _logger.LogDebug("Could not report a folder's state: {Message}", e.Message);
             }
@@ -1464,6 +1484,7 @@ public sealed class SyncAgent : IAsyncDisposable
                 _lastRunAt = previous._lastRunAt;
                 (_requests, _allowMassDeletionNext, _manualNext, _ignoreNext) = previous.TakeRequests();
                 _kept = previous._kept;
+                if (Interlocked.Exchange(ref previous._resting, null) is { } reason) Trigger(reason);
             }
             _changes = new ChangeWait(Quiet, TimeSpan.FromSeconds(Math.Max(folder.ChangeMaxDelaySeconds, 1)));
             _steady = new SteadyWait(agent.Clock);
@@ -1492,6 +1513,14 @@ public sealed class SyncAgent : IAsyncDisposable
             catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException) { return null; }
         }
 
+        /// <summary>A trigger that came while the agent rests (<see cref="RestAfterSystemStop"/>).</summary>
+        private string? _resting;
+
+        public void Resume()
+        {
+            if (Interlocked.Exchange(ref _resting, null) is { } reason) Trigger(reason);
+        }
+
         public void Trigger(string reason)
         {
             _logger.LogDebug("\"{Name}\": run requested ({Reason}).", Folder.Name, reason);
@@ -1516,6 +1545,12 @@ public sealed class SyncAgent : IAsyncDisposable
                     var signalled = await _signal.WaitAsync(wait, ct);
                     var (requests, allowMassDeletion, manual, ignore) = TakeRequests();
                     var trigger = Interlocked.Exchange(ref _trigger, null) ?? (signalled ? "requested" : "interval");
+                    if (_agent._resting && requests.Count == 0)
+                    {
+                        Volatile.Write(ref _resting, trigger);
+                        // Resumed right now: whoever takes the note starts the run.
+                        if (_agent._resting || Interlocked.Exchange(ref _resting, null) is null) continue;
+                    }
 
                     // Automatic runs wait for the folder's run conditions; a person's request only for those it does not ignore,
                     // and so do the runs that finish it.

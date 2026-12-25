@@ -14,15 +14,6 @@ public static class IosAppGroup
     /// <summary>The app group (<c>com.apple.security.application-groups</c>) of the app and the extension.</summary>
     public const string GroupId = "group.ua.pp.chds.async";
 
-    public const string AppBundleId = "ua.pp.chds.async";
-    public const string ExtensionBundleId = "ua.pp.chds.async.fileprovider";
-
-    /// <summary>
-    /// The Keychain group of the device key and the store's key (<c>$(AppIdentifierPrefix)ua.pp.chds.async</c>): the app's
-    /// own application identifier. The extension reaches it through its <c>keychain-access-groups</c> entitlement.
-    /// </summary>
-    public const string KeychainGroupSuffix = "ua.pp.chds.async";
-
     /// <summary>The Darwin notification the extension posts after a write (the app, when running, syncs the folder's local copy).</summary>
     public const string ChangedNotification = "ua.pp.chds.async.fileprovider.changed";
 
